@@ -25,7 +25,7 @@ python -B tools/onebridge/test_contract.py -v
 python -B tools/onebridge/test_probe_routes.py -v
 ```
 
-先看退出码与 JSONL 的末行汇总。dry-run 应列出 96 个场景、外发请求为零。offline 应通过 96 项场景和 11 项保护检查，桩共收到 100 次 POST，包含工具续轮。契约和探测器另有 4 和 5 个测试。线下结果只覆盖合成流量。真实路径需要获准的测试分组、可执行的费用上限、CLI 版本及可按请求关联的回执。[专项 CI](../../.github/workflows/onebridge-contract.yml) · [探测器与 fixtures](../../tools/onebridge/)
+先看退出码与 JSONL 的末行汇总。dry-run 应列出 96 个场景、外发请求为零。offline 应通过 96 项场景和 11 项保护检查，桩共收到 100 次 POST，包含工具续轮。4 个契约测试和 6 个探测器测试涵盖两种 Messages 鉴权头，以及同状态码下错误体、媒体类型错误的反例。真实路径需要获准的测试分组、可执行的费用上限、CLI 版本及可按请求关联的回执。[专项 CI](../../.github/workflows/onebridge-contract.yml) · [探测器与 fixtures](../../tools/onebridge/)
 
 ## 维护与上游同步
 

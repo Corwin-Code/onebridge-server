@@ -107,6 +107,27 @@ def limited_chunks(reply):
         yield chunk
 
 
+def check_error_response(reply, protocol, media):
+    if media != "application/json":
+        raise ProbeError("wrong_content_type")
+    try:
+        payload = json.loads(b"".join(limited_chunks(reply)))
+    except (ValueError, UnicodeError, RecursionError):
+        raise ProbeError("invalid_native_error") from None
+    if not isinstance(payload, dict):
+        raise ProbeError("invalid_native_error")
+    error = payload.get("error")
+    if not isinstance(error, dict) or not isinstance(error.get("message"), str):
+        raise ProbeError("invalid_native_error")
+    for fields, names in ((payload, ("type", "request_id")), (error, ("type", "reason"))):
+        if any(name in fields and not isinstance(fields[name], str) for name in names):
+            raise ProbeError("invalid_native_error")
+    if error.get("code") is not None and not isinstance(error["code"], str):
+        raise ProbeError("invalid_native_error")
+    if protocol == "messages" and payload.get("type", "error") != "error":
+        raise ProbeError("invalid_native_error")
+
+
 @contextmanager
 def case_deadline(seconds):
     # The live runner executes on the SG Linux node, including a hard stop during DNS/headers.
@@ -140,9 +161,10 @@ def post_attempt(transport, origin, key, protocol, scheme, case, turn, body, att
                     private[header] = value
             if 300 <= reply.status < 400:
                 raise ProbeError("redirect_refused")
-            if reply.status != 200:
-                raise ProbeError(f"http_{reply.status}")
             media = reply.getheader("Content-Type", "").split(";")[0].strip().lower()
+            if reply.status != 200:
+                check_error_response(reply, protocol, media)
+                raise ProbeError(f"http_{reply.status}")
             if media != ("text/event-stream" if body["stream"] else "application/json"):
                 raise ProbeError("wrong_content_type")
             native = parse_reply(protocol, body["model"], body["stream"], limited_chunks(reply), timing.text)
@@ -246,7 +268,7 @@ def local(args):
             try:
                 reason, rows = run_case(stub, f"https://{leg}-{proto}.invalid", f"fixture-{leg}-{proto}",
                                         proto, suite["model"], exercise, run_id,
-                                        scheme="bearer" if leg == "gateway" else auth_scheme(proto, {}))
+                                        scheme=case.get("gateway_messages_auth") if (leg, proto) == ("gateway", "messages") else None)
                 verify_local(case, suite, proto, reason, rows)
                 result = "PASS"
                 passed += 1

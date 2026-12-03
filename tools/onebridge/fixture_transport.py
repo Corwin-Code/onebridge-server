@@ -31,7 +31,9 @@ def load_fixtures(folder):
     verify(set(CASES) <= names, "missing positive case")
     for protocol in ("messages", "responses"):
         suite = json.loads((folder / (protocol + ".json")).read_text(encoding="utf-8"))
-        suite["replies"] = {**manifest["http_replies"], **suite["replies"]}
+        shared = {name: {"json": suite["http_error"], **reply}
+                  for name, reply in manifest["http_replies"].items()}
+        suite["replies"] = {**shared, **suite["replies"]}
         for case in manifest["cases"]:
             for name in case["replies"]:
                 verify(name in suite["replies"], "missing " + protocol + "/" + name)
@@ -52,8 +54,9 @@ def wire_bytes(reply):
         body = ("\r\n".join(lines) + "\r\n" + reply.get("tail", "")).encode()
         media = "text/event-stream"
     else:
-        body = json.dumps(reply.get("json", {"error": {"message": "fixture"}})).encode()
+        body = json.dumps(reply.get("json")).encode()
         media = "application/json"
+    media = reply.get("content_type", media)
     headers = (f"HTTP/1.1 {status} Fixture\r\nContent-Type: {media}\r\n"
                "Transfer-Encoding: chunked\r\nX-Request-Id: fixture-http-id\r\n")
     if status == 307:
@@ -91,7 +94,9 @@ class LocalStub:
         key = f"fixture-{self.leg}-{proto}"
         if proto == "messages":
             verify(headers.get("anthropic-version") == "2023-06-01", "missing Messages version")
-        if proto == "messages" and self.leg == "supplier":
+        expect_bearer = proto == "responses" or (
+            self.leg == "gateway" and self.case.get("gateway_messages_auth") == "bearer")
+        if not expect_bearer:
             verify(headers.get("x-api-key") == key and "Authorization" not in headers, "wrong Messages credential")
         else:
             verify(headers.get("Authorization") == "Bearer " + key and "x-api-key" not in headers,
