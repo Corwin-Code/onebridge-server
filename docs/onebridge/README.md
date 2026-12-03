@@ -15,7 +15,7 @@ OneBridge 的网关、Web 控制台和共享契约在此仓库维护。桌面端
 
 ## 从干净检出复跑 PR 1
 
-在仓库根目录、已激活的 Python 3.11 虚拟环境中执行。安装固定版本校验器需要包源，安装后的契约与离线测试可在无供应商凭据的环境运行。本机 TLS 测试另需 OpenSSL。
+在仓库根目录、已激活的 Python 虚拟环境中执行。CI 使用 Python 3.11，探测器支持 Python 3.9 及以上。本机 TLS 测试另需 OpenSSL。首次安装固定版本校验器需要包源，已有依赖后可离线复跑。
 
 ```sh
 python -m pip install 'openapi-spec-validator==0.7.2'
@@ -31,7 +31,17 @@ python -B tools/onebridge/test_probe_routes.py -v
 
 `origin` 为 OneBridge fork。初次克隆后若缺少 `upstream`，执行 `git remote add upstream https://github.com/Wei-Shaw/sub2api.git`。查看待同步的差异可执行 `git fetch upstream` 和 `git log --left-right --oneline main...upstream/main`。从 fork 的主干建同步分支，在同一候选合并提交上运行以下两组检查，并记录前后上游 SHA 及候选提交 SHA。
 
-- **Sub2API 原项目**。按 CI 配置的 Go、Node、pnpm 版本准备依赖。主要入口为 `make -C backend test-unit`、`make -C backend test-integration` 和 `make test-frontend`。集成测试需要可用的容器环境。[原项目 CI](../../.github/workflows/backend-ci.yml) · [开发指南](../../DEV_GUIDE.md)
+- **Sub2API 原项目**。服务端 Go 版本取自 `backend/go.mod`（当前 1.27.4），前端 CI 使用 Node 24 和 pnpm 9。在仓库根执行 `pnpm --dir frontend install --frozen-lockfile`。主要入口为 `make -C backend test-unit`、`make -C backend test-integration` 和 `make test-frontend`。集成测试需要可用的容器环境。[原项目 CI](../../.github/workflows/backend-ci.yml) · [开发指南](../../DEV_GUIDE.md)
 - **OneBridge**。复跑上面的契约、协议与离线探测器测试。PR 2 接入后，每次变更转发器、字段转换、重试或扣费链，都要在真实 PostgreSQL 与供应商桩上复验冻结、出站上限和结算守恒。[接入点与验收条件](onebridge_v1_architecture.md)
+
+## 确认数据库集成测试实际执行
+
+仓储测试的 `TestMain` 先调用 `docker info`。Docker 不可用且未设置 `CI` 时，进程会跳过这组测试并返回成功。正式记录本机验收时，在仓库根运行以下命令。它先验证 Engine 可达，再使用 CI 的失败语义，并关闭 Go 的测试结果缓存。[测试入口与默认镜像](../../backend/internal/repository/integration_harness_test.go)
+
+```sh
+docker info >/dev/null && (cd backend && CI=true go test -count=1 -tags=integration ./...)
+```
+
+Testcontainers 默认启动临时的 `postgres:18.1-alpine3.23` 与 `redis:8.4-alpine`，由测试创建数据库并应用迁移。已有的本地或共享数据库与本次测试相互独立。要验证其他 PostgreSQL 版本，请单独记录所选镜像及结果。
 
 新增或修改 V1 的公开决策时，同时更新本页状态、对应架构段落及受影响的契约或测试。经脱敏且可复现的设计和测试方法进入公开仓库，经营资料和实扣凭据留在本机。
