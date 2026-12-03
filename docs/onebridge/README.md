@@ -1,0 +1,37 @@
+# OneBridge 服务端工程交接
+
+OneBridge 的网关、Web 控制台和共享契约在此仓库维护。桌面端独立构建、测试和发版。服务端使用 Go、Gin、Ent、PostgreSQL、Redis 和 Vue 3。[V1 架构决策](onebridge_v1_architecture.md) · [桌面端交接](https://github.com/Corwin-Code/onebridge-desktop/blob/main/docs/onebridge/README.md)
+
+## 当前交付状态
+
+| 阶段 | 已有证据 | 下一项验收 |
+| --- | --- | --- |
+| PR 1 契约与协议 | OpenAPI 3.1.1，契约 `0.1.0-draft.2`。两种协议 × 两条路径 × 24 个合成场景通过离线回归。 | 新加坡实际出口直连供应商、经网关转发两条路径，各自验证 Messages 和 Responses。四项 live 状态均为 `NOT_RUN`。 |
+| PR 2 控制面与计费 | 设备绑定、账单字段、预算错误等已进入契约，业务实现待开发。 | 先用本地 PostgreSQL 和供应商桩验收并发、恢复、最终出站上限和逐笔对账。 |
+| PR 3 支付与试用 | 订单查询和桌面扫码 DTO 已进入契约。 | 对回调重投、支付晚到、退款和重复领用做事务验收。 |
+| PR 4 独立桌面发行 | 桌面 fork 保留了 CC Switch 的开发基线。 | 两个 CLI 在桌面完全退出后完成工具往返，凭据通过备份、导出和诊断脱敏测试。 |
+
+契约原件位于服务端。首个可复查的公开快照为 `08487ecfc5f7ed969afe02c7c4ba894ab9ead73c`，文件 SHA-256 为 `a09daac48c63998fb9013c06ee2eef4f6c8297aab679a44102265fa9116a961b`。添加可选字段时，同步验证旧样例中的字段缺省和实测零。变更新增必填项时需与桌面约定新的兼容版本。[当前契约](../../contracts/onebridge/v1/openapi.json) · [固定快照](https://github.com/Corwin-Code/onebridge-server/blob/08487ecfc5f7ed969afe02c7c4ba894ab9ead73c/contracts/onebridge/v1/openapi.json)
+
+## 从干净检出复跑 PR 1
+
+在仓库根目录、已激活的 Python 3.11 虚拟环境中执行。安装固定版本校验器需要包源，安装后的契约与离线测试可在无供应商凭据的环境运行。本机 TLS 测试另需 OpenSSL。
+
+```sh
+python -m pip install 'openapi-spec-validator==0.7.2'
+python -B tools/onebridge/probe_routes.py --dry-run --matrix all
+python -B tools/onebridge/probe_routes.py --offline --fixtures tools/onebridge/fixtures
+python -B tools/onebridge/test_contract.py -v
+python -B tools/onebridge/test_probe_routes.py -v
+```
+
+先看退出码与 JSONL 的末行汇总。dry-run 应列出 96 个场景、外发请求为零。offline 应通过 96 项场景和 11 项保护检查，桩共收到 100 次 POST，包含工具续轮。契约和探测器另有 4 和 5 个测试。线下结果只覆盖合成流量。真实路径需要获准的测试分组、可执行的费用上限、CLI 版本及可按请求关联的回执。[专项 CI](../../.github/workflows/onebridge-contract.yml) · [探测器与 fixtures](../../tools/onebridge/)
+
+## 维护与上游同步
+
+`origin` 为 OneBridge fork。初次克隆后若缺少 `upstream`，执行 `git remote add upstream https://github.com/Wei-Shaw/sub2api.git`。查看待同步的差异可执行 `git fetch upstream` 和 `git log --left-right --oneline main...upstream/main`。从 fork 的主干建同步分支，在同一候选合并提交上运行以下两组检查，并记录前后上游 SHA 及候选提交 SHA。
+
+- **Sub2API 原项目**。按 CI 配置的 Go、Node、pnpm 版本准备依赖。主要入口为 `make -C backend test-unit`、`make -C backend test-integration` 和 `make test-frontend`。集成测试需要可用的容器环境。[原项目 CI](../../.github/workflows/backend-ci.yml) · [开发指南](../../DEV_GUIDE.md)
+- **OneBridge**。复跑上面的契约、协议与离线探测器测试。PR 2 接入后，每次变更转发器、字段转换、重试或扣费链，都要在真实 PostgreSQL 与供应商桩上复验冻结、出站上限和结算守恒。[接入点与验收条件](onebridge_v1_architecture.md)
+
+新增或修改 V1 的公开决策时，同时更新本页状态、对应架构段落及受影响的契约或测试。经脱敏且可复现的设计和测试方法进入公开仓库，经营资料和实扣凭据留在本机。

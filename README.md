@@ -1,5 +1,7 @@
 > **OneBridge Server** maintains the V1 gateway and desktop API contract on top of Sub2API. From the repository root, run `python3 -B tools/onebridge/probe_routes.py --offline` to verify Messages and Responses against local fixtures. [V1 contract](contracts/onebridge/v1/openapi.json) · [OneBridge Desktop](https://github.com/Corwin-Code/onebridge-desktop)
 
+[OneBridge engineering handoff (中文)](docs/onebridge/README.md)
+
 <div align="center">
 
 <img src="assets/logo.svg" alt="Sub2API Logo" width="128" />

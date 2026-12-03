@@ -9,6 +9,8 @@
 
 # Documentation
 *.md
+/docs-local/
+/contracts/onebridge/pr*-*.md
 !deploy/DOCKER.md
 docs/
 # admin-compliance gate (LegalDocumentView.vue) build-time imports
