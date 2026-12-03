@@ -22,7 +22,9 @@ jobs:
       - name: Install the pinned OpenAPI validator
         run: python -m pip install 'openapi-spec-validator==0.7.2'
       - name: Validate the released contract and fixtures
-        run: python -B tools/onebridge/test_contract.py -v
+        run: |
+          python -B tools/onebridge/test_contract.py -v
+          python -B tools/onebridge/test_desktop_auth_contract.py -v
       - name: Run the dry-run matrix, offline routes and local TLS tests
         run: python -B tools/onebridge/test_probe_routes.py -v
 
@@ -30,6 +32,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     services:
+      redis:
+        image: redis:7-alpine
+        ports: ['6379:6379']
+        options: --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 3s --health-retries 10
       postgres:
         image: postgres:16-alpine
         env:
@@ -47,6 +53,7 @@ jobs:
       - name: Run real PostgreSQL wallet and control-plane tests
         working-directory: backend
         env:
+          ONEBRIDGE_TEST_REDIS_URL: redis://localhost:6379/0
           ONEBRIDGE_TEST_DATABASE_URL: postgresql://postgres:fixture-only@localhost:5432/onebridge_test?sslmode=disable
         run: |
           go test -count=1 -race -tags=integration ./internal/clientbridge/...

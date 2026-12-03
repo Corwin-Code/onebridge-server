@@ -106,7 +106,14 @@ func (c *TotpCache) SetLoginSession(ctx context.Context, tempToken string, sessi
 // DeleteLoginSession deletes a TOTP login session
 func (c *TotpCache) DeleteLoginSession(ctx context.Context, tempToken string) error {
 	key := totpLoginKeyPrefix + tempToken
-	return c.rdb.Del(ctx, key).Err()
+	n, err := c.rdb.Del(ctx, key).Result()
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return redis.Nil
+	}
+	return nil
 }
 
 // IncrementVerifyAttempts increments the verify attempt counter

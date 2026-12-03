@@ -20,6 +20,7 @@ import (
 // AuthHandler handles authentication-related requests
 type AuthHandler struct {
 	bridge               *ClientBridgeHandler
+	desktopAuth          *desktopLogin
 	cfg                  *config.Config
 	authService          *service.AuthService
 	userService          *service.UserService
@@ -279,13 +280,25 @@ func (h *AuthHandler) Login(c *gin.Context) {
 	}
 	_ = token // token 由 authService.Login 返回但此处由 respondWithTokenPair 重新生成
 
+	h.finishLogin(c, user)
+}
+
+func (h *AuthHandler) finishLogin(c *gin.Context, user *service.User) {
+	if err := ensureLoginUserActive(user); err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
 	if err := h.ensureBackendModeAllowsUser(c.Request.Context(), user); err != nil {
 		response.ErrorFrom(c, err)
 		return
 	}
 
 	// Check if TOTP 2FA is enabled for this user
-	if h.totpService != nil && h.settingSvc.IsTotpEnabled(c.Request.Context()) && user.TotpEnabled {
+	if user.TotpEnabled {
+		if h.totpService == nil || h.settingSvc == nil || !h.settingSvc.IsTotpEnabled(c.Request.Context()) {
+			response.ErrorFrom(c, service.ErrServiceUnavailable)
+			return
+		}
 		// Create a temporary login session for 2FA
 		tempToken, err := h.totpService.CreateLoginSession(c.Request.Context(), user.ID, user.Email)
 		if err != nil {
@@ -335,13 +348,6 @@ func (h *AuthHandler) Login2FA(c *gin.Context) {
 	// Get the login session
 	session, err := h.totpService.GetLoginSession(c.Request.Context(), req.TempToken)
 	if err != nil || session == nil {
-		tokenPrefix := ""
-		if len(req.TempToken) >= 8 {
-			tokenPrefix = req.TempToken[:8]
-		}
-		slog.Debug("login_2fa_session_invalid",
-			"temp_token_prefix", tokenPrefix,
-			"error", err)
 		response.BadRequest(c, "Invalid or expired 2FA session")
 		return
 	}
@@ -433,7 +439,10 @@ func (h *AuthHandler) Login2FA(c *gin.Context) {
 	}
 
 	// Delete the login session (only after all checks pass)
-	_ = h.totpService.DeleteLoginSession(c.Request.Context(), req.TempToken)
+	if err := h.totpService.DeleteLoginSession(c.Request.Context(), req.TempToken); err != nil {
+		response.BadRequest(c, "Invalid or expired 2FA session")
+		return
+	}
 
 	if session.PendingOAuthBind == nil {
 		h.authService.RecordSuccessfulLogin(c.Request.Context(), user.ID)

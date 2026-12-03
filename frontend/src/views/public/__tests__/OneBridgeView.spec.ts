@@ -40,6 +40,20 @@ beforeEach(() => {
 })
 
 describe('OneBridge console', () => {
+  it('labels both native tools on the public price list', async () => {
+    api.get.mockResolvedValue({
+      data: {
+        routes: ['claude_code', 'codex_cli'].map((tool) => ({
+          tool, model: 'fixture', tariff_version: 'v1'
+        }))
+      }
+    })
+    const view = render()
+    await flushPromises()
+    expect(view.text()).toContain('Claude Code')
+    expect(view.text()).toContain('Codex（CLI / 桌面端通用）')
+    view.unmount()
+  })
   it('retries the same refund review after the administrator verifies the session', async () => {
     route.name = 'OneBridgeAdminWallet'
     account.user = { id: 2 }

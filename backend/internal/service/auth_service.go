@@ -171,49 +171,61 @@ func (s *AuthService) Register(ctx context.Context, email, password string) (str
 
 // RegisterWithVerification 用户注册（支持邮件验证、优惠码、邀请码和邀请返利码），返回token和用户。
 func (s *AuthService) RegisterWithVerification(ctx context.Context, email, password, verifyCode, promoCode, invitationCode, affiliateCode string) (string, *User, error) {
+	user, err := s.registerEmailUser(ctx, email, password, verifyCode, promoCode, invitationCode, affiliateCode, false)
+	if err != nil {
+		return "", nil, err
+	}
+	token, err := s.GenerateToken(ctx, user)
+	if err != nil {
+		return "", nil, fmt.Errorf("generate token: %w", err)
+	}
+	return token, user, nil
+}
+
+func (s *AuthService) registerEmailUser(ctx context.Context, email, password, verifyCode, promoCode, invitationCode, affiliateCode string, alreadyVerified bool) (*User, error) {
 	// 检查是否开放注册（默认关闭：settingService 未配置时不允许注册）
 	if s.settingService == nil || !s.settingService.IsRegistrationEnabled(ctx) {
-		return "", nil, ErrRegDisabled
+		return nil, ErrRegDisabled
 	}
 
 	// 防止用户注册 LinuxDo OAuth 合成邮箱，避免第三方登录与本地账号发生碰撞。
 	if isReservedEmail(email) {
-		return "", nil, ErrEmailReserved
+		return nil, ErrEmailReserved
 	}
 	// 检查是否需要邀请码
 	var invitationRedeemCode *RedeemCode
 	if s.settingService != nil && s.settingService.IsInvitationCodeEnabled(ctx) {
 		if invitationCode == "" {
-			return "", nil, ErrInvitationCodeRequired
+			return nil, ErrInvitationCodeRequired
 		}
 		// 验证邀请码
 		redeemCode, err := s.redeemRepo.GetByCode(ctx, invitationCode)
 		if err != nil {
 			logger.LegacyPrintf("service.auth", "[Auth] Invalid invitation code: %s, error: %v", invitationCode, err)
-			return "", nil, ErrInvitationCodeInvalid
+			return nil, ErrInvitationCodeInvalid
 		}
 		// 检查类型和状态
 		if redeemCode.Type != RedeemTypeInvitation || !redeemCode.CanUse() {
 			logger.LegacyPrintf("service.auth", "[Auth] Invitation code invalid: type=%s, status=%s", redeemCode.Type, redeemCode.Status)
-			return "", nil, ErrInvitationCodeInvalid
+			return nil, ErrInvitationCodeInvalid
 		}
 		invitationRedeemCode = redeemCode
 	}
 
 	// 检查是否需要邮件验证
-	if s.settingService != nil && s.settingService.IsEmailVerifyEnabled(ctx) {
+	if !alreadyVerified && s.settingService != nil && s.settingService.IsEmailVerifyEnabled(ctx) {
 		// 如果邮件验证已开启但邮件服务未配置，拒绝注册
 		// 这是一个配置错误，不应该允许绕过验证
 		if s.emailService == nil {
 			logger.LegacyPrintf("service.auth", "%s", "[Auth] Email verification enabled but email service not configured, rejecting registration")
-			return "", nil, ErrServiceUnavailable
+			return nil, ErrServiceUnavailable
 		}
 		if verifyCode == "" {
-			return "", nil, ErrEmailVerifyRequired
+			return nil, ErrEmailVerifyRequired
 		}
 		// 验证邮箱验证码
 		if err := s.emailService.VerifyCode(ctx, email, verifyCode); err != nil {
-			return "", nil, fmt.Errorf("verify code: %w", err)
+			return nil, fmt.Errorf("verify code: %w", err)
 		}
 	}
 
@@ -221,19 +233,19 @@ func (s *AuthService) RegisterWithVerification(ctx context.Context, email, passw
 	existsEmail, err := s.existsByEmailOrAlias(ctx, email)
 	if err != nil {
 		logger.LegacyPrintf("service.auth", "[Auth] Database error checking email exists: %v", err)
-		return "", nil, ErrServiceUnavailable
+		return nil, ErrServiceUnavailable
 	}
 	if existsEmail {
-		return "", nil, ErrEmailExists
+		return nil, ErrEmailExists
 	}
 	if err := s.validateRegistrationEmailQuota(ctx, email); err != nil {
-		return "", nil, err
+		return nil, err
 	}
 
 	// 密码哈希
 	hashedPassword, err := s.HashPassword(password)
 	if err != nil {
-		return "", nil, fmt.Errorf("hash password: %w", err)
+		return nil, fmt.Errorf("hash password: %w", err)
 	}
 
 	grantPlan := s.resolveSignupGrantPlan(ctx, "email")
@@ -246,6 +258,7 @@ func (s *AuthService) RegisterWithVerification(ctx context.Context, email, passw
 
 	// 创建用户
 	user := &User{
+		SignupSource: "email",
 		Email:        email,
 		PasswordHash: hashedPassword,
 		Role:         RoleUser,
@@ -259,14 +272,14 @@ func (s *AuthService) RegisterWithVerification(ctx context.Context, email, passw
 		// 优先检查邮箱冲突错误（竞态条件下可能发生）
 		switch {
 		case errors.Is(err, ErrEmailExists):
-			return "", nil, ErrEmailExists
+			return nil, ErrEmailExists
 		case errors.Is(err, ErrEmailDomainRegistrationLimit):
-			return "", nil, ErrEmailDomainRegistrationLimit
+			return nil, ErrEmailDomainRegistrationLimit
 		case errors.Is(err, ErrInvitationCodeInvalid):
-			return "", nil, ErrInvitationCodeInvalid
+			return nil, ErrInvitationCodeInvalid
 		default:
 			logger.LegacyPrintf("service.auth", "[Auth] Database error creating user: %v", err)
-			return "", nil, ErrServiceUnavailable
+			return nil, ErrServiceUnavailable
 		}
 	}
 	s.postAuthUserBootstrap(ctx, user, "email", true)
@@ -300,13 +313,7 @@ func (s *AuthService) RegisterWithVerification(ctx context.Context, email, passw
 		}
 	}
 
-	// 生成token
-	token, err := s.GenerateToken(ctx, user)
-	if err != nil {
-		return "", nil, fmt.Errorf("generate token: %w", err)
-	}
-
-	return token, user, nil
+	return user, nil
 }
 
 // SendVerifyCodeResult 发送验证码返回结果

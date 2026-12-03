@@ -49,6 +49,11 @@ const stepUp = useStepUp()
 const route = useRoute()
 const admin = computed(() => route.name === 'OneBridgeAdminWallet')
 const prices = ref<RoutePrice[]>([])
+function toolLabel(tool: string): string {
+  if (tool === 'codex_cli') return 'Codex（CLI / 桌面端通用）'
+  if (tool === 'claude_code') return 'Claude Code'
+  return tool
+}
 const wallet = ref<Wallet>()
 const devices = ref<Binding[]>([])
 const error = ref('')
@@ -205,8 +210,8 @@ watch(
     <section>
       <h2 class="mb-3 text-xl font-semibold">人民币零售价</h2>
       <p v-if="!prices.length && !busy && !error">暂无开放线路。</p>
-      <div v-for="r in prices" :key="r.tariff_version" class="border-b py-3">
-        <h3>{{ r.model }} · {{ r.tool }} · {{ r.tariff_version }}</h3>
+      <div v-for="r in prices" :key="`${r.tool}/${r.model}/${r.tariff_version}`" class="border-b py-3">
+        <h3>{{ r.model }} · {{ toolLabel(r.tool) }} · {{ r.tariff_version }}</h3>
         <p
           v-for="b in r.retail_token_bands"
           :key="String(b.max_context_tokens_inclusive)"
@@ -270,7 +275,7 @@ watch(
     <section v-if="wallet && !admin" class="space-y-3">
       <h2 class="text-xl font-semibold">设备与订单</h2>
       <div v-for="d in devices" :key="d.binding_id">
-        {{ d.label || d.tool }} · {{ d.status }}
+        {{ d.label || toolLabel(d.tool) }} · {{ d.status }}
         <button v-if="d.status === 'active'" class="underline" @click="revoke(d.binding_id)">
           吊销
         </button>

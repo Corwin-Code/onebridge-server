@@ -3,6 +3,7 @@ package routes
 import (
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/clientbridge/authflow"
 	"github.com/Wei-Shaw/sub2api/internal/handler"
 	"github.com/Wei-Shaw/sub2api/internal/middleware"
 	servermiddleware "github.com/Wei-Shaw/sub2api/internal/server/middleware"
@@ -27,6 +28,28 @@ func RegisterAuthRoutes(
 	}
 	// 创建速率限制器
 	rateLimiter := middleware.NewRateLimiter(redisClient)
+
+	if h.ClientBridge != nil && h.Auth != nil {
+		if redisClient != nil {
+			h.Auth.AttachDesktopLogin(func(key []byte) *authflow.Store { return authflow.New(redisClient, key) })
+		}
+		desktop := v1.Group("/client/auth")
+		desktop.Use(func(c *gin.Context) {
+			c.Header("Cache-Control", "no-store")
+			c.Header("Referrer-Policy", "no-referrer")
+			c.Next()
+		})
+		limited := func(name string, maxRequests int) gin.HandlerFunc {
+			return rateLimiter.LimitWithOptions("onebridge-auth-"+name, maxRequests, time.Minute, middleware.RateLimitOptions{FailureMode: middleware.RateLimitFailClose})
+		}
+		desktop.Use(gin.HandlerFunc(auditLog))
+		desktop.GET("/methods", limited("methods", 120), h.Auth.DesktopMethods)
+		desktop.POST("/email/send", limited("send", 10), h.Auth.DesktopEmailSend)
+		desktop.POST("/email/verify", limited("verify", 30), h.Auth.DesktopEmailVerify)
+		desktop.POST("/oauth/start", limited("start", 20), h.Auth.DesktopOAuthStart)
+		desktop.GET("/oauth/authorize", limited("authorize", 30), h.Auth.DesktopOAuthAuthorize)
+		desktop.POST("/oauth/exchange", limited("exchange", 30), h.Auth.DesktopOAuthExchange)
+	}
 
 	// 公开接口
 	auth := v1.Group("/auth")

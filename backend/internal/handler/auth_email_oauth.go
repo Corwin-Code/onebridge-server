@@ -97,6 +97,10 @@ func (h *AuthHandler) emailOAuthStart(c *gin.Context, provider string) {
 }
 
 func (h *AuthHandler) emailOAuthCallback(c *gin.Context, provider string) {
+	if strings.HasPrefix(c.Query("state"), desktopStatePrefix) {
+		h.desktopOAuthCallback(c, provider)
+		return
+	}
 	cfg, cfgErr := h.getEmailOAuthConfig(c.Request.Context(), provider)
 	if cfgErr != nil {
 		response.ErrorFrom(c, cfgErr)

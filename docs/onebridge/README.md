@@ -47,3 +47,7 @@ docker info >/dev/null && (cd backend && CI=true go test -count=1 -tags=integrat
 Testcontainers 默认启动临时的 `postgres:18.1-alpine3.23` 与 `redis:8.4-alpine`，由测试创建数据库并应用迁移。已有的本地或共享数据库与本次测试相互独立。要验证其他 PostgreSQL 版本，请单独记录所选镜像及结果。
 
 新增或修改 V1 的公开决策时，同时更新本页状态、对应架构段落及受影响的契约或测试。经脱敏且可复现的设计和测试方法进入公开仓库，经营资料和实扣凭据留在本机。
+
+## 桌面登录与 Web 原型
+
+已放行的 draft.2 继续用于网关与账本。draft.3 新增邮箱验证码、外部浏览器 PKCE 与按账户启用的 TOTP。Web 增量页面、私有原型摘要与逐项验收入口见 [PR 2 实施计划增量](pr2-desktop-auth.md)。
