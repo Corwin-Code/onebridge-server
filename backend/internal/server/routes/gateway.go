@@ -29,6 +29,15 @@ func RegisterGatewayRoutes(
 	cfg *config.Config,
 ) {
 	bodyMemoryBudget := pkghttputil.NewBodyMemoryBudget(cfg.Gateway.RequestBodyMemoryBudgetBytes)
+	if h.ClientBridge != nil {
+		legacy := apiKeyAuth
+		apiKeyAuth = func(c *gin.Context) {
+			h.ClientBridge.ManagedGateway(c)
+			if !c.IsAborted() {
+				legacy(c)
+			}
+		}
+	}
 	bodyLimit := middleware.RequestBodyLimit(cfg.Gateway.MaxBodySize, bodyMemoryBudget)
 	textBodyLimit := middleware.RequestBodyLimit(cfg.Gateway.TextMaxBodySize, bodyMemoryBudget)
 	// 分组链上的中间件（白名单、字段歧义检查、合成路由）会在 handler 之前读完

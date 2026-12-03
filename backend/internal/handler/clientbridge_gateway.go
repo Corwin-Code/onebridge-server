@@ -1,0 +1,298 @@
+package handler
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/Wei-Shaw/sub2api/internal/clientbridge"
+	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/gin-gonic/gin"
+)
+
+func bridgeNativeError(c *gin.Context, err error) {
+	status, reason := 503, "route_budget_unverified"
+	var f *clientbridge.Fault
+	if errors.As(err, &f) {
+		status, reason = f.Status, f.Reason
+	}
+	c.AbortWithStatusJSON(status, gin.H{"type": "error", "error": gin.H{"type": "api_error", "message": strings.ReplaceAll(reason, "_", " "), "reason": reason, "code": reason}})
+}
+func readBounded(r io.Reader, limit int64) ([]byte, error) {
+	raw, e := io.ReadAll(io.LimitReader(r, limit+1))
+	if e != nil || int64(len(raw)) > limit {
+		return nil, errors.New("body exceeds limit or read failed")
+	}
+	return raw, nil
+}
+func deviceCredential(c *gin.Context) (string, bool) {
+	bearer := strings.Fields(c.GetHeader("Authorization"))
+	a := ""
+	if len(bearer) == 2 && strings.EqualFold(bearer[0], "Bearer") {
+		a = bearer[1]
+	}
+	x := c.GetHeader("x-api-key")
+	if !strings.HasPrefix(x, "ob_device_") && !strings.HasPrefix(a, "ob_device_") {
+		return "", false
+	}
+	if (x != "" && c.GetHeader("Authorization") != "") || len(c.Request.Header.Values("Authorization")) > 1 || len(c.Request.Header.Values("x-api-key")) > 1 {
+		return "", true
+	}
+	if x != "" {
+		return x, true
+	}
+	return a, true
+}
+
+// Managed devices take the native API-key path only. Legacy OAuth transforms,
+// protocol conversion and rejected-field retries are never run on a prepaid send.
+func (h *ClientBridgeHandler) ManagedGateway(c *gin.Context) {
+	key, managed := deviceCredential(c)
+	if !managed {
+		return
+	}
+	c.Abort()
+	path := c.Request.URL.Path
+	protocol := ""
+	switch path {
+	case "/v1/messages":
+		protocol = "messages"
+	case "/v1/responses", "/responses", "/backend-api/codex/responses":
+		protocol = "responses"
+	}
+	if c.Request.Method != "POST" || protocol == "" || c.Request.URL.RawQuery != "" {
+		bridgeNativeError(c, &clientbridge.Fault{Status: 422, Reason: "unsupported_budget_profile"})
+		return
+	}
+	ctx := c.Request.Context()
+	start := time.Now()
+	identity, err := h.store.AuthenticateDevice(ctx, key)
+	if err != nil {
+		bridgeNativeError(c, err)
+		return
+	}
+	raw, err := readBounded(c.Request.Body, h.maxBody)
+	if err != nil {
+		bridgeNativeError(c, &clientbridge.Fault{Status: 413, Reason: "request_too_large"})
+		return
+	}
+	prepared, err := h.store.PrepareNative(ctx, identity, protocol, raw)
+	if err != nil {
+		bridgeNativeError(c, err)
+		return
+	}
+	c.Header("x-request-id", prepared.RequestID)
+	dispatched, settled := false, false
+	defer func() {
+		if settled {
+			return
+		}
+		job, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		if dispatched {
+			_ = h.store.MarkUncertain(job, prepared.ID)
+		} else {
+			_ = h.store.Settle(job, prepared.ID, nil)
+		}
+	}()
+	sessionSeed := c.GetHeader("session_id")
+	if sessionSeed == "" {
+		sessionSeed = c.GetHeader("x-session-id")
+	}
+	sum := sha256.Sum256([]byte(identity.ID + "/" + sessionSeed))
+	session := hex.EncodeToString(sum[:])
+	selection, err := h.selectAccount(ctx, protocol, &prepared.GroupID, session, prepared.Model, identity.User)
+	if selection != nil && selection.ReleaseFunc != nil {
+		defer selection.ReleaseFunc()
+	}
+	if err != nil || selection == nil || selection.Account == nil || !selection.Acquired {
+		bridgeNativeError(c, &clientbridge.Fault{Status: 503, Reason: "route_unavailable"})
+		return
+	}
+	account := selection.Account
+	origin := strings.TrimSuffix(account.GetCredential("base_url"), "/")
+	if account.Type != service.AccountTypeAPIKey || account.ID != prepared.Rules.AccountID || origin != prepared.Rules.Origin || account.GetCredential("api_key") == "" || (account.ProxyID != nil && account.Proxy == nil) {
+		bridgeNativeError(c, errors.New("unverified account"))
+		return
+	}
+	proxy := ""
+	if account.Proxy != nil {
+		proxy = account.Proxy.URL()
+	}
+	callCtx := service.WithHTTPUpstreamRedirectsDisabled(service.WithHTTPUpstreamPublicHostsOnly(ctx))
+	req, err := http.NewRequestWithContext(callCtx, http.MethodPost, origin+"/v1/"+protocol, bytes.NewReader(prepared.Body))
+	if err != nil {
+		bridgeNativeError(c, err)
+		return
+	}
+	req.GetBody = nil
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept-Encoding", "identity")
+	if prepared.Stream {
+		req.Header.Set("Accept", "text/event-stream")
+	} else {
+		req.Header.Set("Accept", "application/json")
+	}
+	if protocol == "messages" {
+		version := c.GetHeader("anthropic-version")
+		if version != "2023-06-01" {
+			bridgeNativeError(c, &clientbridge.Fault{Status: 422, Reason: "unsupported_version"})
+			return
+		}
+		for _, name := range strings.Split(c.GetHeader("anthropic-beta"), ",") {
+			name = strings.TrimSpace(name)
+			if name == "" {
+				continue
+			}
+			found := false
+			for _, allowed := range prepared.Rules.AllowedBetas {
+				if name == allowed {
+					found = true
+					break
+				}
+			}
+			if !found {
+				bridgeNativeError(c, &clientbridge.Fault{Status: 422, Reason: "unsupported_budget_profile"})
+				return
+			}
+		}
+		req.Header.Set("anthropic-version", version)
+		if beta := c.GetHeader("anthropic-beta"); beta != "" {
+			req.Header.Set("anthropic-beta", beta)
+		}
+		if prepared.Rules.Bearer {
+			req.Header.Set("Authorization", "Bearer "+account.GetCredential("api_key"))
+		} else {
+			req.Header.Set("x-api-key", account.GetCredential("api_key"))
+		}
+	} else {
+		req.Header.Set("Authorization", "Bearer "+account.GetCredential("api_key"))
+	}
+	if sessionSeed != "" {
+		req.Header.Set("session_id", session)
+	}
+	// Check the same body and URI that are handed to Do, then consume the
+	// persistent single-send permission. The transport receives no retry key.
+	actual, e := readBounded(req.Body, h.maxBody+64)
+	if e != nil || req.URL.String() != origin+"/v1/"+protocol {
+		bridgeNativeError(c, errors.New("final request changed"))
+		return
+	}
+	var limits struct {
+		Messages  int64 `json:"max_tokens"`
+		Responses int64 `json:"max_output_tokens"`
+	}
+	if json.Unmarshal(actual, &limits) != nil {
+		bridgeNativeError(c, errors.New("invalid final request"))
+		return
+	}
+	cap := limits.Messages
+	if protocol == "responses" {
+		cap = limits.Responses
+	}
+	finalHash := sha256.Sum256(actual)
+	req.Body = io.NopCloser(bytes.NewReader(actual))
+	if err = h.store.Dispatch(ctx, prepared.ID, finalHash[:], cap); err != nil {
+		bridgeNativeError(c, err)
+		return
+	}
+	dispatched = true
+	reply, err := h.http.Do(req, proxy, account.ID, account.Concurrency)
+	if err != nil {
+		bridgeNativeError(c, err)
+		return
+	}
+	defer reply.Body.Close()
+	if reply.StatusCode != 200 {
+		status := 502
+		if reply.StatusCode == 429 {
+			status = 429
+		}
+		bridgeNativeError(c, &clientbridge.Fault{Status: status, Reason: "upstream_unavailable"})
+		return
+	}
+	media := strings.ToLower(strings.TrimSpace(strings.Split(reply.Header.Get("Content-Type"), ";")[0]))
+	meter := clientbridge.NewMeter(prepared, start)
+	if prepared.Stream {
+		if media != "text/event-stream" {
+			bridgeNativeError(c, errors.New("wrong media"))
+			return
+		}
+		c.Header("Content-Type", "text/event-stream")
+		c.Header("X-Accel-Buffering", "no")
+		c.Header("Cache-Control", "no-store")
+		err = copyNativeEvents(c.Writer, reply.Body, meter)
+	} else {
+		if media != "application/json" {
+			bridgeNativeError(c, errors.New("wrong media"))
+			return
+		}
+		var body []byte
+		body, err = readBounded(reply.Body, 8<<20)
+		if err == nil {
+			err = meter.JSON(body)
+		}
+		if err == nil {
+			c.Data(200, "application/json", body)
+		}
+	}
+	if err != nil {
+		if !c.Writer.Written() {
+			bridgeNativeError(c, err)
+		}
+		return
+	}
+	receipt, err := meter.Receipt()
+	if err != nil {
+		return
+	}
+	job, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	settled = h.store.Settle(job, prepared.ID, receipt) == nil
+}
+func copyNativeEvents(w gin.ResponseWriter, body io.Reader, meter *clientbridge.Meter) error {
+	scanner := bufio.NewScanner(body)
+	scanner.Buffer(make([]byte, 4096), 1<<20)
+	var lines, data []string
+	size := 0
+	for scanner.Scan() {
+		line := scanner.Text()
+		if line != "" {
+			size += len(line) + 1
+			if size > 1<<20 {
+				return errors.New("oversized event")
+			}
+			lines = append(lines, line)
+			if v, ok := strings.CutPrefix(line, "data:"); ok {
+				data = append(data, strings.TrimPrefix(v, " "))
+			}
+			continue
+		}
+		if len(data) > 0 {
+			if err := meter.Event([]byte(strings.Join(data, "\n"))); err != nil {
+				return err
+			}
+		}
+		if len(lines) > 0 {
+			if _, err := io.WriteString(w, strings.Join(lines, "\n")+"\n\n"); err != nil {
+				return err
+			}
+			w.Flush()
+		}
+		lines = nil
+		data = nil
+		size = 0
+	}
+	if len(lines) > 0 {
+		return io.ErrUnexpectedEOF
+	}
+	return scanner.Err()
+}

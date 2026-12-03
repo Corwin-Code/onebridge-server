@@ -7,79 +7,18 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
-	"net/url"
-	"os"
+
+	"github.com/Wei-Shaw/sub2api/internal/testutil/onebridgefixture"
 	"sync"
 	"testing"
 	"time"
 
-	"github.com/Wei-Shaw/sub2api/migrations"
 	"github.com/google/uuid"
-	_ "github.com/lib/pq"
 )
 
 func integrationStore(t *testing.T) *Store {
 	t.Helper()
-	dsn := os.Getenv("ONEBRIDGE_TEST_DATABASE_URL")
-	if dsn == "" {
-		t.Skip("set ONEBRIDGE_TEST_DATABASE_URL to run PostgreSQL integration tests")
-	}
-	uri, err := url.Parse(dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	admin, err := sql.Open("postgres", dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	name := "obtest_" + fmt.Sprintf("%x", uuid.New())
-	if _, err = admin.Exec("CREATE SCHEMA " + name); err != nil {
-		admin.Close()
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		_, e := admin.Exec("DROP SCHEMA " + name + " CASCADE")
-		if e != nil {
-			t.Error(e)
-		}
-		admin.Close()
-	})
-	q := uri.Query()
-	q.Set("search_path", name)
-	uri.RawQuery = q.Encode()
-	db, err := sql.Open("postgres", uri.String())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { db.Close() })
-	db.SetMaxOpenConns(20)
-	_, err = db.Exec(`CREATE TABLE users(id BIGINT PRIMARY KEY,status TEXT DEFAULT 'active',deleted_at TIMESTAMPTZ,balance NUMERIC(20,8) DEFAULT 0,frozen_balance NUMERIC(20,8) DEFAULT 0);
-      CREATE TABLE groups(id BIGINT PRIMARY KEY,is_exclusive BOOLEAN DEFAULT false,status TEXT DEFAULT 'active',deleted_at TIMESTAMPTZ,subscription_type TEXT DEFAULT 'standard');
-      CREATE TABLE api_keys(id BIGINT PRIMARY KEY,user_id BIGINT,status TEXT,deleted_at TIMESTAMPTZ);
-      CREATE TABLE user_allowed_groups(group_id BIGINT,user_id BIGINT);
-      CREATE TABLE user_subscriptions(user_id BIGINT,status TEXT,deleted_at TIMESTAMPTZ);
-      CREATE TABLE payment_orders(user_id BIGINT,status TEXT);
-      INSERT INTO users(id) VALUES (1),(2),(3);INSERT INTO groups(id) VALUES(1);`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, file := range []string{"253_onebridge_wallet.sql", "254_onebridge_devices.sql", "255_onebridge_import.sql"} {
-		raw, e := migrations.FS.ReadFile(file)
-		if e != nil {
-			t.Fatal(e)
-		}
-		if _, e = db.Exec(string(raw)); e != nil {
-			t.Fatal(file, e)
-		}
-	}
-	_, err = db.Exec(`INSERT INTO ob_tariff_versions(version,group_id,tool,protocol,model,purchase_unit,source_quote,exchange_rate,multiplier,retail_bands,rules,effective_at)
-      VALUES ('v1',1,'claude_code','messages','fixture','USD','{}',7.2,1,'[{"max_context_tokens_inclusive":null,"input_units_per_million":"1000000","output_units_per_million":"2000000"}]','{}',now()),
-      ('c1',1,'codex_cli','responses','fixture','USD','{}',7.2,1,'[{"max_context_tokens_inclusive":null,"input_units_per_million":"1000000","output_units_per_million":"2000000"}]','{}',now());
-      INSERT INTO ob_routes(tariff_version,enabled,trial_available) VALUES ('v1',true,true),('c1',true,true)`)
-	if err != nil {
-		t.Fatal(err)
-	}
+	db := onebridgefixture.Database(t)
 	s, err := New(db, "https://gateway.invalid", bytes.Repeat([]byte{1}, 32))
 	if err != nil {
 		t.Fatal(err)
@@ -111,9 +50,9 @@ func testDevice(t *testing.T, s *Store, user int64, tool string) BoundDevice {
 func TestPostgresReservationConcurrencyAndRecovery(t *testing.T) {
 	s := integrationStore(t)
 	ctx := context.Background()
-	seedFunds(t, s, 1, 100*UnitsPerYuan, 0)
+	seedFunds(t, s, 1, 10*UnitsPerYuan, 0)
 	device := testDevice(t, s, 1, "claude_code")
-	a := Admission{UserID: 1, BindingID: device.ID, TariffVersion: "v1", BodyHash: digest("body"), OutputCap: 4096, Hold: 10 * UnitsPerYuan, EvidenceDeadline: time.Now().Add(time.Hour)}
+	a := Admission{UserID: 1, BindingID: device.ID, TariffVersion: "v1", BodyHash: digest("body"), OutputCap: 4096, Hold: UnitsPerYuan, EvidenceDeadline: time.Now().Add(time.Hour)}
 	results := make(chan string, 100)
 	errs := make(chan error, 100)
 	ready := make(chan struct{})
@@ -147,15 +86,17 @@ func TestPostgresReservationConcurrencyAndRecovery(t *testing.T) {
 		t.Fatalf("admitted %d", len(results))
 	}
 	for id := range results {
-		if err := s.Dispatch(ctx, id); err != nil {
+		wantFault(t, s.Dispatch(ctx, id, digest("changed"), a.OutputCap), "dispatch_unavailable")
+		wantFault(t, s.Dispatch(ctx, id, a.BodyHash, a.OutputCap+1), "dispatch_unavailable")
+		if err := s.Dispatch(ctx, id, a.BodyHash, a.OutputCap); err != nil {
 			t.Fatal(err)
 		}
-		wantFault(t, s.Dispatch(ctx, id), "dispatch_unavailable")
+		wantFault(t, s.Dispatch(ctx, id, a.BodyHash, a.OutputCap), "dispatch_unavailable")
 		if err := s.MarkUncertain(ctx, id); err != nil {
 			t.Fatal(err)
 		}
 		wantFault(t, s.Settle(ctx, id, nil), "awaiting_evidence")
-		r := &Receipt{Reference: "fixture/" + id, RetailUnits: UnitsPerYuan}
+		r := &Receipt{Reference: "fixture/" + id, RetailUnits: UnitsPerYuan / 10}
 		if err := s.Settle(ctx, id, r); err != nil {
 			t.Fatal(err)
 		}
@@ -164,7 +105,7 @@ func TestPostgresReservationConcurrencyAndRecovery(t *testing.T) {
 		}
 	}
 	summary, err := s.Summary(ctx, 1)
-	if err != nil || summary.Available != "9000000000" || summary.Held != "0" || summary.Spent != "1000000000" || summary.Savings != nil || len(summary.Recent) != 10 {
+	if err != nil || summary.Available != "900000000" || summary.Held != "0" || summary.Spent != "100000000" || summary.Savings != nil || len(summary.Recent) != 10 {
 		t.Fatalf("%+v %v", summary, err)
 	}
 	for _, stmt := range []string{"UPDATE ob_wallet_entries SET kind='trial'", "DELETE FROM ob_tariff_versions", "TRUNCATE ob_wallet_entries"} {
@@ -228,7 +169,7 @@ func TestPostgresBindingRotationAndCrossToolTrial(t *testing.T) {
 	a.TariffVersion = "c1"
 	_, err = s.Reserve(ctx, a)
 	wantFault(t, err, "concurrency_limited")
-	if err = s.Dispatch(ctx, id); err != nil {
+	if err = s.Dispatch(ctx, id, a.BodyHash, a.OutputCap); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = s.db.Exec("UPDATE ob_reservations SET deadline=now() WHERE id=$1", id); err != nil {

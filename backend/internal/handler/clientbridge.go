@@ -1,12 +1,14 @@
 package handler
 
 import (
+	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/Wei-Shaw/sub2api/internal/service"
 	"io"
 	"net/http"
 	"strconv"
@@ -20,9 +22,14 @@ import (
 	"github.com/google/uuid"
 )
 
-type ClientBridgeHandler struct{ store *clientbridge.Store }
+type ClientBridgeHandler struct {
+	selectAccount func(context.Context, string, *int64, string, string, int64) (*service.AccountSelectionResult, error)
+	store         *clientbridge.Store
+	http          service.HTTPUpstream
+	maxBody       int64
+}
 
-func ProvideClientBridge(db *sql.DB, cfg *config.Config) (*ClientBridgeHandler, error) {
+func ProvideClientBridge(db *sql.DB, cfg *config.Config, gateway *service.GatewayService, openai *service.OpenAIGatewayService, upstream service.HTTPUpstream) (*ClientBridgeHandler, error) {
 	if !cfg.OneBridge.Enabled {
 		return nil, nil
 	}
@@ -34,7 +41,18 @@ func ProvideClientBridge(db *sql.DB, cfg *config.Config) (*ClientBridgeHandler, 
 	if err != nil {
 		return nil, err
 	}
-	return &ClientBridgeHandler{store}, nil
+	maxBody := int64(8 << 20)
+	if cfg.Gateway.MaxBodySize > 0 {
+		maxBody = min(maxBody, cfg.Gateway.MaxBodySize)
+	}
+	h := &ClientBridgeHandler{store: store, http: upstream, maxBody: maxBody}
+	h.selectAccount = func(ctx context.Context, protocol string, group *int64, session, model string, user int64) (*service.AccountSelectionResult, error) {
+		if protocol == "messages" {
+			return gateway.SelectAccountWithLoadAwareness(ctx, group, session, model, nil, "", user)
+		}
+		return openai.SelectAccountWithLoadAwareness(ctx, group, session, model, nil)
+	}
+	return h, nil
 }
 
 func bridgeFailure(c *gin.Context, err error) {
