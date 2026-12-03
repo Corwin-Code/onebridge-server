@@ -47,6 +47,11 @@ func TestPostgresPaymentProofAndRefund(t *testing.T) {
 	if e != nil || old.State != "expired" {
 		t.Fatal(old, e)
 	}
+	if _, e := s.db.Exec("UPDATE ob_payment_channels SET enabled=false WHERE method='wechat_native'"); e != nil {
+		t.Fatal(e)
+	}
+	_, e = s.CreateOrder(ctx, 1, uuid.NewString(), "100", "wechat_native")
+	wantFault(t, e, "channel_unavailable")
 	ev := PaymentEvent{Schema: 1, Issuer: "wx", ID: "payment-1", Kind: "payment.succeeded", Merchant: "fixture-merchant", OrderID: o.Order.ID, Trade: "channel-sale", Fen: 10000, Currency: "CNY", Occurred: time.Now().UTC()}
 	wrong := ev
 	wrong.Fen++

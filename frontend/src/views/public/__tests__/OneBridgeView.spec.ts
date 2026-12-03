@@ -5,14 +5,28 @@ import OneBridgeView from '../OneBridgeView.vue'
 
 const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), delete: vi.fn() }))
 const account = reactive({ user: null as { id: number } | null, isAuthenticated: false })
+const route = reactive({ name: 'OneBridge' })
 vi.mock('@/api/client', () => ({ default: api }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => account }))
-vi.mock('vue-router', () => ({ useRoute: () => ({ name: 'OneBridge' }) }))
+vi.mock('vue-router', () => ({ useRoute: () => route }))
 
 const summary = { available_units: '10000000000', held_units: '0', recent_usage: [] }
-const render = () => mount(OneBridgeView, { global: { stubs: { RouterLink: true } } })
+const render = () =>
+  mount(OneBridgeView, {
+    global: {
+      stubs: {
+        RouterLink: true,
+        TotpStepUpDialog: {
+          props: ['controller'],
+          template:
+            '<button v-if="controller.visible.value" data-verify @click="controller.onVerified()">verify</button>'
+        }
+      }
+    }
+  })
 beforeEach(() => {
   vi.resetAllMocks()
+  route.name = 'OneBridge'
   account.user = null
   account.isAuthenticated = false
   api.get.mockImplementation(async (path: string) => ({
@@ -26,6 +40,42 @@ beforeEach(() => {
 })
 
 describe('OneBridge console', () => {
+  it('retries the same refund review after the administrator verifies the session', async () => {
+    route.name = 'OneBridgeAdminWallet'
+    account.user = { id: 2 }
+    account.isAuthenticated = true
+    api.get.mockImplementation(async (path: string) => ({
+      data:
+        path === '/onebridge/prices'
+          ? { routes: [] }
+          : [
+              {
+                refund_request_id: 'ticket',
+                order_id: 'order',
+                amount_cny_fen: '45',
+                state: 'requested'
+              }
+            ]
+    }))
+    api.post
+      .mockRejectedValueOnce({ reason: 'STEP_UP_REQUIRED' })
+      .mockResolvedValueOnce({ data: null })
+    const view = render()
+    await flushPromises()
+    await view
+      .findAll('button')
+      .find((button) => button.text() === '同意退款')!
+      .trigger('click')
+    await flushPromises()
+    expect(api.post).toHaveBeenCalledTimes(1)
+    await view.get('[data-verify]').trigger('click')
+    await flushPromises()
+    expect(api.post.mock.calls[1]).toEqual([
+      '/admin/onebridge/refund-requests/ticket',
+      { decision: 'approve' }
+    ])
+    view.unmount()
+  })
   it('offers public prices and downloads without fetching a private wallet', async () => {
     const view = render()
     await flushPromises()

@@ -4,6 +4,8 @@ import { useRoute } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import api from '@/api/client'
 import { yuan } from '@/utils/onebridgeMoney'
+import TotpStepUpDialog from '@/components/auth/TotpStepUpDialog.vue'
+import { isStepUpCancelled, useStepUp } from '@/composables/useStepUp'
 
 interface Band {
   max_context_tokens_inclusive: number | null
@@ -43,6 +45,7 @@ interface Binding {
   status: string
 }
 const auth = useAuthStore()
+const stepUp = useStepUp()
 const route = useRoute()
 const admin = computed(() => route.name === 'OneBridgeAdminWallet')
 const prices = ref<RoutePrice[]>([])
@@ -97,9 +100,12 @@ async function requestRefund() {
 }
 async function reviewTicket(id: string, decision: string) {
   try {
-    await api.post('/admin/onebridge/refund-requests/' + encodeURIComponent(id), { decision })
+    await stepUp.run(() =>
+      api.post('/admin/onebridge/refund-requests/' + encodeURIComponent(id), { decision })
+    )
     await load()
-  } catch {
+  } catch (err) {
+    if (isStepUpCancelled(err)) return
     error.value = '审核未完成，请核对管理权限、二次验证和可退余额。'
   }
 }
@@ -286,5 +292,6 @@ watch(
       <output>{{ result }}</output>
     </section>
     <button v-if="auth.isAuthenticated" :disabled="busy" @click="load">刷新</button>
+    <TotpStepUpDialog v-if="admin" :controller="stepUp" />
   </main>
 </template>
