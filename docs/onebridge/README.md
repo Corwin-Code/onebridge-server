@@ -1,6 +1,6 @@
 # OneBridge 服务端工程交接
 
-新网关、人民币钱包、试用、收退款及每日对账入口见[邀请试点运行手册](invitation-runbook.md)。
+候选代码的本地验证结果和待取得的生产证据见[候选验收记录](v1-candidate-checks-2026-12-03.md)。网关、钱包、试用、收退款及每日对账的操作步骤见[邀请试点运行手册](invitation-runbook.md)。
 
 OneBridge 的网关、Web 控制台和共享契约在此仓库维护。桌面端独立构建、测试和发版。服务端使用 Go、Gin、Ent、PostgreSQL、Redis 和 Vue 3。[V1 架构决策](onebridge_v1_architecture.md) · [桌面端交接](https://github.com/Corwin-Code/onebridge-desktop/blob/main/docs/onebridge/README.md)
 
