@@ -41,7 +41,7 @@ func ApplyImport(ctx context.Context, db *sql.DB, version string, in ImportRow, 
 	if e != nil {
 		return out, e
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	encoded, e := json.Marshal(in)
 	if e != nil {
 		return out, e

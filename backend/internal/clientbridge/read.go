@@ -26,7 +26,7 @@ func (s *Store) Routes(ctx context.Context, user int64) ([]Route, error) {
 	if e != nil {
 		return nil, e
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	result := []Route{}
 	for rows.Next() {
 		var r Route
@@ -73,7 +73,7 @@ func (s *Store) Summary(ctx context.Context, user int64) (out Summary, err error
 	if e != nil {
 		return out, e
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	e = tx.QueryRowContext(ctx, `SELECT now(),COALESCE((SELECT (available_paid+available_grant)::text FROM ob_wallets WHERE user_id=$1),'0'),
         COALESCE((SELECT (held_paid+held_grant)::text FROM ob_wallets WHERE user_id=$1),'0'),
         COALESCE(SUM(captured_units),0)::text,
@@ -90,7 +90,7 @@ func (s *Store) Summary(ctx context.Context, user int64) (out Summary, err error
 	if e != nil {
 		return out, e
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		var u Usage
 		e = rows.Scan(&u.Request, &u.Tool, &u.Model, &u.State, &u.Version, &u.Charged, &u.Occurred, &u.Input, &u.Output, &u.CacheRead, &u.CacheCreation, &u.TTFT)

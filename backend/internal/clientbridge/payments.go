@@ -24,7 +24,7 @@ func (s *Store) Products(ctx context.Context) ([]Product, error) {
 	if e != nil {
 		return nil, e
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	out := []Product{}
 	for rows.Next() {
 		var p Product
@@ -253,13 +253,12 @@ func (s *Store) RecoverPayments(ctx context.Context) error {
 	for rows.Next() {
 		var v [3]string
 		if e = rows.Scan(&v[0], &v[1], &v[2]); e != nil {
-			rows.Close()
+			_ = rows.Close()
 			return e
 		}
 		events = append(events, v)
 	}
-	e = rows.Err()
-	rows.Close()
+	e = errors.Join(rows.Err(), rows.Close())
 	if e != nil {
 		return e
 	}

@@ -65,7 +65,7 @@ func TestPostgresPaymentProofAndRefund(t *testing.T) {
 	deliver := func(nonce string, body []byte) error {
 		sum := sha256.Sum256(raw)
 		mac := hmac.New(sha256.New, key.Secret)
-		mac.Write([]byte(strings.Join([]string{"OB1", "POST", RelayPath, key.ID, ts, nonce, hex.EncodeToString(sum[:])}, "\n")))
+		_, _ = mac.Write([]byte(strings.Join([]string{"OB1", "POST", RelayPath, key.ID, ts, nonce, hex.EncodeToString(sum[:])}, "\n")))
 		return s.Relay(ctx, key, ts, nonce, hex.EncodeToString(mac.Sum(nil)), body)
 	}
 	nonce := uuid.NewString()

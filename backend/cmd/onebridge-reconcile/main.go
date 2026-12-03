@@ -25,7 +25,7 @@ func run() (int, error) {
 		if e != nil {
 			return 1, e
 		}
-		defer f.Close()
+		defer func() { _ = f.Close() }()
 		d := json.NewDecoder(f)
 		d.DisallowUnknownFields()
 		if e = d.Decode(&statements); e != nil {
@@ -43,7 +43,7 @@ func run() (int, error) {
 	if e != nil {
 		return 1, e
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	report, e := clientbridge.Reconcile(ctx, db, *day, statements)

@@ -151,7 +151,7 @@ func (s *Store) Devices(ctx context.Context, user int64, cursor string, limit in
 	if err != nil {
 		return page, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		var b Binding
 		if err = rows.Scan(&b.ID, &b.Installation, &b.Tool, &b.State, &b.Label, &b.Expires, &b.LastUsed); err != nil {

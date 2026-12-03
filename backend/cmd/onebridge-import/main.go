@@ -30,7 +30,7 @@ func run() int {
 		fmt.Fprintln(os.Stderr, "Cannot read manifest.")
 		return 2
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	var rows []clientbridge.ImportRow
 	d := json.NewDecoder(f)
 	d.DisallowUnknownFields()
@@ -50,7 +50,7 @@ func run() int {
 	if e != nil {
 		return 2
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	status := 0
 	out := json.NewEncoder(os.Stdout)
 	for _, r := range rows {

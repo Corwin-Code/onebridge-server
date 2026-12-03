@@ -19,7 +19,7 @@ func (s *Store) ExportUsage(ctx context.Context, user int64, from, to time.Time,
 	if e != nil {
 		return e
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	w := csv.NewWriter(dest)
 	if e = w.Write([]string{"request_id", "tool", "model", "tariff_version", "state", "charged_units", "charged_CNY", "created_at"}); e != nil {
 		return e

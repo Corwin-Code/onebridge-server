@@ -36,7 +36,9 @@ func VerifyRelay(now time.Time, k RelayKey, timestamp, nonce, sig string, raw []
 	}
 	body := sha256.Sum256(raw)
 	mac := hmac.New(sha256.New, k.Secret)
-	mac.Write([]byte(strings.Join([]string{"OB1", "POST", RelayPath, k.ID, timestamp, nonce, hex.EncodeToString(body[:])}, "\n")))
+	if _, e := mac.Write([]byte(strings.Join([]string{"OB1", "POST", RelayPath, k.ID, timestamp, nonce, hex.EncodeToString(body[:])}, "\n"))); e != nil {
+		return ev, refuse
+	}
 	if !hmac.Equal(supplied, mac.Sum(nil)) {
 		return ev, refuse
 	}

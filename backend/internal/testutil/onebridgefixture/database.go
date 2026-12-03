@@ -29,7 +29,7 @@ func Database(t *testing.T) *sql.DB {
 	}
 	name := "obtest_" + fmt.Sprintf("%x", uuid.New())
 	if _, err = admin.Exec("CREATE SCHEMA " + name); err != nil {
-		admin.Close()
+		_ = admin.Close()
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
@@ -37,7 +37,7 @@ func Database(t *testing.T) *sql.DB {
 		if e != nil {
 			t.Error(e)
 		}
-		admin.Close()
+		_ = admin.Close()
 	})
 	q := uri.Query()
 	q.Set("search_path", name)

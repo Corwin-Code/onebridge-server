@@ -32,7 +32,7 @@ func TestOneBridgeFullMigrations(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	defer admin.Close()
+	defer func() { _ = admin.Close() }()
 	for _, mode := range []string{"empty", "upstream"} {
 		t.Run(mode, func(t *testing.T) {
 			name := "obmigration_" + strings.ReplaceAll(uuid.NewString(), "-", "")
@@ -50,7 +50,7 @@ func TestOneBridgeFullMigrations(t *testing.T) {
 			if e != nil {
 				t.Fatal(e)
 			}
-			defer db.Close()
+			defer func() { _ = db.Close() }()
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 			defer cancel()
 			if mode == "upstream" {

@@ -3,6 +3,7 @@ package clientbridge
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"time"
 )
@@ -44,7 +45,7 @@ func Reconcile(ctx context.Context, db *sql.DB, day string, ext Statements) (r A
 	if e != nil {
 		return r, e
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	if e = tx.QueryRowContext(ctx, "SELECT (SELECT count(*) FROM ob_wallets),(SELECT count(*) FROM ob_reservations WHERE state IN ('reserved','dispatching','pending_evidence'))").Scan(&r.Wallets, &r.Held); e != nil {
 		return r, e
 	}
@@ -56,13 +57,12 @@ func Reconcile(ctx context.Context, db *sql.DB, day string, ext Statements) (r A
 	for rows.Next() {
 		var user int64
 		if e = rows.Scan(&user); e != nil {
-			rows.Close()
+			_ = rows.Close()
 			return r, e
 		}
 		r.Issues = append(r.Issues, fmt.Sprintf("wallet_ledger_mismatch/%d", user))
 	}
-	e = rows.Err()
-	rows.Close()
+	e = errors.Join(rows.Err(), rows.Close())
 	if e != nil {
 		return r, e
 	}
@@ -86,7 +86,7 @@ func Reconcile(ctx context.Context, db *sql.DB, day string, ext Statements) (r A
 			var p StatementPayment
 			var done bool
 			if e = rows.Scan(&p.Order, &p.Trade, &p.Refund, &p.Fen, &done); e != nil {
-				rows.Close()
+				_ = rows.Close()
 				return r, e
 			}
 			k := key(p)
@@ -98,8 +98,7 @@ func Reconcile(ctx context.Context, db *sql.DB, day string, ext Statements) (r A
 			}
 			delete(expected, k)
 		}
-		e = rows.Err()
-		rows.Close()
+		e = errors.Join(rows.Err(), rows.Close())
 		if e != nil {
 			return r, e
 		}
@@ -125,7 +124,7 @@ func Reconcile(ctx context.Context, db *sql.DB, day string, ext Statements) (r A
 			var input, output sql.NullInt64
 			var anomaly sql.NullString
 			if e = rows.Scan(&request, &ref, &input, &output, &state, &anomaly); e != nil {
-				rows.Close()
+				_ = rows.Close()
 				return r, e
 			}
 			u, ok := expected[ref]
@@ -134,8 +133,7 @@ func Reconcile(ctx context.Context, db *sql.DB, day string, ext Statements) (r A
 			}
 			delete(expected, ref)
 		}
-		e = rows.Err()
-		rows.Close()
+		e = errors.Join(rows.Err(), rows.Close())
 		if e != nil {
 			return r, e
 		}

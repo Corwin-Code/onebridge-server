@@ -61,7 +61,7 @@ func (s *Store) RefundRequests(ctx context.Context) ([]RefundTicket, error) {
 	if e != nil {
 		return nil, e
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	out := []RefundTicket{}
 	for rows.Next() {
 		var t RefundTicket

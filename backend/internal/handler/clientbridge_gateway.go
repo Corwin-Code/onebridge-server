@@ -236,7 +236,7 @@ func (h *ClientBridgeHandler) ManagedGateway(c *gin.Context) {
 		bridgeNativeError(c, err)
 		return
 	}
-	defer reply.Body.Close()
+	defer func() { _ = reply.Body.Close() }()
 	if reply.StatusCode != 200 {
 		status := 502
 		if reply.StatusCode == 429 {
