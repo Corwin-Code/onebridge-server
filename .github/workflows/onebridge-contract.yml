@@ -25,3 +25,27 @@ jobs:
         run: python -B tools/onebridge/test_contract.py -v
       - name: Run the dry-run matrix, offline routes and local TLS tests
         run: python -B tools/onebridge/test_probe_routes.py -v
+
+  onebridge-postgres:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: onebridge_test
+          POSTGRES_PASSWORD: fixture-only
+        ports:
+          - 5432:5432
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 12
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - name: Run real PostgreSQL wallet and control-plane tests
+        working-directory: backend
+        env:
+          ONEBRIDGE_TEST_DATABASE_URL: postgresql://postgres:fixture-only@localhost:5432/onebridge_test?sslmode=disable
+        run: go test -count=1 -race -tags=integration ./internal/clientbridge/...
