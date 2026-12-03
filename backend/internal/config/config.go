@@ -1761,10 +1761,19 @@ type OpsMetricsCollectorCacheConfig struct {
 	TTL     time.Duration `mapstructure:"ttl"`
 }
 
+type OneBridgeRelayKey struct {
+	ID          string `mapstructure:"id"`
+	Issuer      string `mapstructure:"issuer"`
+	Merchant    string `mapstructure:"merchant"`
+	Secret      string `mapstructure:"secret"`
+	AllowRefund bool   `mapstructure:"allow_refund"`
+}
 type OneBridgeConfig struct {
-	Enabled          bool   `mapstructure:"enabled"`
-	GatewayOrigin    string `mapstructure:"gateway_origin"`
-	BindingReplayKey string `mapstructure:"binding_replay_key"`
+	RelayEnabled     bool                `mapstructure:"relay_enabled"`
+	RelayKeys        []OneBridgeRelayKey `mapstructure:"relay_keys"`
+	Enabled          bool                `mapstructure:"enabled"`
+	GatewayOrigin    string              `mapstructure:"gateway_origin"`
+	BindingReplayKey string              `mapstructure:"binding_replay_key"`
 }
 
 type JWTConfig struct {
@@ -2236,6 +2245,8 @@ func setDefaults() {
 	viper.SetDefault("billing.circuit_breaker.half_open_requests", 3)
 	viper.SetDefault("billing.minimum_balance_reserve", 0.000001)
 	viper.SetDefault("onebridge.enabled", false)
+	viper.SetDefault("onebridge.relay_enabled", false)
+	viper.SetDefault("onebridge.relay_keys", []OneBridgeRelayKey{})
 	viper.SetDefault("onebridge.gateway_origin", "")
 	viper.SetDefault("onebridge.binding_replay_key", "")
 	viper.SetDefault("billing.user_platform_quota_cache_ttl_seconds", 86400)

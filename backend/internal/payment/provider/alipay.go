@@ -280,8 +280,14 @@ func (a *Alipay) QueryOrder(ctx context.Context, tradeNo string) (*payment.Query
 		}
 	}
 
+	var receipt *payment.NativeQRReceipt
+	if fen, e := payment.AmountToMinorUnit(result.TotalAmount, "CNY"); e == nil && fen > 0 && result.OutTradeNo == tradeNo && (result.TransCurrency == "" || result.TransCurrency == "CNY") && strings.TrimSpace(a.config["sellerId"]) != "" {
+		if paidAt, e := time.ParseInLocation("2006-01-02 15:04:05", result.SendPayDate, time.FixedZone("CST", 8*3600)); e == nil {
+			receipt = &payment.NativeQRReceipt{OrderID: result.OutTradeNo, Merchant: a.config["sellerId"], Currency: "CNY", AmountFen: fen, PaidAt: paidAt.Format(time.RFC3339)}
+		}
+	}
 	return &payment.QueryOrderResponse{
-		TradeNo:  result.TradeNo,
+		NativeReceipt: receipt, TradeNo: result.TradeNo,
 		Status:   status,
 		Amount:   amount,
 		PaidAt:   result.SendPayDate,
@@ -348,7 +354,10 @@ func (a *Alipay) Refund(ctx context.Context, req payment.RefundRequest) (*paymen
 		return nil, err
 	}
 
-	outRequestNo := fmt.Sprintf("%s%s%s", req.OrderID, alipayRefundRequestSep, alipayRefundRequestNoSuffix(req.Amount))
+	outRequestNo := req.ExternalRefundID
+	if outRequestNo == "" {
+		outRequestNo = fmt.Sprintf("%s%s%s", req.OrderID, alipayRefundRequestSep, alipayRefundRequestNoSuffix(req.Amount))
+	}
 	result, err := alipayTradeRefund(ctx, client, alipay.TradeRefund{
 		OutTradeNo:   req.OrderID,
 		RefundAmount: req.Amount,
@@ -423,7 +432,15 @@ func (a *Alipay) QueryRefund(ctx context.Context, req payment.RefundQueryRequest
 		alipayRefundAbsenceIsFinal(req.RequestedAt, time.Now()):
 		status = payment.ProviderStatusFailed
 	}
-	return &payment.RefundResponse{RefundID: outRequestNo, Status: status}, nil
+	out := &payment.RefundResponse{RefundID: outRequestNo, Status: status, OriginalTrade: result.TradeNo}
+	if status == payment.ProviderStatusSuccess && result.OutRequestNo == outRequestNo && result.OutTradeNo == orderID && a.config["sellerId"] != "" {
+		fen, e := payment.AmountToMinorUnit(result.RefundAmount, "CNY")
+		at, parseErr := time.ParseInLocation("2006-01-02 15:04:05", result.GMTRefundPay, time.FixedZone("CST", 8*3600))
+		if e == nil && parseErr == nil {
+			out.NativeReceipt = &payment.NativeQRReceipt{OrderID: orderID, Merchant: a.config["sellerId"], Currency: "CNY", AmountFen: fen, PaidAt: at.Format(time.RFC3339)}
+		}
+	}
+	return out, nil
 }
 
 func alipayRefundAbsenceIsFinal(requestedAt, now time.Time) bool {

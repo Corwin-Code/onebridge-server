@@ -19,6 +19,7 @@ import (
 
 // AuthHandler handles authentication-related requests
 type AuthHandler struct {
+	bridge               *ClientBridgeHandler
 	cfg                  *config.Config
 	authService          *service.AuthService
 	userService          *service.UserService
@@ -111,16 +112,38 @@ func ensureLoginUserActive(user *service.User) error {
 
 // respondWithTokenPair 生成 Token 对并返回认证响应
 // 如果 Token 对生成失败，回退到只返回 Access Token（向后兼容）
+func (h *AuthHandler) AttachClientBridge(b *ClientBridgeHandler) { h.bridge = b }
+func (h *AuthHandler) walletMode(c *gin.Context, user int64) (*bool, bool) {
+	if h.bridge == nil {
+		return nil, true
+	}
+	managed, e := h.bridge.store.IsManaged(c.Request.Context(), user)
+	if e != nil {
+		bridgeFailure(c, e)
+		return nil, false
+	}
+	return &managed, true
+}
+
 func (h *AuthHandler) respondWithTokenPair(c *gin.Context, user *service.User) {
-	respondWithTokenPair(c, h.authService, user)
+	mode, ok := h.walletMode(c, user.ID)
+	if !ok {
+		return
+	}
+	respondWithWalletMode(c, h.authService, user, mode)
 }
 
 func respondWithTokenPair(c *gin.Context, authService *service.AuthService, user *service.User) {
+	respondWithWalletMode(c, authService, user, nil)
+}
+func respondWithWalletMode(c *gin.Context, authService *service.AuthService, user *service.User, mode *bool) {
 	if err := ensureLoginUserActive(user); err != nil {
 		response.ErrorFrom(c, err)
 		return
 	}
 
+	dtoUser := dto.UserFromService(user)
+	dtoUser.OneBridgeManaged = mode
 	tokenPair, err := authService.GenerateTokenPair(c.Request.Context(), user, "")
 	if err != nil {
 		slog.Error("failed to generate token pair", "error", err, "user_id", user.ID)
@@ -133,7 +156,7 @@ func respondWithTokenPair(c *gin.Context, authService *service.AuthService, user
 		response.Success(c, AuthResponse{
 			AccessToken: token,
 			TokenType:   "Bearer",
-			User:        dto.UserFromService(user),
+			User:        dtoUser,
 		})
 		return
 	}
@@ -142,7 +165,7 @@ func respondWithTokenPair(c *gin.Context, authService *service.AuthService, user
 		RefreshToken: tokenPair.RefreshToken,
 		ExpiresIn:    tokenPair.ExpiresIn,
 		TokenType:    "Bearer",
-		User:         dto.UserFromService(user),
+		User:         dtoUser,
 	})
 }
 
@@ -450,8 +473,14 @@ func (h *AuthHandler) GetCurrentUser(c *gin.Context) {
 		runMode = h.cfg.RunMode
 	}
 
+	view := userProfileResponseFromService(user, identities)
+	mode, ok := h.walletMode(c, user.ID)
+	if !ok {
+		return
+	}
+	view.OneBridgeManaged = mode
 	response.Success(c, UserResponse{
-		userProfileResponse: userProfileResponseFromService(user, identities),
+		userProfileResponse: view,
 		RunMode:             runMode,
 	})
 }

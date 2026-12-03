@@ -86,6 +86,33 @@ func lockUser(ctx context.Context, tx *sql.Tx, user int64) error {
 	return queryError(tx.QueryRowContext(ctx, "SELECT id FROM users WHERE id=$1 AND deleted_at IS NULL AND status='active' FOR UPDATE", user).Scan(&id))
 }
 
+// Enroll an explicitly activated account while holding the same user lock as
+// import. Existing spendable legacy instruments require the reviewed import path.
+func enroll(ctx context.Context, tx *sql.Tx, user int64) error {
+	if e := lockUser(ctx, tx, user); e != nil {
+		return e
+	}
+	var eligible bool
+	e := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM ob_wallets WHERE user_id=$1)
+ OR (EXISTS(SELECT 1 FROM users WHERE id=$1 AND balance=0 AND frozen_balance=0)
+ AND NOT EXISTS(SELECT 1 FROM api_keys WHERE user_id=$1 AND deleted_at IS NULL AND status='active')
+ AND NOT EXISTS(SELECT 1 FROM user_subscriptions WHERE user_id=$1 AND deleted_at IS NULL AND status='active')
+ AND NOT EXISTS(SELECT 1 FROM payment_orders WHERE user_id=$1 AND status NOT IN ('COMPLETED','REFUNDED','CANCELLED','EXPIRED','FAILED')))`, user).Scan(&eligible)
+	if e != nil {
+		return e
+	}
+	if !eligible {
+		return fault(409, "legacy_balance_requires_review")
+	}
+	_, e = tx.ExecContext(ctx, "INSERT INTO ob_wallets(user_id) VALUES($1) ON CONFLICT DO NOTHING", user)
+	return e
+}
+func (s *Store) IsManaged(ctx context.Context, user int64) (bool, error) {
+	var ok bool
+	err := s.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM ob_wallets WHERE user_id=$1)", user).Scan(&ok)
+	return ok, err
+}
+
 type balance struct{ paid, grant, heldPaid, heldGrant int64 }
 
 func lockWallet(ctx context.Context, tx *sql.Tx, user int64) (balance, error) {

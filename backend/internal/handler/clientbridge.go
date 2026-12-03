@@ -8,7 +8,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"github.com/Wei-Shaw/sub2api/internal/service"
 	"io"
 	"net/http"
 	"strconv"
@@ -18,6 +17,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
+	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 )
@@ -27,9 +27,14 @@ type ClientBridgeHandler struct {
 	store         *clientbridge.Store
 	http          service.HTTPUpstream
 	maxBody       int64
+	payments      *service.PaymentService
+	relay         map[string]clientbridge.RelayKey
+	cancel        context.CancelFunc
+	done          chan struct{}
+	origin        string
 }
 
-func ProvideClientBridge(db *sql.DB, cfg *config.Config, gateway *service.GatewayService, openai *service.OpenAIGatewayService, upstream service.HTTPUpstream) (*ClientBridgeHandler, error) {
+func ProvideClientBridge(db *sql.DB, cfg *config.Config, gateway *service.GatewayService, openai *service.OpenAIGatewayService, upstream service.HTTPUpstream, payments *service.PaymentService) (*ClientBridgeHandler, error) {
 	if !cfg.OneBridge.Enabled {
 		return nil, nil
 	}
@@ -45,7 +50,11 @@ func ProvideClientBridge(db *sql.DB, cfg *config.Config, gateway *service.Gatewa
 	if cfg.Gateway.MaxBodySize > 0 {
 		maxBody = min(maxBody, cfg.Gateway.MaxBodySize)
 	}
-	h := &ClientBridgeHandler{store: store, http: upstream, maxBody: maxBody}
+	keys, err := relayKeys(cfg.OneBridge)
+	if err != nil {
+		return nil, err
+	}
+	h := &ClientBridgeHandler{store: store, http: upstream, maxBody: maxBody, payments: payments, origin: strings.TrimRight(cfg.OneBridge.GatewayOrigin, "/"), relay: keys}
 	h.selectAccount = func(ctx context.Context, protocol string, group *int64, session, model string, user int64) (*service.AccountSelectionResult, error) {
 		if protocol == "messages" {
 			return gateway.SelectAccountWithLoadAwareness(ctx, group, session, model, nil, "", user)
@@ -195,7 +204,24 @@ func (h *ClientBridgeHandler) Profile(c *gin.Context) {
 		bridgeFailure(c, err)
 		return
 	}
-	data := gin.H{"contract_version": "0.1.0-draft.2", "credit_currency": "CNY", "credit_scale": 8, "routes": routes, "topup_products": []any{}, "capabilities": []string{"device_bind", "device_check", "billing_summary"}}
+	products, err := h.store.Products(c.Request.Context())
+	if err != nil {
+		bridgeFailure(c, err)
+		return
+	}
+	caps := []string{"device_bind", "device_check", "billing_summary"}
+	trial, e := h.store.TrialAvailable(c.Request.Context(), user)
+	if e != nil {
+		bridgeFailure(c, e)
+		return
+	}
+	if trial {
+		caps = append(caps, "trial")
+	}
+	if len(products) > 0 {
+		caps = append(caps, "topups")
+	}
+	data := gin.H{"contract_version": "0.1.0-draft.2", "credit_currency": "CNY", "credit_scale": 8, "routes": routes, "topup_products": products, "capabilities": caps}
 	raw, err := json.Marshal(data)
 	if err != nil {
 		bridgeFailure(c, err)

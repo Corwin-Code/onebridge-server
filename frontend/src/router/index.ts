@@ -11,6 +11,7 @@ import { useAdminComplianceStore } from '@/stores/adminCompliance'
 import { useNavigationLoadingState } from '@/composables/useNavigationLoading'
 import { useRoutePrefetch } from '@/composables/useRoutePrefetch'
 import { getSetupStatus } from '@/api/setup'
+import api from '@/api/client'
 import { resolveCompletedSetupRedirectPath } from './setupRedirect'
 import { resolveRouteDocumentTitle } from './title'
 
@@ -18,6 +19,8 @@ import { resolveRouteDocumentTitle } from './title'
  * Route definitions with lazy loading
  */
 const routes: RouteRecordRaw[] = [
+  { path: '/onebridge', name: 'OneBridge', component: () => import('@/views/public/OneBridgeView.vue'), meta: { requiresAuth: false, title: 'OneBridge' } },
+  { path: '/admin/onebridge', name: 'OneBridgeAdminWallet', component: () => import('@/views/public/OneBridgeView.vue'), meta: { requiresAuth: true, requiresAdmin: true, title: 'OneBridge 钱包' } },
   // ==================== Setup Routes ====================
   {
     path: '/setup',
@@ -787,6 +790,7 @@ const BACKEND_MODE_CALLBACK_PATHS = [
 const BACKEND_MODE_PENDING_AUTH_PATHS = ['/register', '/email-verify']
 
 function isBackendModePublicRouteAllowed(path: string, hasPendingAuthSession: boolean): boolean {
+  if (path === '/onebridge') return true
   if (BACKEND_MODE_ALLOWED_PATHS.some((allowedPath) => path === allowedPath || path.startsWith(allowedPath))) {
     return true
   }
@@ -826,6 +830,15 @@ router.beforeEach(async (to, _from, next) => {
   // Check if route requires authentication
   const requiresAuth = to.meta.requiresAuth !== false // Default to true
   const requiresAdmin = to.meta.requiresAdmin === true
+
+  const legacyMoneyPaths = ['/dashboard','/keys','/usage','/redeem','/affiliate','/available-channels','/subscriptions','/purchase','/orders','/payment/qrcode','/payment/stripe','/payment/airwallex','/payment/stripe-popup']
+  if (authStore.user?.onebridge_managed !== undefined && legacyMoneyPaths.includes(to.path)) {
+    try {
+      const {data}=await api.get<{managed:boolean}>('/client/wallet-status')
+      authStore.user.onebridge_managed=data.managed
+      if (data.managed){next('/onebridge');return}
+    } catch {next('/onebridge');return}
+  }
 
   if (to.path === '/setup') {
     try {

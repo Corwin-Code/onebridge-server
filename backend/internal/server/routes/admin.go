@@ -32,6 +32,12 @@ func RegisterAdminRoutes(
 	admin.Use(middleware.AdminComplianceGuard(settingService))
 	// 受限密钥的账户操作走独立资源校验，普通管理员保持原处理器。
 	admin.Use(h.Admin.Account.ScopedAdminKeyAccounts)
+	if b := h.ClientBridge; b != nil {
+		admin.POST("/onebridge/orders/:order_id/refunds", gin.HandlerFunc(stepUpAuth), b.AdminRefund)
+		admin.GET("/onebridge/users/:user_id/summary", b.AdminSummary)
+		admin.GET("/onebridge/refund-requests", b.ListRefundRequests)
+		admin.POST("/onebridge/refund-requests/:ticket", gin.HandlerFunc(stepUpAuth), b.ReviewRefund)
+	}
 	{
 		// 部署与运营合规确认
 		registerAdminComplianceRoutes(admin, h)

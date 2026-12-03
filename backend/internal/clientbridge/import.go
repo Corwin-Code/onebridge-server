@@ -109,11 +109,11 @@ func ApplyImport(ctx context.Context, db *sql.DB, version string, in ImportRow, 
 	if !apply {
 		return out, nil
 	}
-	entry, e := credit(ctx, tx, in.User, "opening", "opening/"+version, paid, total-paid)
-	if e != nil {
+	if _, e = tx.ExecContext(ctx, "UPDATE users SET balance=0 WHERE id=$1", in.User); e != nil {
 		return out, e
 	}
-	if _, e = tx.ExecContext(ctx, "UPDATE users SET balance=0 WHERE id=$1", in.User); e != nil {
+	entry, e := credit(ctx, tx, in.User, "opening", "opening/"+version, paid, total-paid)
+	if e != nil {
 		return out, e
 	}
 	_, e = tx.ExecContext(ctx, `INSERT INTO ob_wallet_imports(user_id,migration_version,snapshot_hash,source_currency,source_paid,source_grant,exchange_rate,opening_entry_id,evidence_ref)

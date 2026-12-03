@@ -138,6 +138,12 @@ func (s *Store) MarkUncertain(ctx context.Context, id string) error {
 	return err
 }
 
+func logDiscrepancy(ctx context.Context, tx *sql.Tx, id, state string, receipt *Receipt) error {
+	_, err := tx.ExecContext(ctx, `INSERT INTO ob_receipt_discrepancies(reservation_id,reference,reported_units,observed_state)
+                VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING`, id, receipt.Reference, receipt.RetailUnits, state)
+	return err
+}
+
 // Settle captures once. A nil receipt releases an unsent hold or an expired
 // unresolved send. A late receipt cannot debit a previously released wallet.
 func (s *Store) Settle(ctx context.Context, id string, receipt *Receipt) error {
@@ -171,8 +177,7 @@ func (s *Store) Settle(ctx context.Context, id string, receipt *Receipt) error {
 				return nil
 			}
 			if receipt != nil {
-				_, err = tx.ExecContext(ctx, `INSERT INTO ob_receipt_discrepancies(reservation_id,reference,reported_units,observed_state)
-                VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING`, id, receipt.Reference, receipt.RetailUnits, state)
+				err = logDiscrepancy(ctx, tx, id, state, receipt)
 				if err != nil {
 					return err
 				}
@@ -184,6 +189,13 @@ func (s *Store) Settle(ctx context.Context, id string, receipt *Receipt) error {
 		var ref, reported, anomaly any
 		var m Metering
 		kind, next := "release", "released"
+		if receipt != nil && expired && state != "reserved" {
+			if err = logDiscrepancy(ctx, tx, id, "released", receipt); err != nil {
+				return err
+			}
+			terminalConflict = true
+			receipt = nil
+		}
 		if receipt == nil {
 			if state != "reserved" && !expired {
 				return fault(409, "awaiting_evidence")

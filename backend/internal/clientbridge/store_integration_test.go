@@ -175,6 +175,7 @@ func TestPostgresBindingRotationAndCrossToolTrial(t *testing.T) {
 	if _, err = s.db.Exec("UPDATE ob_reservations SET deadline=now() WHERE id=$1", id); err != nil {
 		t.Fatal(err)
 	}
+	wantFault(t, s.Settle(ctx, id, &Receipt{Reference: "late", RetailUnits: 1}), "settlement_conflict")
 	if err = s.ReleaseExpired(ctx, 10); err != nil {
 		t.Fatal(err)
 	}

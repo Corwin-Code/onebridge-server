@@ -52,6 +52,7 @@ func TestManagedGatewayFinalSend(t *testing.T) {
 			}
 			calls := 0
 			missing := false
+			var supplierRequest string
 			var payload, reply, path, capField string
 			if tool == "claude_code" {
 				path = "/v1/messages"
@@ -69,6 +70,10 @@ func TestManagedGatewayFinalSend(t *testing.T) {
 			}}
 			h.http = nativeRoundTrip{send: func(req *http.Request) (*http.Response, error) {
 				calls++
+				supplierRequest = req.Header.Get("X-Client-Request-Id")
+				if _, err := uuid.Parse(supplierRequest); err != nil {
+					t.Fatal("missing supplier reconciliation request ID")
+				}
 				if req.URL.String() != "https://supplier.invalid"+path || req.GetBody != nil {
 					t.Fatalf("unexpected final send: %v", req.URL)
 				}
@@ -93,6 +98,19 @@ func TestManagedGatewayFinalSend(t *testing.T) {
 			}}
 			r := gin.New()
 			r.POST(path, h.ManagedGateway, func(c *gin.Context) { c.Status(418) })
+			if tool == "codex_cli" {
+				w := httptest.NewRecorder()
+				req := httptest.NewRequest("POST", path, strings.NewReader(payload))
+				req.Header.Set("x-api-key", d.Key)
+				r.ServeHTTP(w, req)
+				var body struct {
+					Type  string
+					Error struct{ Code string }
+				}
+				if w.Code != http.StatusUnauthorized || json.Unmarshal(w.Body.Bytes(), &body) != nil || body.Type != "" || body.Error.Code != "invalid_device_key" || calls != 0 {
+					t.Fatalf("unexpected Responses authentication response: %d %s", w.Code, w.Body.String())
+				}
+			}
 			run := func(raw, key string) *httptest.ResponseRecorder {
 				w := httptest.NewRecorder()
 				req := httptest.NewRequest("POST", path, strings.NewReader(raw))
@@ -121,6 +139,25 @@ func TestManagedGatewayFinalSend(t *testing.T) {
 			}
 			if w := run(payload, d.Key); w.Code != 429 {
 				t.Fatal(w.Code)
+			}
+			if tool == "codex_cli" {
+				row := clientbridge.ReviewedUsage{Request: supplierRequest, Version: "live-c1", Account: 9, Native: json.RawMessage(reply)}
+				row.Native = json.RawMessage(strings.Replace(reply, `"id":"r1"`, `"id":"r2"`, 1))
+				wrong := row
+				wrong.Account++
+				if _, err := clientbridge.ReviewUsage(ctx, db, wrong, true); err == nil {
+					t.Fatal("accepted evidence from another account")
+				}
+				for _, apply := range []bool{false, true, true} {
+					receipt, err := clientbridge.ReviewUsage(ctx, db, row, apply)
+					if err != nil || receipt.RetailUnits != 20 {
+						t.Fatal("external settlement", err)
+					}
+					report, err := store.Summary(ctx, user)
+					if err != nil || (report.Held == "0") != apply {
+						t.Fatal("unexpected reservation state", err)
+					}
+				}
 			}
 			if err := store.Revoke(ctx, user, d.ID); err != nil {
 				t.Fatal(err)

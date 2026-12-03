@@ -22,6 +22,9 @@ func RegisterAuthRoutes(
 	settingService *service.SettingService,
 	panelRateLimiter *servermiddleware.PanelRateLimiter,
 ) {
+	if h.Auth != nil {
+		h.Auth.AttachClientBridge(h.ClientBridge)
+	}
 	// 创建速率限制器
 	rateLimiter := middleware.NewRateLimiter(redisClient)
 

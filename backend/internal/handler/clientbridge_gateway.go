@@ -24,7 +24,28 @@ func bridgeNativeError(c *gin.Context, err error) {
 	if errors.As(err, &f) {
 		status, reason = f.Status, f.Reason
 	}
-	c.AbortWithStatusJSON(status, gin.H{"type": "error", "error": gin.H{"type": "api_error", "message": strings.ReplaceAll(reason, "_", " "), "reason": reason, "code": reason}})
+	label := "api_error"
+	switch status {
+	case http.StatusBadRequest, http.StatusUnprocessableEntity, http.StatusRequestEntityTooLarge:
+		label = "invalid_request_error"
+	case http.StatusUnauthorized:
+		label = "authentication_error"
+	case http.StatusForbidden:
+		label = "permission_error"
+	case http.StatusPaymentRequired:
+		label = "billing_error"
+	case http.StatusTooManyRequests:
+		label = "rate_limit_error"
+	}
+	message := gin.H{"type": label, "message": strings.ReplaceAll(reason, "_", " "), "reason": reason}
+	body := gin.H{"error": message}
+	if c.Request.URL.Path == "/v1/messages" {
+		body["type"] = "error"
+	} else {
+		message["code"] = reason
+		message["param"] = nil
+	}
+	c.AbortWithStatusJSON(status, body)
 }
 func readBounded(r io.Reader, limit int64) ([]byte, error) {
 	raw, e := io.ReadAll(io.LimitReader(r, limit+1))
@@ -70,6 +91,10 @@ func (h *ClientBridgeHandler) ManagedGateway(c *gin.Context) {
 	}
 	if c.Request.Method != "POST" || protocol == "" || c.Request.URL.RawQuery != "" {
 		bridgeNativeError(c, &clientbridge.Fault{Status: 422, Reason: "unsupported_budget_profile"})
+		return
+	}
+	if protocol == "responses" && c.GetHeader("x-api-key") != "" {
+		bridgeNativeError(c, &clientbridge.Fault{Status: 401, Reason: "invalid_device_key"})
 		return
 	}
 	ctx := c.Request.Context()
@@ -134,6 +159,7 @@ func (h *ClientBridgeHandler) ManagedGateway(c *gin.Context) {
 		return
 	}
 	req.GetBody = nil
+	req.Header.Set("X-Client-Request-Id", prepared.RequestID)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept-Encoding", "identity")
 	if prepared.Stream {

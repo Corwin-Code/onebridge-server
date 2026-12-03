@@ -48,4 +48,7 @@ jobs:
         working-directory: backend
         env:
           ONEBRIDGE_TEST_DATABASE_URL: postgresql://postgres:fixture-only@localhost:5432/onebridge_test?sslmode=disable
-        run: go test -count=1 -race -tags=integration ./internal/clientbridge/...
+        run: |
+          go test -count=1 -race -tags=integration ./internal/clientbridge/...
+          go test -count=1 -race -tags=integration ./internal/handler -run '^TestManagedGatewayFinalSend$'
+          go test -count=1 -tags=integration ./internal/repository -run '^TestOneBridgeFullMigrations$'

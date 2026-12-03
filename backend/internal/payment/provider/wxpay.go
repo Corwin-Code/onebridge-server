@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/payment"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
@@ -189,6 +190,12 @@ func (w *Wxpay) CreatePayment(ctx context.Context, req payment.CreatePaymentRequ
 	mode, err := resolveWxpayCreateMode(req)
 	if err != nil {
 		return nil, err
+	}
+	if w.subMerchant() != nil {
+		if mode != wxpayModeNative {
+			return nil, fmt.Errorf("partner channel supports native QR only")
+		}
+		return w.partnerPrepay(ctx, client, req, notifyURL, totalFen)
 	}
 	switch mode {
 	case wxpayModeJSAPI:
@@ -389,10 +396,20 @@ func buildWxpayTransactionMetadata(tx *payments.Transaction) map[string]string {
 	return metadata
 }
 
+func wxNativeReceipt(tx *payments.Transaction) *payment.NativeQRReceipt {
+	if tx == nil || tx.Amount == nil || tx.Amount.Total == nil {
+		return nil
+	}
+	return &payment.NativeQRReceipt{OrderID: wxSV(tx.OutTradeNo), Merchant: wxSV(tx.Mchid), Currency: wxSV(tx.Amount.Currency), AmountFen: *tx.Amount.Total, PaidAt: wxSV(tx.SuccessTime)}
+}
+
 func (w *Wxpay) QueryOrder(ctx context.Context, tradeNo string) (*payment.QueryOrderResponse, error) {
 	c, err := w.ensureClient()
 	if err != nil {
 		return nil, err
+	}
+	if w.subMerchant() != nil {
+		return w.partnerQuery(ctx, c, tradeNo)
 	}
 	svc := native.NativeApiService{Client: c}
 	tx, _, err := svc.QueryOrderByOutTradeNo(ctx, native.QueryOrderByOutTradeNoRequest{
@@ -414,11 +431,12 @@ func (w *Wxpay) QueryOrder(ctx context.Context, tradeNo string) (*payment.QueryO
 		pa = *tx.SuccessTime
 	}
 	return &payment.QueryOrderResponse{
-		TradeNo:  id,
-		Status:   mapWxState(wxSV(tx.TradeState)),
-		Amount:   amt,
-		PaidAt:   pa,
-		Metadata: buildWxpayTransactionMetadata(tx),
+		NativeReceipt: wxNativeReceipt(tx),
+		TradeNo:       id,
+		Status:        mapWxState(wxSV(tx.TradeState)),
+		Amount:        amt,
+		PaidAt:        pa,
+		Metadata:      buildWxpayTransactionMetadata(tx),
 	}, nil
 }
 
@@ -432,6 +450,9 @@ func (w *Wxpay) VerifyNotification(ctx context.Context, rawBody string, headers 
 	}
 	for k, v := range headers {
 		r.Header.Set(k, v)
+	}
+	if w.subMerchant() != nil {
+		return w.partnerNotify(ctx, r)
 	}
 	var tx payments.Transaction
 	nr, err := w.notifyHandler.ParseNotifyRequest(ctx, r, &tx)
@@ -450,7 +471,8 @@ func (w *Wxpay) VerifyNotification(ctx context.Context, rawBody string, headers 
 		st = payment.ProviderStatusSuccess
 	}
 	return &payment.PaymentNotification{
-		TradeNo: wxSV(tx.TransactionId), OrderID: wxSV(tx.OutTradeNo),
+		NativeReceipt: wxNativeReceipt(&tx),
+		TradeNo:       wxSV(tx.TransactionId), OrderID: wxSV(tx.OutTradeNo),
 		Amount: amt, Status: st, RawData: rawBody, Metadata: buildWxpayTransactionMetadata(&tx),
 	}, nil
 }
@@ -470,8 +492,12 @@ func (w *Wxpay) Refund(ctx context.Context, req payment.RefundRequest) (*payment
 	}
 	rs := refunddomestic.RefundsApiService{Client: c}
 	cur := wxpayCurrency
-	outRefundNo := wxpayRefundID(req.OrderID, req.Amount)
+	outRefundNo := req.ExternalRefundID
+	if outRefundNo == "" {
+		outRefundNo = wxpayRefundID(req.OrderID, req.Amount)
+	}
 	res, _, err := rs.Create(ctx, refunddomestic.CreateRequest{
+		SubMchid:    w.subMerchant(),
 		OutTradeNo:  core.String(req.OrderID),
 		OutRefundNo: core.String(outRefundNo),
 		Reason:      core.String(req.Reason),
@@ -501,6 +527,7 @@ func (w *Wxpay) QueryRefund(ctx context.Context, req payment.RefundQueryRequest)
 	}
 	rs := refunddomestic.RefundsApiService{Client: c}
 	res, _, err := rs.QueryByOutRefundNo(ctx, refunddomestic.QueryByOutRefundNoRequest{
+		SubMchid:    w.subMerchant(),
 		OutRefundNo: core.String(outRefundNo),
 	})
 	if err != nil {
@@ -517,7 +544,12 @@ func (w *Wxpay) QueryRefund(ctx context.Context, req payment.RefundQueryRequest)
 			status = payment.ProviderStatusPending
 		}
 	}
-	return &payment.RefundResponse{RefundID: outRefundNo, Status: status}, nil
+	out := &payment.RefundResponse{RefundID: outRefundNo, Status: status}
+	if res != nil && wxSV(res.OutRefundNo) == outRefundNo && wxSV(res.OutTradeNo) == req.OrderID && res.Amount != nil && res.Amount.Refund != nil && res.SuccessTime != nil {
+		out.OriginalTrade = wxSV(res.TransactionId)
+		out.NativeReceipt = &payment.NativeQRReceipt{OrderID: req.OrderID, Merchant: w.receivingMerchant(), AmountFen: *res.Amount.Refund, Currency: wxSV(res.Amount.Currency), PaidAt: res.SuccessTime.Format(time.RFC3339)}
+	}
+	return out, nil
 }
 
 func wxpayRefundID(orderID, amount string) string {
@@ -533,6 +565,16 @@ func wxpayRefundID(orderID, amount string) string {
 }
 
 func (w *Wxpay) queryOrderTotalFen(ctx context.Context, c *core.Client, orderID string) (int64, error) {
+	if w.subMerchant() != nil {
+		v, e := w.partnerQuery(ctx, c, orderID)
+		if e != nil {
+			return 0, e
+		}
+		if v.NativeReceipt == nil {
+			return 0, fmt.Errorf("partner payment not confirmed")
+		}
+		return v.NativeReceipt.AmountFen, nil
+	}
 	svc := native.NativeApiService{Client: c}
 	tx, _, err := svc.QueryOrderByOutTradeNo(ctx, native.QueryOrderByOutTradeNoRequest{
 		OutTradeNo: core.String(orderID), Mchid: core.String(w.config["mchId"]),

@@ -1,5 +1,7 @@
 # OneBridge 服务端工程交接
 
+新网关、人民币钱包、试用、收退款及每日对账入口见[邀请试点运行手册](invitation-runbook.md)。
+
 OneBridge 的网关、Web 控制台和共享契约在此仓库维护。桌面端独立构建、测试和发版。服务端使用 Go、Gin、Ent、PostgreSQL、Redis 和 Vue 3。[V1 架构决策](onebridge_v1_architecture.md) · [桌面端交接](https://github.com/Corwin-Code/onebridge-desktop/blob/main/docs/onebridge/README.md)
 
 ## 当前交付状态
@@ -7,9 +9,9 @@ OneBridge 的网关、Web 控制台和共享契约在此仓库维护。桌面端
 | 阶段 | 已有证据 | 下一项验收 |
 | --- | --- | --- |
 | PR 1 契约与协议 | OpenAPI 3.1.1，契约 `0.1.0-draft.2`。两种协议 × 两条路径 × 24 个合成场景通过离线回归。 | 新加坡实际出口直连供应商、经网关转发两条路径，各自验证 Messages 和 Responses。四项 live 状态均为 `NOT_RUN`。 |
-| PR 2 控制面与计费 | 已有可选用的设备绑定、免费 ping、profile、账务摘要、PostgreSQL 钱包与存量试算。 | 使用原生协议桩验证最终出站封顶，并完成两端展示对账。[实施及复跑入口](rollout.md) |
-| PR 3 支付与试用 | 订单查询和桌面扫码 DTO 已进入契约。 | 对回调重投、支付晚到、退款和重复领用做事务验收。 |
-| PR 4 独立桌面发行 | 桌面 fork 保留了 CC Switch 的开发基线。 | 两个 CLI 在桌面完全退出后完成工具往返，凭据通过备份、导出和诊断脱敏测试。 |
+| PR 2 控制面与计费 | PostgreSQL 钱包、存量试算、设备绑定、免费 ping、元面值 Web 与两条原生出站均已接入。供应商桩覆盖最终封顶、用量结算和断流待核。 | 导入经复核的存量清单，在新加坡用实际设备 Key 逐笔对照供应商回执。[实施及复跑入口](rollout.md) |
+| PR 3 支付与试用 | 可信事件、幂等入账、主动查单、部分退款和试用预算已通过 PostgreSQL 用例，支持停用渠道后继续处理存量。 | 获准的商户渠道做真实小额收退款、银行结算和日对账。[运行手册](invitation-runbook.md) |
+| PR 4 独立桌面发行 | 桌面候选分支已接入独立标识、双模式、CLI 接管与恢复，保留专业版。 | 两个平台验签、安装、升级，退出桌面后分别完成两个 CLI 的真实工具往返。 |
 
 契约原件位于服务端。首个可复查的公开快照为 `08487ecfc5f7ed969afe02c7c4ba894ab9ead73c`，文件 SHA-256 为 `a09daac48c63998fb9013c06ee2eef4f6c8297aab679a44102265fa9116a961b`。添加可选字段时，同步验证旧样例中的字段缺省和实测零。变更新增必填项时需与桌面约定新的兼容版本。[当前契约](../../contracts/onebridge/v1/openapi.json) · [固定快照](https://github.com/Corwin-Code/onebridge-server/blob/08487ecfc5f7ed969afe02c7c4ba894ab9ead73c/contracts/onebridge/v1/openapi.json)
 

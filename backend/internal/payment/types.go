@@ -163,29 +163,38 @@ type CreatePaymentResponse struct {
 
 // QueryOrderResponse describes the payment status from the upstream provider.
 type QueryOrderResponse struct {
-	TradeNo  string
-	Status   string  // "pending", "paid", "failed", "refunded"
-	Amount   float64 // 按服务商返回币种解释的金额
-	PaidAt   string  // RFC3339 timestamp or empty
-	Metadata map[string]string
+	NativeReceipt *NativeQRReceipt
+	TradeNo       string
+	Status        string  // "pending", "paid", "failed", "refunded"
+	Amount        float64 // 按服务商返回币种解释的金额
+	PaidAt        string  // RFC3339 timestamp or empty
+	Metadata      map[string]string
 }
 
 // PaymentNotification is the parsed result of a webhook/notify callback.
 type PaymentNotification struct {
-	TradeNo  string
-	OrderID  string
-	Amount   float64
-	Status   string // "success" or "failed"
-	RawData  string // Raw notification body for audit
-	Metadata map[string]string
+	NativeReceipt *NativeQRReceipt
+	TradeNo       string
+	OrderID       string
+	Amount        float64
+	Status        string // "success" or "failed"
+	RawData       string // Raw notification body for audit
+	Metadata      map[string]string
+}
+
+// NativeQRReceipt carries signed or queried minor units without a float round trip.
+type NativeQRReceipt struct {
+	OrderID, Merchant, Currency, PaidAt string
+	AmountFen                           int64
 }
 
 // RefundRequest contains the parameters for requesting a refund.
 type RefundRequest struct {
-	TradeNo string
-	OrderID string
-	Amount  string // Refund amount formatted to 2 decimal places
-	Reason  string
+	ExternalRefundID string
+	TradeNo          string
+	OrderID          string
+	Amount           string // Refund amount formatted to 2 decimal places
+	Reason           string
 }
 
 // RefundQueryRequest contains identifiers needed to query a previously
@@ -201,8 +210,10 @@ type RefundQueryRequest struct {
 
 // RefundResponse is returned after a refund request.
 type RefundResponse struct {
-	RefundID string
-	Status   string // "success", "pending", "failed"
+	NativeReceipt *NativeQRReceipt
+	OriginalTrade string
+	RefundID      string
+	Status        string // "success", "pending", "failed"
 }
 
 // InstanceSelection holds the selected provider instance and its decrypted config.

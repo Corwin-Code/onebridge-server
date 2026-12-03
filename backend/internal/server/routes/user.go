@@ -31,7 +31,13 @@ func RegisterUserRoutes(
 		client.DELETE("/devices/:binding_id", b.Revoke)
 		client.GET("/profile", b.Profile)
 		client.GET("/billing/summary", b.Summary)
+		client.GET("/wallet-status", b.WalletStatus)
+		client.GET("/billing/usage.csv", b.ExportUsage)
 		client.POST("/diagnostics/ping", b.Ping)
+		client.POST("/auth/trial", b.Trial)
+		client.POST("/topups", b.Topup)
+		client.GET("/topups/:order_id", b.GetTopup)
+		client.POST("/topups/:order_id/refund-requests", b.RequestRefund)
 	}
 	{
 		// 用户接口
