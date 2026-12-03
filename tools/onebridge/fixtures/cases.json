@@ -1,0 +1,29 @@
+{
+  "http_replies": {"http-307":{"status":307},"http-401":{"status":401},"http-402":{"status":402},"http-422":{"status":422},"http-429":{"status":429},"http-500":{"status":500},"http-503":{"status":503}},
+  "cases": [
+    {"name":"text","exercise":"text","replies":["text"],"expect":"ok"},
+    {"name":"stream","exercise":"stream","replies":["stream"],"expect":"ok"},
+    {"name":"tool-roundtrip","exercise":"tool-roundtrip","replies":["tool","stream"],"expect":"ok"},
+    {"name":"output-cap","exercise":"output-cap","replies":["cap"],"expect":"ok"},
+    {"name":"usage-unknown","exercise":"text","replies":["unknown"],"expect":"ok"},
+    {"name":"early-eof","exercise":"stream","replies":["early"],"expect":"early_eof"},
+    {"name":"partial-frame","exercise":"stream","replies":["partial"],"expect":"partial_frame"},
+    {"name":"heartbeat-only","exercise":"stream","replies":["heartbeat"],"expect":"early_eof"},
+    {"name":"done-only","exercise":"stream","replies":["done"],"expect":"early_eof"},
+    {"name":"in-stream-error","exercise":"stream","replies":["error"],"expect":"stream_error"},
+    {"name":"output-truncated","exercise":"stream","replies":["cap"],"expect":"unexpected_incomplete"},
+    {"name":"limit-not-hit","exercise":"output-cap","replies":["stream"],"expect":"cap_not_observed"},
+    {"name":"cap-ignored","exercise":"text","replies":["over"],"expect":"output_exceeds_cap"},
+    {"name":"wrong-model","exercise":"text","replies":["other"],"expect":"model_mismatch"},
+    {"name":"missing-usage","exercise":"text","replies":["missing"],"expect":"missing_usage"},
+    {"name":"wrong-tool-arguments","exercise":"tool-roundtrip","replies":["wrong-tool"],"expect":"invalid_tool"},
+    {"name":"stream-rejected","exercise":"stream","replies":["failed"],"expect":{"messages":"stream_error","responses":"response_failed"}},
+    {"name":"http-307","exercise":"text","replies":["http-307"],"expect":"redirect_refused"},
+    {"name":"http-401","exercise":"text","replies":["http-401"],"expect":"http_401"},
+    {"name":"http-402","exercise":"text","replies":["http-402"],"expect":"http_402"},
+    {"name":"http-422","exercise":"text","replies":["http-422"],"expect":"http_422"},
+    {"name":"http-429","exercise":"text","replies":["http-429"],"expect":"http_429"},
+    {"name":"http-500","exercise":"text","replies":["http-500"],"expect":"http_500"},
+    {"name":"http-503","exercise":"text","replies":["http-503"],"expect":"http_503"}
+  ]
+}

@@ -1,3 +1,5 @@
+> **OneBridge Server** 基于 Sub2API 维护网关和桌面 API 契约。在仓库根目录运行 `python3 -B tools/onebridge/probe_routes.py --offline`，即可用本地桩验证 Messages 和 Responses。[V1 契约](contracts/onebridge/v1/openapi.json) · [OneBridge Desktop](https://github.com/Corwin-Code/onebridge-desktop)
+
 <div align="center">
 
 <img src="assets/logo.svg" alt="Sub2API Logo" width="128" />

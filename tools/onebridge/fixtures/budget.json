@@ -1,0 +1,24 @@
+{
+  "budget_id": "fixture-only",
+  "leg": "supplier",
+  "protocol": "messages",
+  "origin": "https://supplier-messages.invalid",
+  "group": "fixture-group",
+  "model": "fixture-messages",
+  "key_sha256": "709382333bd8c103d2cdb6fcd1eec546f0fb802701e3111ecbb6fab4e7a0e339",
+  "allowed_cases": [
+    "text",
+    "stream",
+    "output-cap",
+    "tool-roundtrip"
+  ],
+  "charge_unit": "fixture-credit",
+  "unit_scale": 8,
+  "per_request_units": 10000000,
+  "total_units": 20000000,
+  "max_requests": 2,
+  "expires_at": "2025-01-02T00:00:00Z",
+  "sg_egress_ref": "fixture-egress",
+  "hard_limit_ref": "fixture-hard-limit",
+  "tariff_version": "fixture-tariff"
+}

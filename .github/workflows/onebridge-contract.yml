@@ -1,0 +1,27 @@
+name: OneBridge contract and offline routes
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  onebridge-pr1:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - name: Install the pinned OpenAPI validator
+        run: python -m pip install 'openapi-spec-validator==0.7.2'
+      - name: Validate the released contract and fixtures
+        run: python -B tools/onebridge/test_contract.py -v
+      - name: Run the dry-run matrix, offline routes and local TLS tests
+        run: python -B tools/onebridge/test_probe_routes.py -v

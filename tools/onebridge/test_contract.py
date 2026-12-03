@@ -1,0 +1,99 @@
+"""Run with openapi-spec-validator 0.7.2. The probe itself uses only the standard library."""
+
+import hashlib
+import json
+import unittest
+from collections import Counter
+from decimal import Decimal
+
+from jsonschema import Draft202012Validator
+from openapi_spec_validator import OpenAPIV31SpecValidator
+
+from fixture_transport import load_fixtures
+from native_protocol import CASES, check_result, parse_reply, request_body
+from probe_routes import HERE, OAS, SPEC_SHA
+
+
+def unique_fields(pairs):
+    keys = Counter(key for key, _ in pairs)
+    if any(n > 1 for n in keys.values()):
+        raise ValueError("duplicate JSON property")
+    return dict(pairs)
+
+
+SPEC = json.loads(OAS.read_text(), object_pairs_hook=unique_fields)
+SCHEMAS = SPEC["components"]["schemas"]
+
+
+class ContractTests(unittest.TestCase):
+    def accepts(self, name, obj, valid=True):
+        validator = Draft202012Validator({"components": SPEC["components"], "$ref": "#/components/schemas/" + name},
+                                         format_checker=Draft202012Validator.FORMAT_CHECKER)
+        self.assertEqual(validator.is_valid(obj), valid, name)
+
+    def test_pinned_311_and_all_schema_examples(self):
+        self.assertEqual(hashlib.sha256(OAS.read_bytes()).hexdigest(), SPEC_SHA)
+        self.assertEqual((SPEC["openapi"], SPEC["info"]["version"]), ("3.1.1", "0.1.0-draft.2"))
+        OpenAPIV31SpecValidator(SPEC).validate()
+        for name, schema in SCHEMAS.items():
+            for example in schema.get("examples", []):
+                with self.subTest(name=name):
+                    self.accepts(name, example)
+
+    def test_actual_probe_bodies_and_native_fixtures(self):
+        _, suites = load_fixtures(HERE / "fixtures")
+        for protocol, suite in suites.items():
+            request_schema, record = (("MessagesRequest", "Message") if protocol == "messages"
+                                      else ("ResponsesRequest", "ResponseRecord"))
+            for case in CASES:
+                self.accepts(request_schema, request_body(protocol, suite["model"], case))
+            self.accepts(record, suite["replies"]["text"]["json"])
+            tool = suite["replies"]["tool"]["events"]
+            packets = (b"data: " + json.dumps(event).encode() + b"\n\n" for event in tool)
+            previous = parse_reply(protocol, suite["model"], True, packets, lambda _: None)
+            check_result(previous, protocol, "tool-roundtrip", 1)
+            self.accepts(request_schema, request_body(protocol, suite["model"], "tool-roundtrip", previous))
+
+    def test_recovery_and_ping_permissions(self):
+        binding = SCHEMAS["DeviceBind"]["examples"][0]
+        self.accepts("DeviceBind", binding)
+        self.accepts("DeviceBind", {**binding, "rotate": True}, False)
+        self.accepts("DeviceBind", {**binding, "rotate": True, "expected_binding_id": "old"})
+        self.accepts("DeviceBind", {**binding, "expected_binding_id": "old"}, False)
+        conflict = {"code": 409, "reason": "binding_exists", "message": "fixture"}
+        self.accepts("BindConflict", conflict, False)
+        self.accepts("BindConflict", {**conflict, "metadata": {"binding_id": "old"}})
+        row = {**binding, "binding_id": "b", "status": "active"}
+        self.accepts("DeviceBindingPage", {"items": [row]})
+        self.accepts("DeviceBindingPage", {"items": [{**row, "device_api_key": "fixture"}]}, False)
+        ping = SPEC["paths"]["/api/v1/client/diagnostics/ping"]["post"]
+        self.assertEqual(ping["security"], [{"UserSession": []}])
+        self.assertTrue({"401", "403", "404"} <= ping["responses"].keys())
+        self.accepts("DeviceCheck", {"binding_id": "b", "method": "binding_lookup", "state": "expired"})
+        self.accepts("DeviceCheck", {"binding_id": "b", "method": "presented_key", "state": "expired"}, False)
+
+    def test_legacy_shapes_nulls_and_cny_integer_units(self):
+        summary = SCHEMAS["Summary"]["examples"][0]
+        legacy = {k: summary[k] for k in SCHEMAS["Summary"]["required"]}
+        legacy_row = {k: summary["recent_usage"][0][k] for k in SCHEMAS["UsageItem"]["required"]}
+        self.accepts("Summary", {**legacy, "recent_usage": [legacy_row]})
+        self.accepts("Summary", {**legacy, "credit_currency": "USD"}, False)
+        for field in ("today_spent_units", "cache_savings_units"):
+            for amount, valid in ((None, True), ("0", True), (0, False), ("-1", False)):
+                self.accepts("Summary", {**legacy, field: amount}, valid)
+        for field in ("input_tokens", "output_tokens", "cache_read_tokens", "cache_creation_tokens", "ttft_ms"):
+            for value, valid in ((None, True), (0, True), (-1, False)):
+                self.accepts("UsageItem", {**legacy_row, field: value}, valid)
+        route = SCHEMAS["Route"]["examples"][0]["retail_token_bands"][0]
+        rate = Decimal(route["output_units_per_million"]) / 100_000_000 / 1_000_000
+        self.assertEqual((rate * 2048, rate * 4096), (Decimal(".0663552"), Decimal(".1327104")))
+        policy = SPEC["info"]["x-prepaid-policy"]
+        low = policy["trial_or_low_balance"]
+        self.assertEqual((policy["epsilon_units"], low["preferred_cli_output_tokens"],
+                          low["fallback_cli_output_tokens"], low["account_concurrency"]), ("0", 4096, 2048, 1))
+        for path in ("/v1/messages", "/v1/responses"):
+            self.assertTrue({"402", "422", "429", "503"} <= SPEC["paths"][path]["post"]["responses"].keys())
+
+
+if __name__ == "__main__":
+    unittest.main()
