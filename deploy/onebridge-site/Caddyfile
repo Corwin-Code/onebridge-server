@@ -1,0 +1,81 @@
+{
+	servers :443 {
+		expected_underscore_headers session_id
+	}
+}
+
+(localized_page) {
+	root * /srv/onebridge/current
+	header Content-Type "text/html; charset=utf-8"
+	header Cache-Control "no-cache"
+	@english_{args[0]} query lang=en
+	handle @english_{args[0]} {
+		rewrite * /{args[0]}.en.html
+		file_server {
+			disable_canonical_uris
+		}
+	}
+	handle {
+		rewrite * /{args[0]}.html
+		file_server {
+			disable_canonical_uris
+		}
+	}
+}
+
+(public_site) {
+	@public path / /privacy /privacy/ /terms /terms/ /brand.svg /og-cover.png /robots.txt /sitemap.xml
+	encode @public zstd gzip
+
+	@home path /
+	handle @home {
+		import localized_page index
+	}
+	@privacy path /privacy /privacy/
+	handle @privacy {
+		import localized_page privacy
+	}
+	@terms path /terms /terms/
+	handle @terms {
+		import localized_page terms
+	}
+	@assets path /brand.svg /og-cover.png /robots.txt /sitemap.xml
+	handle @assets {
+		root * /srv/onebridge/current
+		@sitemap path /sitemap.xml
+		header @sitemap Content-Type "application/xml; charset=utf-8"
+		@robots path /robots.txt
+		header @robots Content-Type "text/plain; charset=utf-8"
+		file_server
+	}
+}
+
+www.onebridge.site {
+	redir https://onebridge.site{uri} 301
+}
+
+onebridge.site {
+	header X-Content-Type-Options nosniff
+	header Referrer-Policy strict-origin-when-cross-origin
+	import public_site
+	handle {
+		respond 404
+	}
+}
+
+api.onebridge.site {
+	import public_site
+	header @public X-Content-Type-Options nosniff
+	header @public Referrer-Policy strict-origin-when-cross-origin
+	handle {
+		reverse_proxy app:8080 {
+			flush_interval -1
+			header_up X-Real-IP {remote_host}
+			header_up -CF-Connecting-IP
+			header_up -True-Client-IP
+			transport http {
+				compression off
+			}
+		}
+	}
+}

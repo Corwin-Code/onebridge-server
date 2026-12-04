@@ -4,6 +4,8 @@
 
 OneBridge 的网关、Web 控制台和共享契约在此仓库维护。桌面端独立构建、测试和发版。服务端使用 Go、Gin、Ent、PostgreSQL、Redis 和 Vue 3。[V1 架构决策](onebridge_v1_architecture.md) · [桌面端交接](https://github.com/Corwin-Code/onebridge-desktop/blob/main/docs/onebridge/README.md)
 
+官网、OAuth 域名、静态页构建与网关回归的交接见[官网发布手册](public-site.md)。
+
 ## 当前交付状态
 
 | 阶段 | 已有证据 | 下一项验收 |

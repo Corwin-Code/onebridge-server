@@ -62,6 +62,10 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Frontend typecheck and critical vitest
         run: make test-frontend
+      - name: Build and verify the bilingual public site
+        run: |
+          node deploy/onebridge-site/build.mjs
+          python3 -B deploy/onebridge-site/verify.py --dir deploy/onebridge-site/dist
 
   golangci-lint:
     runs-on: ubuntu-latest
