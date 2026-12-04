@@ -1,0 +1,79 @@
+package clientbridge
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"github.com/google/uuid"
+)
+
+type TrialGrant struct {
+	ID    string `json:"grant_id"`
+	Units string `json:"granted_units"`
+}
+
+func (s *Store) GrantTrial(ctx context.Context, user int64, campaign, op string) (TrialGrant, error) {
+	var out TrialGrant
+	if err := checkIdempotency(op); err != nil {
+		return out, err
+	}
+	err := s.transaction(ctx, func(tx *sql.Tx) error {
+		if err := lockUser(ctx, tx, user); err != nil {
+			return err
+		}
+		var prior string
+		err := tx.QueryRowContext(ctx, "SELECT id,grant_units::text,campaign_id FROM ob_trial_grants WHERE user_id=$1 AND idempotency_key=$2", user, op).Scan(&out.ID, &out.Units, &prior)
+		if err == nil {
+			if prior != campaign {
+				return fault(409, "idempotency_conflict")
+			}
+			return nil
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		var budget int64
+		err = tx.QueryRowContext(ctx, `SELECT c.daily_budget_units FROM ob_trial_campaigns c JOIN ob_trial_eligibility e ON c.id=e.campaign_id
+          WHERE c.id=$1 AND e.user_id=$2 AND c.enabled AND now()>=c.starts_at AND now()<c.ends_at FOR UPDATE OF c`, campaign, user).Scan(&budget)
+		if errors.Is(err, sql.ErrNoRows) {
+			return fault(403, "trial_ineligible")
+		}
+		if err != nil {
+			return err
+		}
+		var already, within, legacy bool
+		err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM ob_trial_grants WHERE campaign_id=$1 AND user_id=$2),
+          COALESCE((SELECT sum(grant_units) FROM ob_trial_grants WHERE campaign_id=$1 AND granted_at>=date_trunc('day',now(),'Asia/Singapore')),0)+300000000 <= $3,
+          (EXISTS(SELECT 1 FROM users WHERE id=$2 AND (balance<>0 OR frozen_balance<>0)) OR EXISTS(SELECT 1 FROM ob_legacy_credit_seen WHERE user_id=$2))`, campaign, user, budget).Scan(&already, &within, &legacy)
+		if err != nil {
+			return err
+		}
+		if already {
+			return fault(409, "trial_already_claimed")
+		}
+		if legacy {
+			return fault(403, "legacy_balance_requires_review")
+		}
+		if !within {
+			return fault(429, "trial_budget_exhausted")
+		}
+		if e := enroll(ctx, tx, user); e != nil {
+			return e
+		}
+		out = TrialGrant{uuid.NewString(), "300000000"}
+		_, err = tx.ExecContext(ctx, "INSERT INTO ob_trial_grants(id,user_id,campaign_id,idempotency_key,grant_units) VALUES($1,$2,$3,$4,300000000)", out.ID, user, campaign, op)
+		if err != nil {
+			return err
+		}
+		_, err = credit(ctx, tx, user, "trial", "trial/"+out.ID, 0, 3*UnitsPerYuan)
+		return err
+	})
+	return out, err
+}
+
+func (s *Store) TrialAvailable(ctx context.Context, user int64) (bool, error) {
+	var active bool
+	e := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM ob_trial_campaigns c JOIN ob_trial_eligibility x ON x.campaign_id=c.id WHERE x.user_id=$1 AND c.enabled AND now()>=c.starts_at AND now()<c.ends_at
+ AND NOT EXISTS(SELECT 1 FROM ob_trial_grants g WHERE g.user_id=x.user_id AND g.campaign_id=c.id))`, user).Scan(&active)
+	return active, e
+}

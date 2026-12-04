@@ -1,0 +1,296 @@
+package clientbridge
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"io"
+	"math"
+	"net/url"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+type NativeRules struct {
+	OutputPolicy
+	AllowedBetas    []string `json:"allowed_anthropic_betas"`
+	Bearer          bool     `json:"messages_bearer"`
+	Origin          string   `json:"verified_origin"`
+	AccountID       int64    `json:"verified_account_id"`
+	InputOverhead   *int64   `json:"input_overhead_tokens"`
+	InputPerByte    int64    `json:"input_tokens_per_wire_byte"`
+	MaxInput        int64    `json:"max_input_tokens"`
+	OpaqueAllowance int64    `json:"opaque_reasoning_tokens_per_item"`
+	NoCache         bool     `json:"cache_disabled"`
+}
+type NativeRequest struct {
+	ID, RequestID, Model, Protocol, Version string
+	GroupID                                 int64
+	Rules                                   NativeRules
+	Body                                    []byte
+	Cap                                     int64
+	Stream                                  bool
+	Tariff                                  Tariff
+}
+
+// Walk every object before re-encoding the top-level request. Conflicting nested
+// keys can otherwise have different meanings to the admission and upstream decoders.
+func uniqueKeys(d *json.Decoder, depth int) error {
+	if depth > 128 {
+		return fault(422, "unsupported_budget_profile")
+	}
+	token, e := d.Token()
+	if e != nil {
+		return fault(422, "invalid_request")
+	}
+	delimiter, ok := token.(json.Delim)
+	if !ok {
+		return nil
+	}
+	if delimiter != '{' && delimiter != '[' {
+		return fault(422, "invalid_request")
+	}
+	keys := map[string]struct{}{}
+	for d.More() {
+		if delimiter == '{' {
+			k, e := d.Token()
+			if e != nil {
+				return fault(422, "invalid_request")
+			}
+			name, ok := k.(string)
+			if !ok {
+				return fault(422, "invalid_request")
+			}
+			if _, exists := keys[name]; exists {
+				return fault(422, "ambiguous_request")
+			}
+			keys[name] = struct{}{}
+		}
+		if e := uniqueKeys(d, depth+1); e != nil {
+			return e
+		}
+	}
+	_, e = d.Token()
+	if e != nil {
+		return fault(422, "invalid_request")
+	}
+	return nil
+}
+func decodeObject(raw []byte) (map[string]json.RawMessage, error) {
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.UseNumber()
+	if e := uniqueKeys(d, 0); e != nil {
+		return nil, e
+	}
+	var obj map[string]json.RawMessage
+	if d.Decode(new(any)) != io.EOF || json.Unmarshal(raw, &obj) != nil || obj == nil {
+		return nil, fault(422, "invalid_request")
+	}
+	return obj, nil
+}
+
+// Native tool traffic may include function definitions and explicit history.
+// Inputs with external or server-side cost require a separately verified tariff.
+func inspectValue(value any, opaque *int64) error {
+	switch v := value.(type) {
+	case []any:
+		for _, item := range v {
+			if e := inspectValue(item, opaque); e != nil {
+				return e
+			}
+		}
+	case map[string]any:
+		if typ, ok := v["type"].(string); ok {
+			switch typ {
+			case "image", "document", "input_image", "input_file", "computer_use_preview", "web_search", "web_search_preview", "code_interpreter", "file_search", "mcp", "server_tool_use", "tool_search_tool_regex_20251119", "tool_search_tool_bm25_20251119":
+				return fault(422, "unsupported_budget_profile")
+			}
+		}
+		for k, item := range v {
+			switch k {
+			case "file_id", "image_url", "previous_response_id", "conversation", "container", "mcp_servers", "context_management":
+				return fault(422, "unsupported_budget_profile")
+			case "encrypted_content":
+				*opaque++
+			}
+			if e := inspectValue(item, opaque); e != nil {
+				return e
+			}
+		}
+	}
+	return nil
+}
+func validateInputs(protocol string, obj map[string]json.RawMessage) (tools bool, thinking, opaque int64, err error) {
+	allowed := " model stream tools tool_choice temperature top_p metadata "
+	if protocol == "messages" {
+		allowed += " messages system max_tokens thinking stop_sequences top_k stream_options output_config cache_control "
+	} else {
+		allowed += " input instructions max_output_tokens reasoning include store parallel_tool_calls text truncation prompt_cache_key prompt_cache_retention stream_options "
+	}
+	for k, v := range obj {
+		if !slices.Contains(strings.Fields(allowed), k) {
+			return false, 0, 0, fault(422, "unsupported_budget_profile")
+		}
+		if k == "tools" {
+			var defs []struct {
+				Type string `json:"type"`
+				Name string `json:"name"`
+			}
+			if json.Unmarshal(v, &defs) != nil {
+				return false, 0, 0, fault(422, "invalid_tools")
+			}
+			for _, d := range defs {
+				if d.Name == "" || (protocol == "responses" && d.Type != "function") || (protocol == "messages" && d.Type != "" && d.Type != "custom") {
+					return false, 0, 0, fault(422, "unsupported_budget_profile")
+				}
+			}
+			tools = len(defs) > 0
+		}
+		var val any
+		if json.Unmarshal(v, &val) != nil {
+			return false, 0, 0, fault(422, "invalid_request")
+		}
+		if e := inspectValue(val, &opaque); e != nil {
+			return false, 0, 0, e
+		}
+	}
+	if v := obj["thinking"]; v != nil {
+		var m struct {
+			Type   string `json:"type"`
+			Budget int64  `json:"budget_tokens"`
+		}
+		if json.Unmarshal(v, &m) != nil {
+			return false, 0, 0, fault(422, "invalid_thinking")
+		}
+		switch m.Type {
+		case "enabled":
+			if m.Budget < 1024 {
+				return false, 0, 0, fault(422, "unsupported_budget_profile")
+			}
+			thinking = m.Budget
+		case "disabled":
+		default:
+			return false, 0, 0, fault(422, "unsupported_budget_profile")
+		}
+	}
+	return
+}
+func (s *Store) PrepareNative(ctx context.Context, d DeviceIdentity, protocol string, raw []byte) (out NativeRequest, err error) {
+	if (d.Tool == "claude_code" && protocol != "messages") || (d.Tool == "codex_cli" && protocol != "responses") {
+		return out, fault(403, "wrong_device_tool")
+	}
+	obj, e := decodeObject(raw)
+	if e != nil {
+		return out, e
+	}
+	if json.Unmarshal(obj["model"], &out.Model) != nil || out.Model == "" {
+		return out, fault(422, "invalid_model")
+	}
+	if v := obj["stream"]; v != nil && json.Unmarshal(v, &out.Stream) != nil {
+		return out, fault(422, "invalid_request")
+	}
+	hasTools, thinking, opaque, e := validateInputs(protocol, obj)
+	if e != nil {
+		return out, e
+	}
+	var rules, bands []byte
+	var available, paid int64
+	var low, trialRoute bool
+	e = s.db.QueryRowContext(ctx, `SELECT t.version,t.group_id,t.rules,t.retail_bands,r.trial_available,
+      COALESCE(w.available_paid+w.available_grant,0),COALESCE(w.available_paid,0),COALESCE(w.available_grant+w.held_grant>0 OR w.available_paid+w.held_paid<=500000000,true)
+      FROM ob_tariff_versions t JOIN ob_routes r ON r.tariff_version=t.version JOIN groups g ON g.id=t.group_id
+      LEFT JOIN ob_wallets w ON w.user_id=$1 WHERE t.protocol=$2 AND t.model=$3 AND t.tool=$4 AND r.enabled AND t.effective_at<=now()
+      AND t.purchase_unit IN ('USD','CNY') AND g.status='active' AND g.deleted_at IS NULL AND g.subscription_type='standard'
+      AND (NOT g.is_exclusive OR EXISTS(SELECT 1 FROM user_allowed_groups a WHERE a.user_id=$1 AND a.group_id=g.id))
+      ORDER BY t.effective_at DESC,t.version LIMIT 1`, d.User, protocol, out.Model, d.Tool).Scan(&out.Version, &out.GroupID, &rules, &bands, &trialRoute, &available, &paid, &low)
+	if errors.Is(e, sql.ErrNoRows) {
+		return out, fault(503, "route_budget_unverified")
+	}
+	if e != nil {
+		return out, e
+	}
+	out.Protocol = protocol
+	if json.Unmarshal(rules, &out.Rules) != nil {
+		return out, fault(503, "route_budget_unverified")
+	}
+	r := out.Rules
+	u, e := url.Parse(r.Origin)
+	if e != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Path != "" || r.AccountID <= 0 || r.InputOverhead == nil || *r.InputOverhead < 0 || r.InputPerByte <= 0 || r.InputPerByte > 64 || r.MaxInput <= 0 || r.OpaqueAllowance < 0 {
+		return out, fault(503, "route_budget_unverified")
+	}
+	if opaque > 0 && (r.OpaqueAllowance == 0 || r.OpaqueAllowance > math.MaxInt64/opaque) {
+		return out, fault(422, "unsupported_budget_profile")
+	}
+	// The cap rewrite can add decimal digits or a previously omitted field.
+	wireBound := int64(len(raw)) + 64
+	if *r.InputOverhead > math.MaxInt64-wireBound*r.InputPerByte || opaque*r.OpaqueAllowance > math.MaxInt64-*r.InputOverhead-wireBound*r.InputPerByte {
+		return out, fault(422, "unsupported_budget_profile")
+	}
+	input := wireBound*r.InputPerByte + *r.InputOverhead + opaque*r.OpaqueAllowance
+	if input > r.MaxInput {
+		return out, fault(422, "unsupported_budget_profile")
+	}
+	out.Tariff, e = ParseTariff(bands)
+	if e != nil {
+		return out, fault(503, "route_budget_unverified")
+	}
+	if !r.NoCache {
+		for _, band := range out.Tariff.bands {
+			if band.read < 0 {
+				return out, fault(503, "route_budget_unverified")
+			}
+			if protocol == "messages" {
+				for _, ttl := range []string{"5m", "1h"} {
+					if _, ok := band.writes[ttl]; !ok {
+						return out, fault(503, "route_budget_unverified")
+					}
+				}
+			}
+		}
+	}
+	field := "max_tokens"
+	if protocol == "responses" {
+		field = "max_output_tokens"
+	}
+	var requested int64
+	if v := obj[field]; v != nil {
+		if json.Unmarshal(v, &requested) != nil || requested <= 0 {
+			return out, fault(422, "unsupported_budget_profile")
+		}
+	}
+	if protocol == "messages" && requested == 0 {
+		return out, fault(422, "unsupported_budget_profile")
+	}
+
+	if !trialRoute {
+		available = paid
+	}
+	cap, hold, e := out.Tariff.Choose(input, requested, thinking, available, r.OutputPolicy, low, hasTools)
+	if e != nil {
+		return out, e
+	}
+	out.Cap = cap
+	obj[field] = json.RawMessage(unitsText(cap))
+	// Keep all original JSON values as RawMessage and avoid JSON HTML escaping
+	// increasing the supplied upper bound. Verify the actual final length below.
+	var buf bytes.Buffer
+	encoder := json.NewEncoder(&buf)
+	encoder.SetEscapeHTML(false)
+	if e = encoder.Encode(obj); e != nil {
+		return out, e
+	}
+	out.Body = buf.Bytes()
+	if int64(len(out.Body)) > wireBound {
+		return out, fault(503, "route_budget_unverified")
+	}
+	h := sha256.Sum256(out.Body)
+	out.RequestID = uuid.NewString()
+	out.ID, e = s.Reserve(ctx, Admission{UserID: d.User, BindingID: d.ID, RequestID: out.RequestID, TariffVersion: out.Version, BodyHash: h[:], OutputCap: cap, Hold: hold, EvidenceDeadline: time.Now().Add(24 * time.Hour)})
+	return out, e
+}

@@ -69,6 +69,39 @@ class OfflineTests(unittest.TestCase):
         with self.assertRaisesRegex(ProbeError, "partial_frame"):
             list(events([b'data: {"type":"ping"}\n']))
 
+    def test_native_error_oracle_and_gateway_authentication(self):
+        with tempfile.TemporaryDirectory() as temp:
+            copied = Path(temp) / "fixtures"
+            shutil.copytree(FIXTURES, copied)
+            path = copied / "cases.json"
+            manifest = json.loads(path.read_text())
+            for status in (402, 422, 429, 503):
+                response = manifest["http_replies"][f"http-{status}"]
+                response["json"] = {"code": status, "message": "private-error-marker"}
+            path.write_text(json.dumps(manifest))
+            code, rows = self.capture("--offline", "--fixtures", str(copied))
+            self.assertEqual((code, rows[-1]["failures"]), (1, 16))
+            self.assertEqual({r["observed"] for r in rows[:-1] if r["result"] == "FAIL"},
+                             {"invalid_native_error"})
+            self.assertNotIn("private-error-marker", json.dumps(rows))
+            manifest["http_replies"]["http-402"]["content_type"] = "text/html"
+            path.write_text(json.dumps(manifest))
+            _, rows = self.capture("--offline", "--fixtures", str(copied))
+            self.assertEqual([r["observed"] for r in rows[:-1] if r["case"] == "http-402"],
+                             ["wrong_content_type"] * 4)
+
+        schemes = set()
+        post = probe.LocalStub.post
+
+        def observe(stub, origin, path, headers, body, timing):
+            schemes.add(("x-api-key" in headers, "Authorization" in headers))
+            return post(stub, origin, path, headers, body, timing)
+
+        with patch.object(probe.LocalStub, "post", observe):
+            code, _ = self.capture("--offline", "--leg", "gateway", "--protocol", "messages")
+        self.assertEqual(code, 0)
+        self.assertEqual(schemes, {(True, False), (False, True)})
+
     def test_concurrent_permit_is_spent_once(self):
         budget = json.loads((FIXTURES / "budget.json").read_text())
         barrier = Barrier(2)

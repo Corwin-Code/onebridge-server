@@ -24,6 +24,21 @@ func RegisterUserRoutes(
 	authenticated.Use(panelRateLimiter.Global())
 	// 用户管理面变更类操作入审计（含 TOTP 启用/禁用、step-up 验证、密码修改等安全事件）
 	authenticated.Use(gin.HandlerFunc(auditLog))
+	if b := h.ClientBridge; b != nil {
+		client := authenticated.Group("/client")
+		client.GET("/devices", b.List)
+		client.POST("/devices/bind", b.Bind)
+		client.DELETE("/devices/:binding_id", b.Revoke)
+		client.GET("/profile", b.Profile)
+		client.GET("/billing/summary", b.Summary)
+		client.GET("/wallet-status", b.WalletStatus)
+		client.GET("/billing/usage.csv", b.ExportUsage)
+		client.POST("/diagnostics/ping", b.Ping)
+		client.POST("/auth/trial", b.Trial)
+		client.POST("/topups", b.Topup)
+		client.GET("/topups/:order_id", b.GetTopup)
+		client.POST("/topups/:order_id/refund-requests", b.RequestRefund)
+	}
 	{
 		// 用户接口
 		user := authenticated.Group("/user")

@@ -1,0 +1,106 @@
+package clientbridge
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"time"
+)
+
+type Route struct {
+	Tool     string          `json:"tool"`
+	Protocol string          `json:"protocol"`
+	Model    string          `json:"model"`
+	Version  string          `json:"tariff_version"`
+	Trial    bool            `json:"trial_available"`
+	Test     bool            `json:"active_test_allowed"`
+	Bands    json.RawMessage `json:"retail_token_bands"`
+}
+
+func (s *Store) Routes(ctx context.Context, user int64) ([]Route, error) {
+	rows, e := s.db.QueryContext(ctx, `SELECT t.tool,t.protocol,t.model,t.version,r.trial_available,r.active_test_allowed,t.retail_bands
+        FROM ob_routes r JOIN ob_tariff_versions t ON t.version=r.tariff_version JOIN groups g ON g.id=t.group_id
+        WHERE r.enabled AND t.purchase_unit IN ('USD','CNY') AND t.effective_at<=now() AND g.status='active' AND g.deleted_at IS NULL AND g.subscription_type='standard'
+        AND (NOT g.is_exclusive OR EXISTS(SELECT 1 FROM user_allowed_groups a WHERE a.group_id=g.id AND a.user_id=$1))
+        ORDER BY t.tool,t.model,t.effective_at DESC,t.version`, user)
+	if e != nil {
+		return nil, e
+	}
+	defer func() { _ = rows.Close() }()
+	result := []Route{}
+	for rows.Next() {
+		var r Route
+		var raw []byte
+		if e = rows.Scan(&r.Tool, &r.Protocol, &r.Model, &r.Version, &r.Trial, &r.Test, &raw); e != nil {
+			return nil, e
+		}
+		r.Bands = raw
+		result = append(result, r)
+	}
+	return result, rows.Err()
+}
+
+type Usage struct {
+	Request       string    `json:"request_id"`
+	Tool          string    `json:"tool"`
+	Model         string    `json:"model"`
+	State         string    `json:"state"`
+	Version       string    `json:"tariff_version"`
+	Charged       *string   `json:"charged_units,omitempty"`
+	Occurred      time.Time `json:"occurred_at"`
+	Input         *int64    `json:"input_tokens,omitempty"`
+	Output        *int64    `json:"output_tokens,omitempty"`
+	CacheRead     *int64    `json:"cache_read_tokens,omitempty"`
+	CacheCreation *int64    `json:"cache_creation_tokens,omitempty"`
+	TTFT          *int64    `json:"ttft_ms,omitempty"`
+}
+type Summary struct {
+	Available string    `json:"available_units"`
+	Held      string    `json:"held_units"`
+	Currency  string    `json:"credit_currency"`
+	Scale     int       `json:"credit_scale"`
+	AsOf      time.Time `json:"as_of"`
+	Spent     string    `json:"today_spent_units"`
+	Savings   *string   `json:"cache_savings_units,omitempty"`
+	Recent    []Usage   `json:"recent_usage"`
+}
+
+func (s *Store) Summary(ctx context.Context, user int64) (out Summary, err error) {
+	out.Currency = "CNY"
+	out.Scale = 8
+	out.Recent = []Usage{}
+	tx, e := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+	if e != nil {
+		return out, e
+	}
+	defer func() { _ = tx.Rollback() }()
+	e = tx.QueryRowContext(ctx, `SELECT now(),COALESCE((SELECT (available_paid+available_grant)::text FROM ob_wallets WHERE user_id=$1),'0'),
+        COALESCE((SELECT (held_paid+held_grant)::text FROM ob_wallets WHERE user_id=$1),'0'),
+        COALESCE(SUM(captured_units),0)::text,
+        CASE WHEN count(*)=count(cache_difference_units) THEN GREATEST(0,COALESCE(SUM(cache_difference_units),0))::text END
+        FROM ob_reservations WHERE user_id=$1 AND state='settled'
+        AND settled_at >= date_trunc('day',now(),'Asia/Singapore') AND settled_at<=now()`, user).Scan(&out.AsOf, &out.Available, &out.Held, &out.Spent, &out.Savings)
+	if e != nil {
+		return out, e
+	}
+	rows, e := tx.QueryContext(ctx, `SELECT r.request_id,t.tool,t.model,CASE WHEN r.state IN ('settled','released') THEN r.state ELSE 'pending' END,
+        r.tariff_version,r.captured_units::text,COALESCE(r.settled_at,r.created_at),r.input_tokens,r.output_tokens,r.cache_read_tokens,r.cache_creation_tokens,r.ttft_ms
+        FROM ob_reservations r JOIN ob_tariff_versions t ON r.tariff_version=t.version WHERE r.user_id=$1
+        ORDER BY COALESCE(r.settled_at,r.created_at) DESC,r.id LIMIT 25`, user)
+	if e != nil {
+		return out, e
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var u Usage
+		e = rows.Scan(&u.Request, &u.Tool, &u.Model, &u.State, &u.Version, &u.Charged, &u.Occurred, &u.Input, &u.Output, &u.CacheRead, &u.CacheCreation, &u.TTFT)
+		if e != nil {
+			return out, e
+		}
+		out.Recent = append(out.Recent, u)
+	}
+	if e = rows.Err(); e != nil {
+		return out, e
+	}
+	return out, tx.Commit()
+}

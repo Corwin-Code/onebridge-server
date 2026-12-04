@@ -63,6 +63,7 @@
           >
             {{ isAuthenticated ? t('home.dashboard') : t('home.login') }}
           </router-link>
+          <router-link to="/onebridge" class="text-sm font-semibold">OneBridge · 人民币价目</router-link>
         </div>
       </nav>
     </header>

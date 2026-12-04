@@ -145,6 +145,7 @@ export const PROVIDER_CONFIG_FIELDS: Record<string, ConfigFieldDef[]> = {
   wxpay: [
     { key: 'appId', label: 'App ID', sensitive: false },
     { key: 'mchId', label: '', sensitive: false },
+    { key: 'subMchId', label: '特约商户号（服务商 Native 扫码）', sensitive: false, optional: true },
     { key: 'privateKey', label: '', sensitive: true },
     { key: 'apiV3Key', label: '', sensitive: true },
     { key: 'certSerial', label: '', sensitive: false },

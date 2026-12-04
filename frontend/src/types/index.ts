@@ -64,6 +64,7 @@ export interface UserProfileSourceContext {
 }
 
 export interface User {
+  onebridge_managed?: boolean
   id: number
   username: string
   email: string

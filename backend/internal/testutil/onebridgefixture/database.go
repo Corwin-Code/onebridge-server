@@ -1,0 +1,78 @@
+//go:build integration
+
+package onebridgefixture
+
+import (
+	"database/sql"
+	"fmt"
+	"github.com/Wei-Shaw/sub2api/migrations"
+	"github.com/google/uuid"
+	_ "github.com/lib/pq"
+	"net/url"
+	"os"
+	"testing"
+)
+
+func Database(t *testing.T) *sql.DB {
+	t.Helper()
+	dsn := os.Getenv("ONEBRIDGE_TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("set ONEBRIDGE_TEST_DATABASE_URL to run PostgreSQL integration tests")
+	}
+	uri, err := url.Parse(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	admin, err := sql.Open("postgres", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := "obtest_" + fmt.Sprintf("%x", uuid.New())
+	if _, err = admin.Exec("CREATE SCHEMA " + name); err != nil {
+		_ = admin.Close()
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, e := admin.Exec("DROP SCHEMA " + name + " CASCADE")
+		if e != nil {
+			t.Error(e)
+		}
+		_ = admin.Close()
+	})
+	q := uri.Query()
+	q.Set("search_path", name)
+	uri.RawQuery = q.Encode()
+	db, err := sql.Open("postgres", uri.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	db.SetMaxOpenConns(20)
+	_, err = db.Exec(`CREATE TABLE users(id BIGINT PRIMARY KEY,status TEXT DEFAULT 'active',deleted_at TIMESTAMPTZ,balance NUMERIC(20,8) DEFAULT 0,frozen_balance NUMERIC(20,8) DEFAULT 0);
+      CREATE TABLE groups(id BIGINT PRIMARY KEY,is_exclusive BOOLEAN DEFAULT false,model_allowlist JSONB DEFAULT '{}',status TEXT DEFAULT 'active',deleted_at TIMESTAMPTZ,subscription_type TEXT DEFAULT 'standard');
+      CREATE TABLE api_keys(id BIGINT PRIMARY KEY,user_id BIGINT,status TEXT,deleted_at TIMESTAMPTZ);
+      CREATE TABLE user_allowed_groups(group_id BIGINT,user_id BIGINT);
+      CREATE TABLE user_subscriptions(user_id BIGINT,status TEXT,deleted_at TIMESTAMPTZ);
+      CREATE TABLE payment_orders(user_id BIGINT,status TEXT);
+      INSERT INTO users(id) VALUES (1),(2),(3);INSERT INTO groups(id) VALUES(1);`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range []string{"253_onebridge_wallet.sql", "254_onebridge_devices.sql", "255_onebridge_import.sql", "256_onebridge_native_evidence.sql", "257_onebridge_payments.sql"} {
+		raw, e := migrations.FS.ReadFile(file)
+		if e != nil {
+			t.Fatal(e)
+		}
+		if _, e = db.Exec(string(raw)); e != nil {
+			t.Fatal(file, e)
+		}
+	}
+	_, err = db.Exec(`INSERT INTO ob_tariff_versions(version,group_id,tool,protocol,model,purchase_unit,source_quote,exchange_rate,multiplier,retail_bands,rules,effective_at)
+      VALUES ('v1',1,'claude_code','messages','fixture','USD','{}',7.2,1,'[{"max_context_tokens_inclusive":null,"input_units_per_million":"1000000","output_units_per_million":"2000000"}]','{}',now()),
+      ('c1',1,'codex_cli','responses','fixture','USD','{}',7.2,1,'[{"max_context_tokens_inclusive":null,"input_units_per_million":"1000000","output_units_per_million":"2000000"}]','{}',now());
+      INSERT INTO ob_routes(tariff_version,enabled,trial_available) VALUES ('v1',true,true),('c1',true,true)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return db
+}

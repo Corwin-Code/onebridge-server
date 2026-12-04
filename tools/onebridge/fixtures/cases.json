@@ -2,7 +2,7 @@
   "http_replies": {"http-307":{"status":307},"http-401":{"status":401},"http-402":{"status":402},"http-422":{"status":422},"http-429":{"status":429},"http-500":{"status":500},"http-503":{"status":503}},
   "cases": [
     {"name":"text","exercise":"text","replies":["text"],"expect":"ok"},
-    {"name":"stream","exercise":"stream","replies":["stream"],"expect":"ok"},
+    {"name":"stream","exercise":"stream","replies":["stream"],"expect":"ok","gateway_messages_auth":"bearer"},
     {"name":"tool-roundtrip","exercise":"tool-roundtrip","replies":["tool","stream"],"expect":"ok"},
     {"name":"output-cap","exercise":"output-cap","replies":["cap"],"expect":"ok"},
     {"name":"usage-unknown","exercise":"text","replies":["unknown"],"expect":"ok"},

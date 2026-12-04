@@ -13,9 +13,16 @@ import (
 func NewRedisGatewayCache(t *testing.T) service.GatewayCache {
 	t.Helper()
 
+	client, _ := NewTestRedis(t)
+	return repository.NewGatewayCache(client)
+}
+
+// NewTestRedis starts an isolated Redis fixture and closes its client at cleanup.
+func NewTestRedis(t *testing.T) (*redis.Client, *miniredis.Miniredis) {
+	t.Helper()
 	redisServer := miniredis.RunT(t)
 	redisClient := redis.NewClient(&redis.Options{Addr: redisServer.Addr()})
 	t.Cleanup(func() { _ = redisClient.Close() })
 
-	return repository.NewGatewayCache(redisClient)
+	return redisClient, redisServer
 }

@@ -135,9 +135,9 @@ deploy/docker-compose.override.yml
 vite.config.js
 docs/*
 !docs/onebridge/
-/docs/onebridge/*
-!/docs/onebridge/README.md
-!/docs/onebridge/onebridge_v1_architecture.md
+/docs/onebridge/**
+!/docs/onebridge/**/
+!/docs/onebridge/**/*.md
 /contracts/onebridge/pr1-execution.md
 /contracts/onebridge/pr2-implementation.md
 !docs/agent-resource-safety.md

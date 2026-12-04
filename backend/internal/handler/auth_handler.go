@@ -19,6 +19,8 @@ import (
 
 // AuthHandler handles authentication-related requests
 type AuthHandler struct {
+	bridge               *ClientBridgeHandler
+	desktopAuth          *desktopLogin
 	cfg                  *config.Config
 	authService          *service.AuthService
 	userService          *service.UserService
@@ -111,16 +113,38 @@ func ensureLoginUserActive(user *service.User) error {
 
 // respondWithTokenPair 生成 Token 对并返回认证响应
 // 如果 Token 对生成失败，回退到只返回 Access Token（向后兼容）
+func (h *AuthHandler) AttachClientBridge(b *ClientBridgeHandler) { h.bridge = b }
+func (h *AuthHandler) walletMode(c *gin.Context, user int64) (*bool, bool) {
+	if h.bridge == nil {
+		return nil, true
+	}
+	managed, e := h.bridge.store.IsManaged(c.Request.Context(), user)
+	if e != nil {
+		bridgeFailure(c, e)
+		return nil, false
+	}
+	return &managed, true
+}
+
 func (h *AuthHandler) respondWithTokenPair(c *gin.Context, user *service.User) {
-	respondWithTokenPair(c, h.authService, user)
+	mode, ok := h.walletMode(c, user.ID)
+	if !ok {
+		return
+	}
+	respondWithWalletMode(c, h.authService, user, mode)
 }
 
 func respondWithTokenPair(c *gin.Context, authService *service.AuthService, user *service.User) {
+	respondWithWalletMode(c, authService, user, nil)
+}
+func respondWithWalletMode(c *gin.Context, authService *service.AuthService, user *service.User, mode *bool) {
 	if err := ensureLoginUserActive(user); err != nil {
 		response.ErrorFrom(c, err)
 		return
 	}
 
+	dtoUser := dto.UserFromService(user)
+	dtoUser.OneBridgeManaged = mode
 	tokenPair, err := authService.GenerateTokenPair(c.Request.Context(), user, "")
 	if err != nil {
 		slog.Error("failed to generate token pair", "error", err, "user_id", user.ID)
@@ -133,7 +157,7 @@ func respondWithTokenPair(c *gin.Context, authService *service.AuthService, user
 		response.Success(c, AuthResponse{
 			AccessToken: token,
 			TokenType:   "Bearer",
-			User:        dto.UserFromService(user),
+			User:        dtoUser,
 		})
 		return
 	}
@@ -142,7 +166,7 @@ func respondWithTokenPair(c *gin.Context, authService *service.AuthService, user
 		RefreshToken: tokenPair.RefreshToken,
 		ExpiresIn:    tokenPair.ExpiresIn,
 		TokenType:    "Bearer",
-		User:         dto.UserFromService(user),
+		User:         dtoUser,
 	})
 }
 
@@ -256,13 +280,25 @@ func (h *AuthHandler) Login(c *gin.Context) {
 	}
 	_ = token // token 由 authService.Login 返回但此处由 respondWithTokenPair 重新生成
 
+	h.finishLogin(c, user)
+}
+
+func (h *AuthHandler) finishLogin(c *gin.Context, user *service.User) {
+	if err := ensureLoginUserActive(user); err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
 	if err := h.ensureBackendModeAllowsUser(c.Request.Context(), user); err != nil {
 		response.ErrorFrom(c, err)
 		return
 	}
 
 	// Check if TOTP 2FA is enabled for this user
-	if h.totpService != nil && h.settingSvc.IsTotpEnabled(c.Request.Context()) && user.TotpEnabled {
+	if user.TotpEnabled {
+		if h.totpService == nil || h.settingSvc == nil || !h.settingSvc.IsTotpEnabled(c.Request.Context()) {
+			response.ErrorFrom(c, service.ErrServiceUnavailable)
+			return
+		}
 		// Create a temporary login session for 2FA
 		tempToken, err := h.totpService.CreateLoginSession(c.Request.Context(), user.ID, user.Email)
 		if err != nil {
@@ -312,13 +348,6 @@ func (h *AuthHandler) Login2FA(c *gin.Context) {
 	// Get the login session
 	session, err := h.totpService.GetLoginSession(c.Request.Context(), req.TempToken)
 	if err != nil || session == nil {
-		tokenPrefix := ""
-		if len(req.TempToken) >= 8 {
-			tokenPrefix = req.TempToken[:8]
-		}
-		slog.Debug("login_2fa_session_invalid",
-			"temp_token_prefix", tokenPrefix,
-			"error", err)
 		response.BadRequest(c, "Invalid or expired 2FA session")
 		return
 	}
@@ -410,7 +439,10 @@ func (h *AuthHandler) Login2FA(c *gin.Context) {
 	}
 
 	// Delete the login session (only after all checks pass)
-	_ = h.totpService.DeleteLoginSession(c.Request.Context(), req.TempToken)
+	if err := h.totpService.DeleteLoginSession(c.Request.Context(), req.TempToken); err != nil {
+		response.BadRequest(c, "Invalid or expired 2FA session")
+		return
+	}
 
 	if session.PendingOAuthBind == nil {
 		h.authService.RecordSuccessfulLogin(c.Request.Context(), user.ID)
@@ -450,8 +482,14 @@ func (h *AuthHandler) GetCurrentUser(c *gin.Context) {
 		runMode = h.cfg.RunMode
 	}
 
+	view := userProfileResponseFromService(user, identities)
+	mode, ok := h.walletMode(c, user.ID)
+	if !ok {
+		return
+	}
+	view.OneBridgeManaged = mode
 	response.Success(c, UserResponse{
-		userProfileResponse: userProfileResponseFromService(user, identities),
+		userProfileResponse: view,
 		RunMode:             runMode,
 	})
 }

@@ -1,4 +1,5 @@
 {
+  "http_error": {"type":"error","error":{"type":"api_error","message":"Fixture failure"}},
   "model": "fixture-messages",
   "call_id": "call_fixture",
   "replies": {
