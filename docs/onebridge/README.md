@@ -1,6 +1,6 @@
 # OneBridge 服务端工程交接
 
-候选代码的本地验证结果和待取得的生产证据见[候选验收记录](v1-candidate-checks-2026-12-03.md)。网关、钱包、试用、收退款及每日对账的操作步骤见[邀请试点运行手册](invitation-runbook.md)。
+候选代码的本地验证结果和待取得的生产证据见[候选验收记录](v1-candidate-checks-2026-12-03.md)。网关、钱包、试用、收退款及每日对账的操作步骤见[邀请试点运行手册](invitation-runbook.md)。供应商实扣验收、提并发、预付余额告警及冷备切流见[新加坡部署运维手册](singapore-operations.md)。
 
 OneBridge 的网关、Web 控制台和共享契约在此仓库维护。桌面端独立构建、测试和发版。服务端使用 Go、Gin、Ent、PostgreSQL、Redis 和 Vue 3。[V1 架构决策](onebridge_v1_architecture.md) · [桌面端交接](https://github.com/Corwin-Code/onebridge-desktop/blob/main/docs/onebridge/README.md)
 
@@ -29,12 +29,32 @@ python -B tools/onebridge/test_probe_routes.py -v
 
 先看退出码与 JSONL 的末行汇总。dry-run 应列出 96 个场景、外发请求为零。offline 应通过 96 项场景和 11 项保护检查，桩共收到 100 次 POST，包含工具续轮。4 个契约测试和 6 个探测器测试涵盖两种 Messages 鉴权头，以及同状态码下错误体、媒体类型错误的反例。真实路径需要获准的测试分组、可执行的费用上限、CLI 版本及可按请求关联的回执。[专项 CI](../../.github/workflows/onebridge-contract.yml) · [探测器与 fixtures](../../tools/onebridge/)
 
-## 维护与上游同步
+## 上游同步 SOP
 
-`origin` 为 OneBridge fork。初次克隆后若缺少 `upstream`，执行 `git remote add upstream https://github.com/Wei-Shaw/sub2api.git`。查看待同步的差异可执行 `git fetch upstream` 和 `git log --left-right --oneline main...upstream/main`。从 fork 的主干建同步分支，在同一候选合并提交上运行以下两组检查，并记录前后上游 SHA 及候选提交 SHA。
+每 **2–4 周**按固定周期评估一次 Sub2API，平时忽略 GitHub 的 `behind` 提示。只有上游发布高危安全补丁，或 OneBridge 需要新模型协议适配时，才提前发起同步。禁止使用 GitHub 网页的 **Sync fork** 按钮，禁止对已推送且受保护的 `main` 执行 `git rebase`。
 
-- **Sub2API 原项目**。服务端 Go 版本取自 `backend/go.mod`（当前 1.27.4），前端 CI 使用 Node 24 和 pnpm 9。在仓库根执行 `pnpm --dir frontend install --frozen-lockfile`。主要入口为 `make -C backend test-unit`、`make -C backend test-integration` 和 `make test-frontend`。集成测试需要可用的容器环境。[原项目 CI](../../.github/workflows/backend-ci.yml) · [开发指南](../../DEV_GUIDE.md)
-- **OneBridge**。复跑上面的契约、协议与离线探测器测试。PR 2 接入后，每次变更转发器、字段转换、重试或扣费链，都要在真实 PostgreSQL 与供应商桩上复验冻结、出站上限和结算守恒。[接入点与验收条件](onebridge_v1_architecture.md)
+**建分支与合并。** 从干净工作树操作，确认 `origin` 指向 `Corwin-Code/onebridge-server`、`upstream` 指向 `Wei-Shaw/sub2api`。初次克隆缺少上游时执行 `git remote add upstream https://github.com/Wei-Shaw/sub2api.git`。从刚获取的 `origin/main` 创建独立分支 `sync/upstream-YYYYMMDD`。
+
+```sh
+git fetch origin
+sync_branch="sync/upstream-$(date +%Y%m%d)"
+git switch --no-track -c "$sync_branch" origin/main
+git fetch upstream && git merge upstream/main
+```
+
+如有冲突，仅在同步分支解决，逐个暂存已核对的文件，再执行 `git merge --continue`。同步 PR 只包含上游合并及必要适配。记录触发原因、`origin/main` 和 `upstream/main` 的完整 SHA、候选 `HEAD` 和冲突取舍，再向 OneBridge fork 的 `main` 提交 PR。
+
+```sh
+git push -u origin "$sync_branch"
+gh pr create --repo Corwin-Code/onebridge-server --base main --head "$sync_branch"
+gh pr checks "$sync_branch" --repo Corwin-Code/onebridge-server --required --watch
+```
+
+**合并门槛。** 原项目测试和 OneBridge 专项须在同一候选 SHA 上实际执行。全部必需 CI 通过、下列重点回归有通过证据后，才可合并。若等待期间主干前进，在同步分支执行 `git fetch origin && git merge origin/main`，推送后按新的候选 SHA 重验。合并后按 PR 的合并 SHA 回读 `main` 的 `push` 运行，记录最终结论及失败作业链接。
+
+- **原项目 CI。** Go 版本取自 `backend/go.mod`，Node 和 pnpm 版本见工作流。在仓库根执行 `pnpm --dir frontend install --frozen-lockfile`、`make -C backend test-unit`、`make -C backend test-integration` 和 `make test-frontend`。集成测试需要可用的容器环境。[原项目 CI](../../.github/workflows/backend-ci.yml) · [开发指南](../../DEV_GUIDE.md)
+- **冻结、重试与扣费。** 用真实 PostgreSQL 和供应商桩争用同一钱包，核对冻结、捕获和释放守恒。对 Messages／Responses 均检查最终物理出站的输出硬限和次数。模拟重试、断流及重复回执，验证同一预留只发送一次、待核可恢复、客户最多扣一次且扣款不超过冻结额。[钱包并发与结算](../../backend/internal/clientbridge/store_integration_test.go) · [最终出站测试](../../backend/internal/handler/clientbridge_gateway_integration_test.go)
+- **币种与契约。** 以 ¥1 为对照，比较订单 100 分、钱包 100,000,000 单位，以及 Web、账单和 CSV 的 CNY 展示。旧账与采购保留原币种，按锁定的 `tariff_version` 复算。跑 OpenAPI draft.2／draft.3、离线路由及兼容样例，核对桌面锁定的契约摘要。[OneBridge 专项 CI](../../.github/workflows/onebridge-contract.yml) · [计费与契约决策](onebridge_v1_architecture.md)
 
 ## 确认数据库集成测试实际执行
 
