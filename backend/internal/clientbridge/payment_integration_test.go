@@ -153,7 +153,7 @@ func TestPostgresPaymentProofAndRefund(t *testing.T) {
 func TestTrialBudgetAcrossAccounts(t *testing.T) {
 	s := integrationStore(t)
 	ctx := context.Background()
-	_, e := s.db.Exec(`INSERT INTO ob_trial_campaigns VALUES('welcome',true,300000000,now()-interval '1 day',now()+interval '1 day');
+	_, e := s.db.Exec(`INSERT INTO ob_trial_campaigns VALUES('welcome',true,500000000,now()-interval '1 day',now()+interval '1 day');
  INSERT INTO ob_trial_eligibility VALUES ('welcome',1,'invite-1'),('welcome',2,'invite-2')`)
 	if e != nil {
 		t.Fatal(e)
@@ -176,14 +176,18 @@ func TestTrialBudgetAcrossAccounts(t *testing.T) {
 		t.Fatal(e)
 	}
 	v, e := s.GrantTrial(ctx, user, "welcome", op)
-	if e != nil || v.Units != "300000000" {
+	if e != nil || v.Units != "500000000" {
 		t.Fatal(v, e)
+	}
+	var granted, paid int64
+	if e = s.db.QueryRow("SELECT available_grant,available_paid FROM ob_wallets WHERE user_id=$1", user).Scan(&granted, &paid); e != nil || granted != 5*UnitsPerYuan || paid != 0 {
+		t.Fatal(granted, paid, e)
 	}
 	_, e = s.GrantTrial(ctx, user, "welcome", uuid.NewString())
 	wantFault(t, e, "trial_already_claimed")
 	_, e = s.GrantTrial(ctx, 3, "welcome", uuid.NewString())
 	wantFault(t, e, "trial_ineligible")
-	_, e = s.db.Exec(`INSERT INTO ob_trial_campaigns VALUES('other',true,300000000,now()-interval '1 day',now()+interval '1 day');
+	_, e = s.db.Exec(`INSERT INTO ob_trial_campaigns VALUES('other',true,500000000,now()-interval '1 day',now()+interval '1 day');
  INSERT INTO ob_trial_eligibility VALUES ('other',3,'verified-invite');UPDATE users SET balance=3 WHERE id=3;UPDATE users SET balance=0 WHERE id=3;`)
 	if e != nil {
 		t.Fatal(e)

@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strconv"
+
 	"github.com/google/uuid"
 )
 
@@ -32,9 +34,9 @@ func (s *Store) GrantTrial(ctx context.Context, user int64, campaign, op string)
 		if !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
-		var budget int64
-		err = tx.QueryRowContext(ctx, `SELECT c.daily_budget_units FROM ob_trial_campaigns c JOIN ob_trial_eligibility e ON c.id=e.campaign_id
-          WHERE c.id=$1 AND e.user_id=$2 AND c.enabled AND now()>=c.starts_at AND now()<c.ends_at FOR UPDATE OF c`, campaign, user).Scan(&budget)
+		var budget, amount int64
+		err = tx.QueryRowContext(ctx, `SELECT c.daily_budget_units,c.grant_units FROM ob_trial_campaigns c JOIN ob_trial_eligibility e ON c.id=e.campaign_id
+          WHERE c.id=$1 AND e.user_id=$2 AND c.enabled AND now()>=c.starts_at AND now()<c.ends_at FOR UPDATE OF c`, campaign, user).Scan(&budget, &amount)
 		if errors.Is(err, sql.ErrNoRows) {
 			return fault(403, "trial_ineligible")
 		}
@@ -43,8 +45,8 @@ func (s *Store) GrantTrial(ctx context.Context, user int64, campaign, op string)
 		}
 		var already, within, legacy bool
 		err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM ob_trial_grants WHERE campaign_id=$1 AND user_id=$2),
-          COALESCE((SELECT sum(grant_units) FROM ob_trial_grants WHERE campaign_id=$1 AND granted_at>=date_trunc('day',now(),'Asia/Singapore')),0)+300000000 <= $3,
-          (EXISTS(SELECT 1 FROM users WHERE id=$2 AND (balance<>0 OR frozen_balance<>0)) OR EXISTS(SELECT 1 FROM ob_legacy_credit_seen WHERE user_id=$2))`, campaign, user, budget).Scan(&already, &within, &legacy)
+          COALESCE((SELECT sum(grant_units) FROM ob_trial_grants WHERE campaign_id=$1 AND granted_at>=date_trunc('day',now(),'Asia/Singapore')),0)+$4::bigint <= $3::bigint,
+          (EXISTS(SELECT 1 FROM users WHERE id=$2 AND (balance<>0 OR frozen_balance<>0)) OR EXISTS(SELECT 1 FROM ob_legacy_credit_seen WHERE user_id=$2))`, campaign, user, budget, amount).Scan(&already, &within, &legacy)
 		if err != nil {
 			return err
 		}
@@ -60,12 +62,12 @@ func (s *Store) GrantTrial(ctx context.Context, user int64, campaign, op string)
 		if e := enroll(ctx, tx, user); e != nil {
 			return e
 		}
-		out = TrialGrant{uuid.NewString(), "300000000"}
-		_, err = tx.ExecContext(ctx, "INSERT INTO ob_trial_grants(id,user_id,campaign_id,idempotency_key,grant_units) VALUES($1,$2,$3,$4,300000000)", out.ID, user, campaign, op)
+		out = TrialGrant{uuid.NewString(), strconv.FormatInt(amount, 10)}
+		_, err = tx.ExecContext(ctx, "INSERT INTO ob_trial_grants(id,user_id,campaign_id,idempotency_key,grant_units) VALUES($1,$2,$3,$4,$5)", out.ID, user, campaign, op, amount)
 		if err != nil {
 			return err
 		}
-		_, err = credit(ctx, tx, user, "trial", "trial/"+out.ID, 0, 3*UnitsPerYuan)
+		_, err = credit(ctx, tx, user, "trial", "trial/"+out.ID, 0, amount)
 		return err
 	})
 	return out, err
