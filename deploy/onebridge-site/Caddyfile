@@ -50,7 +50,7 @@
 	}
 }
 
-www.onebridge.site {
+http://www.onebridge.site, https://www.onebridge.site {
 	redir https://onebridge.site{uri} 301
 }
 

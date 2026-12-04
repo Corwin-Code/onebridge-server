@@ -81,8 +81,9 @@ def inspect_asset(body, path):
         require(ET.fromstring(body).tag.endswith("}svg"), "brand SVG")
 
 
-def fetch(host, path):
-    connection = http.client.HTTPSConnection(host, timeout=15, context=ssl.create_default_context())
+def fetch(host, path, *, tls=True):
+    connection = (http.client.HTTPSConnection(host, timeout=15, context=ssl.create_default_context())
+                  if tls else http.client.HTTPConnection(host, timeout=15))
     try:
         connection.request("GET", path)
         result = connection.getresponse()
@@ -118,9 +119,10 @@ def verify(directory, live):
             if live and directory:
                 require(body == (directory / path[1:]).read_bytes(), f"release mismatch for {host}{path}")
     if live:
-        for path in ("/", "/privacy?lang=en"):
-            status, headers, _ = fetch("www." + APEX, path)
-            require(status == 301 and headers.get("Location") == "https://" + APEX + path, "www redirect")
+        for tls in (True, False):
+            for path in ("/", "/privacy?lang=en"):
+                status, headers, _ = fetch("www." + APEX, path, tls=tls)
+                require(status == 301 and headers.get("Location") == "https://" + APEX + path, "www redirect")
         for path in ("/v1/messages", "/v1/responses", "/api/v1/settings/public"):
             require(fetch(APEX, path)[0] == 404, f"website isolation {path}")
         require(fetch(API, "/health")[0] == 200, "gateway health")
