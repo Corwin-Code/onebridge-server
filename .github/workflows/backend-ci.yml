@@ -64,6 +64,7 @@ jobs:
         run: make test-frontend
       - name: Build and verify the bilingual public site
         run: |
+          npm ci --prefix deploy/onebridge-site --ignore-scripts --no-audit
           node deploy/onebridge-site/build.mjs
           python3 -B deploy/onebridge-site/verify.py --dir deploy/onebridge-site/dist
 

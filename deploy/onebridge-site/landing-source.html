@@ -1,0 +1,1464 @@
+<!DOCTYPE html>
+<html lang="zh-CN" class="scroll-smooth">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OneBridge — 直连全球顶级 AI 网关与桌面中枢 | Claude Code & Codex 3 秒接入</title>
+  <meta name="description" content="OneBridge 是面向开发者的透明 AI 算力网关与桌面中枢，原生支持 Claude Code 与 Codex，提供微信支付宝按量直充、10⁻⁸ 元级不可变账本、粘性 Prompt Cache 与 0600 本地配置直写，退出客户端依然直连。" />
+  <meta name="keywords" content="OneBridge,AI API网关,Claude Code,Codex,Prompt Cache,透明计费,开发者工具" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="OneBridge" />
+  <meta property="og:title" content="OneBridge — 直连全球顶级 AI 模型，3 秒接通你的所有编程工具" />
+  <meta property="og:description" content="微信/支付宝按量直充、100% 原生协议、粘性 Prompt Cache 加速，退出桌面端后 CLI 依然独立直连。" />
+  <meta property="og:url" content="https://api.onebridge.site/" />
+  <meta property="og:image" content="https://api.onebridge.site/og-cover.png" />
+  <meta property="og:locale" content="zh_CN" />
+  <meta property="og:locale:alternate" content="en_US" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="OneBridge — Direct Access to Frontier AI" />
+  <meta name="twitter:description" content="Transparent AI compute gateway and desktop hub for Claude Code & Codex." />
+  <link rel="canonical" href="https://api.onebridge.site/" />
+  <link rel="dns-prefetch" href="https://fonts.googleapis.com" />
+  <link rel="dns-prefetch" href="https://fonts.gstatic.com" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+SC:wght@400;500;600;700;800&display=swap" />
+  <link rel="preload" as="script" href="https://cdn.tailwindcss.com/3.4.17" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+SC:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "Person",
+      "name": "OneBridge Creator",
+      "alternateName": "Corwin-Code",
+      "jobTitle": "Independent Software Engineer & Founder of OneBridge",
+      "url": "https://api.onebridge.site/",
+      "sameAs": [
+        "https://github.com/Corwin-Code"
+      ],
+      "knowsAbout": [
+        "AI API Gateway",
+        "Claude Code",
+        "Codex",
+        "Developer Tools",
+        "Prompt Caching"
+      ],
+      "owns": {
+        "@type": "SoftwareApplication",
+        "name": "OneBridge",
+        "applicationCategory": "DeveloperApplication",
+        "operatingSystem": "macOS, Windows",
+        "url": "https://api.onebridge.site/"
+      }
+    }
+  </script>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            heading: ['Noto Sans SC', 'PingFang SC', 'Inter', '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],
+            sans: ['Noto Sans SC', 'PingFang SC', 'Inter', '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],
+            mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'monospace']
+          },
+          colors: {
+            cream: {
+              50: '#FAF9F5',
+              100: '#F4F3EE',
+              200: '#EAE8E1',
+              300: '#DDDAD0'
+            },
+            clay: {
+              50: '#FDF5F2',
+              100: '#F9E5DC',
+              200: '#F1C7B5',
+              500: '#D97757',
+              600: '#C46243',
+              700: '#A54E32'
+            },
+            tealcta: {
+              500: '#0D9488',
+              600: '#0F766E',
+              700: '#115E59'
+            },
+            charcoal: {
+              950: '#141413',
+              900: '#1F1E1D',
+              700: '#3D3D3A',
+              500: '#6E6D68',
+              400: '#8A8882'
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <style>:root{color-scheme:light}body{background-color:#FAF9F5;color:#141413;font-size:16px;line-height:1.8;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}h1,h2,h3,h4{font-family:'Noto Sans SC','PingFang SC','Inter',-apple-system,BlinkMacSystemFont,sans-serif}.prose-measure{max-width:68ch;font-size:16px;line-height:1.8}.prose-stack p + p{margin-top:2.7rem}.editorial-quote{border-left:3px solid #D97757;font-style:italic;background:rgba(244,243,238,0.72);padding:1.125rem 1.5rem;border-radius:0 1rem 1rem 0;font-size:16px;line-height:1.8;color:#3D3D3A;max-width:68ch}.section-divider{height:1px;background:linear-gradient(90deg,transparent 0%,#DFDDD5 16%,#DFDDD5 84%,transparent 100%)}.editorial-header{background:rgba(250,249,245,0);border-bottom:1px solid transparent;backdrop-filter:blur(0px);-webkit-backdrop-filter:blur(0px);box-shadow:none;transition:background-color 0.35s cubic-bezier(0.22,1,0.36,1),border-color 0.35s ease,backdrop-filter 0.35s ease,-webkit-backdrop-filter 0.35s ease,box-shadow 0.35s ease}.editorial-header.is-scrolled{background:rgba(250,249,245,0.82);border-bottom-color:rgba(20,20,19,0.08);backdrop-filter:blur(18px) saturate(140%);-webkit-backdrop-filter:blur(18px) saturate(140%);box-shadow:0 6px 24px -12px rgba(20,20,19,0.08)}.claude-card{background:#FFFFFF;border:1px solid #E8E6DF;box-shadow:0 2px 12px rgba(20,20,19,0.028);transition:transform 0.32s cubic-bezier(0.22,1,0.36,1),box-shadow 0.32s cubic-bezier(0.22,1,0.36,1),border-color 0.28s ease}.lift-card:hover{transform:translateY(-8px);border-color:#D2CEC2;box-shadow:0 24px 48px -16px rgba(20,20,19,0.14),0 8px 18px -8px rgba(20,20,19,0.06)}.claude-well{background:#F4F3EE;border:1px solid rgba(20,20,19,0.05)}.claude-dark-card{background:radial-gradient(circle at 86% 18%,rgba(217,119,87,0.22),transparent 52%),#191918;border:1px solid rgba(255,255,255,0.09);box-shadow:0 18px 46px -18px rgba(20,20,19,0.35);transition:transform 0.32s cubic-bezier(0.22,1,0.36,1),box-shadow 0.32s cubic-bezier(0.22,1,0.36,1),border-color 0.28s ease}.claude-dark-card.lift-card:hover{transform:translateY(-8px);border-color:rgba(217,119,87,0.35);box-shadow:0 28px 60px -16px rgba(20,20,19,0.52),0 10px 24px -8px rgba(217,119,87,0.16)}button:not([data-faq-idx]){transition:transform 0.22s cubic-bezier(0.22,1,0.36,1),filter 0.22s ease,background-color 0.22s ease,border-color 0.22s ease,color 0.22s ease,box-shadow 0.22s ease}button:not([data-faq-idx]):hover{filter:brightness(1.08);transform:scale(1.03)}button:not([data-faq-idx]):active{transform:scale(0.99)}.btn-primary{background:linear-gradient(135deg,#0D9488 0%,#0F766E 100%);color:#FFFFFF;box-shadow:0 8px 20px -8px rgba(15,118,110,0.45)}.btn-primary:hover{background:linear-gradient(135deg,#14B8A6 0%,#0D9488 100%);filter:brightness(1.08);transform:scale(1.035);box-shadow:0 12px 26px -8px rgba(15,118,110,0.55)}.btn-outline{background:#FFFFFF;color:#141413;border:1px solid #DDDAD0}.btn-outline:hover{background:#FFFDF9;border-color:#C7C3B7;filter:brightness(1.03);transform:scale(1.03);box-shadow:0 8px 20px -10px rgba(20,20,19,0.12)}.skill-tag{display:inline-flex;align-items:center;cursor:default;transition:transform 0.26s cubic-bezier(0.22,1,0.36,1),background-color 0.26s ease,color 0.26s ease,border-color 0.26s ease,box-shadow 0.26s ease}.skill-tag:hover{transform:rotate(3deg) scale(1.04);background-color:#D97757 !important;color:#FFFFFF !important;border-color:#D97757 !important;box-shadow:0 6px 16px -6px rgba(217,119,87,0.45)}.skill-tag:hover i,.skill-tag:hover svg{color:#FFFFFF !important}.reveal-on-scroll{opacity:0;transform:translateY(28px);transition:opacity 0.68s cubic-bezier(0.22,1,0.36,1),transform 0.68s cubic-bezier(0.22,1,0.36,1);will-change:opacity,transform}.reveal-on-scroll.is-visible{opacity:1;transform:translateY(0)}.reveal-delay-1{transition-delay:0.08s}.reveal-delay-2{transition-delay:0.16s}@keyframes contactBounce{0%,100%{transform:translateY(0) scale(1)}35%{transform:translateY(-6px) scale(1.12)}65%{transform:translateY(1px) scale(0.96)}85%{transform:translateY(-2px) scale(1.03)}}.contact-icon-btn:hover .contact-icon{animation:contactBounce 0.56s cubic-bezier(0.22,1,0.36,1)}input[type="range"]{-webkit-appearance:none;appearance:none;height:5px;border-radius:999px;background:#E5E2D9;outline:none}input[type="range"]::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:20px;height:20px;border-radius:999px;background:#FFFFFF;border:2.5px solid #0F766E;box-shadow:0 2px 6px rgba(20,20,19,0.15);cursor:pointer;transition:transform 0.14s ease}input[type="range"]::-webkit-slider-thumb:hover{transform:scale(1.1)}.tabular-nums{font-variant-numeric:tabular-nums}.fade-in{animation:fadeIn 0.22s ease-out}@keyframes fadeIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}@media (prefers-reduced-motion:reduce){.reveal-on-scroll{opacity:1;transform:none;transition:none}.lift-card:hover,.skill-tag:hover,button:hover{transform:none;animation:none}}#page-preloader{position:fixed;inset:0;z-index:9999;background:#FAF9F5;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:14px;opacity:1;transform:translateZ(0);transition:opacity .32s cubic-bezier(.22,1,.36,1),visibility .32s ease;pointer-events:none}#page-preloader.is-done{opacity:0;visibility:hidden}.preloader-bar{width:112px;height:3px;border-radius:999px;background:#EAE8E1;overflow:hidden}.preloader-fill{width:46%;height:100%;background:linear-gradient(90deg,#0F766E,#D97757);border-radius:999px;animation:obSlide .8s cubic-bezier(.4,0,.2,1) infinite;will-change:transform}@keyframes obSlide{0%{transform:translateX(-110%)}100%{transform:translateX(240%)}}</style>
+</head>
+<body class="min-h-screen flex flex-col font-sans selection:bg-clay-100 selection:text-clay-700">
+  <div id="page-preloader" role="status" aria-label="Loading OneBridge">
+    <svg width="38" height="38" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><rect width="36" height="36" rx="10" fill="#141413"/><path d="M9.5 23.5V18.5C9.5 13.8056 13.3056 10 18 10C22.6944 10 26.5 13.8056 26.5 18.5V23.5" stroke="#D97757" stroke-width="3" stroke-linecap="round"/><circle cx="9.5" cy="24.2" r="2.2" fill="#FAF9F5"/><circle cx="26.5" cy="24.2" r="2.2" fill="#D97757"/></svg>
+    <div class="preloader-bar"><div class="preloader-fill"></div></div>
+  </div>
+
+  <!-- Editorial Top Header -->
+  <header id="site-header" class="sticky top-0 z-40 editorial-header">
+    <div class="max-w-6xl mx-auto h-16 px-5 sm:px-8 flex items-center justify-between gap-4">
+      <a href="#top" class="flex items-center gap-3 shrink-0">
+        <span id="nav-logo-slot" class="inline-flex items-center justify-center"></span>
+        <span class="font-heading font-bold text-[19px] tracking-[-0.02em] text-charcoal-950">OneBridge</span>
+      </a>
+
+      <nav class="hidden md:flex items-center gap-8 text-[14.5px] font-medium text-charcoal-500">
+        <a href="#why" data-i18n="nav.why" class="hover:text-charcoal-950 transition">核心优势</a>
+        <a href="#desktop" data-i18n="nav.desktop" class="hover:text-charcoal-950 transition">双模式体验</a>
+        <a href="#pricing" data-i18n="nav.pricing" class="hover:text-charcoal-950 transition">透明价目</a>
+        <a href="#quickstart" data-i18n="nav.quickstart" class="hover:text-charcoal-950 transition">快速上手</a>
+        <a href="#faq" data-i18n="nav.faq" class="hover:text-charcoal-950 transition">常见问题</a>
+      </nav>
+
+      <div class="flex items-center gap-2 sm:gap-3">
+        <button id="btn-status" type="button" class="hidden xl:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-cream-100 border border-cream-300/70 text-xs font-medium text-charcoal-700 hover:bg-cream-200/70">
+          <span class="w-1.5 h-1.5 rounded-full bg-tealcta-500"></span>
+          <span data-i18n="nav.status">99.98% 在线</span>
+        </button>
+
+        <button id="btn-lang-toggle" type="button" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[13.5px] font-medium text-charcoal-700 hover:text-charcoal-950 hover:bg-cream-100" aria-label="Switch language">
+          <i data-lucide="globe" class="w-4 h-4 text-charcoal-700"></i>
+          <span id="lang-toggle-label">中文</span>
+        </button>
+
+        <button id="btn-header-console" type="button" data-i18n="nav.console" class="hidden sm:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[14px] font-medium text-charcoal-700 hover:text-charcoal-950 hover:bg-cream-100">控制台</button>
+        <button id="btn-header-login" type="button" data-i18n="nav.login" class="px-2.5 py-1.5 rounded-lg text-[14px] font-medium text-charcoal-950 hover:bg-cream-100">登录</button>
+        <button id="btn-header-signup" type="button" data-i18n="nav.signup" class="px-4 py-2 rounded-xl text-[13.5px] font-semibold btn-primary">免费注册</button>
+      </div>
+    </div>
+  </header>
+
+  <main id="top" class="flex-1">
+    <!-- 1. Hero Section (8: 48px bold title, 20px desaturated subtitle; 9: generous >=80px spacing) -->
+    <section class="pt-20 pb-24 sm:pt-28 sm:pb-28 px-5 sm:px-8">
+      <div class="max-w-5xl mx-auto">
+        <div class="text-center max-w-3xl mx-auto space-y-8">
+          <div class="skill-tag gap-2 px-4 py-1.5 rounded-full bg-cream-100 border border-cream-300/80 text-xs font-medium text-charcoal-700">
+            <span class="w-1.5 h-1.5 rounded-full bg-clay-500"></span>
+            <span data-i18n="hero.badge">原生支持 Claude Code 与 Codex（CLI / 桌面端通用）</span>
+          </div>
+
+          <h1 class="font-heading text-[36px] sm:text-[48px] font-extrabold tracking-[-0.025em] text-charcoal-950 leading-[1.24]">
+            <span data-i18n="hero.title1">直连全球顶级 AI 模型</span><br />
+            <span class="text-clay-600" data-i18n="hero.title2">3 秒接通你的所有编程工具</span>
+          </h1>
+
+          <p class="text-[18px] sm:text-[20px] text-charcoal-500 leading-[1.8] max-w-[34em] mx-auto font-normal" data-i18n-html="hero.subtitle">
+            面向开发者的透明 AI 算力网关与桌面中枢。<strong class="font-semibold text-charcoal-950">微信 / 支付宝按量直充</strong>、<span class="font-semibold text-clay-600">100% 原生协议</span>，退出桌面端后 CLI 依然独立直连。
+          </p>
+
+          <div class="flex flex-wrap items-center justify-center gap-4 pt-3">
+            <button id="btn-hero-dl" type="button" class="px-7 py-3.5 rounded-xl btn-primary text-[15px] font-semibold flex items-center gap-2.5">
+              <i data-lucide="download" class="w-4 h-4"></i>
+              <span data-i18n="hero.ctaDownload">免费下载 OneBridge（macOS / Windows）</span>
+            </button>
+            <button id="btn-hero-trial" type="button" class="px-7 py-3.5 rounded-xl btn-outline text-[15px] font-medium flex items-center gap-2">
+              <i data-lucide="sparkles" class="w-4 h-4 text-clay-500"></i>
+              <span data-i18n="hero.ctaTrial">注册领取 ¥5.00 体验金</span>
+            </button>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-center gap-x-8 gap-y-3 pt-4 text-[13.5px] font-medium text-charcoal-400">
+            <span class="inline-flex items-center gap-2"><i data-lucide="shield-check" class="w-4 h-4 text-clay-500"></i><span data-i18n="hero.trust1">系统钥匙串加密存凭证</span></span>
+            <span class="inline-flex items-center gap-2"><i data-lucide="wallet" class="w-4 h-4 text-clay-500"></i><span data-i18n="hero.trust2">微信 / 支付宝原生扫码直充</span></span>
+            <span class="inline-flex items-center gap-2"><i data-lucide="zap" class="w-4 h-4 text-clay-500"></i><span data-i18n="hero.trust3">免费真实 Key 连通探针</span></span>
+          </div>
+        </div>
+
+        <!-- 2. Interactive Desktop Preview Stage (13: generous breathing space between text and visual) -->
+        <div id="desktop" class="mt-24 space-y-6 reveal-on-scroll">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 px-1">
+            <p class="text-[14.5px] text-charcoal-500" data-i18n="stage.hint">
+              实时交互预览 · 点击切换桌面端「简洁版 / 专业版」（切换不修改 CLI 配置）
+            </p>
+            <div class="inline-flex items-center p-1 rounded-xl bg-cream-100 border border-cream-300/80 self-start sm:self-auto">
+              <button id="mock-btn-simple" type="button" class="px-4 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5">
+                <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
+                <span data-i18n="stage.simple">简洁版（新手极简）</span>
+              </button>
+              <button id="mock-btn-pro" type="button" class="px-4 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5">
+                <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5"></i>
+                <span data-i18n="stage.pro">专业版（极客全生态）</span>
+              </button>
+            </div>
+          </div>
+
+          <div id="desktop-mockup" class="claude-card rounded-3xl overflow-hidden"></div>
+        </div>
+      </div>
+    </section>
+
+    <div class="section-divider max-w-5xl mx-auto"></div>
+
+    <!-- 3. Bento Architecture Section (py-24 sm:py-28 => >=96px vertical breathing room) -->
+    <section id="why" class="py-24 sm:py-28 px-5 sm:px-8">
+      <div class="max-w-5xl mx-auto">
+        <div class="space-y-6 mb-16 reveal-on-scroll">
+          <div class="text-xs font-semibold uppercase tracking-[0.14em] text-clay-600" data-i18n="why.eyebrow">核心架构优势</div>
+          <h2 class="font-heading text-3xl sm:text-[36px] font-bold tracking-[-0.02em] text-charcoal-950 leading-[1.28]" data-i18n="why.title">
+            为什么开发者从手配脚本切换到 OneBridge？
+          </h2>
+          <div class="prose-stack">
+            <p class="prose-measure text-charcoal-500" data-i18n-html="why.subtitle">
+              自研<strong class="font-semibold text-charcoal-950">不可变金融账本</strong>与<strong class="font-semibold text-charcoal-950">原生配置引擎</strong>，把繁琐的环境变量与黑盒倍率计费一次解决。
+            </p>
+          </div>
+          <!-- 6. Editorial Blockquote with left border + italic -->
+          <blockquote class="editorial-quote mt-8" data-i18n="why.quote">
+            “最好的开发工具应该在完成配置后安静退场——账单精确到每一颗 Token，协议不打折，关掉桌面客户端依然零中断。”
+          </blockquote>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-12 gap-7">
+          <!-- Card 1 (7 cols) -->
+          <article class="md:col-span-7 claude-card lift-card reveal-on-scroll rounded-3xl p-8 sm:p-10 flex flex-col justify-between gap-9">
+            <div class="space-y-5">
+              <div class="w-11 h-11 rounded-xl bg-clay-50 text-clay-600 flex items-center justify-center border border-clay-100">
+                <i data-lucide="cable" class="w-5 h-5"></i>
+              </div>
+              <h3 class="font-heading text-2xl font-bold text-charcoal-950 leading-snug" data-i18n="why.c1Title">100% 原生协议直通，拒绝降智转译</h3>
+              <p class="prose-measure text-charcoal-500" data-i18n-html="why.c1Desc">
+                原生直通 <strong class="font-semibold text-charcoal-950">/v1/messages</strong> 与 <strong class="font-semibold text-charcoal-950">/v1/responses</strong>，完整保留深度思考、工具续轮与流式输出，绝不偷换模型。
+              </p>
+            </div>
+            <div class="grid grid-cols-2 sm:grid-cols-3 gap-4 pt-2">
+              <div class="claude-well rounded-2xl p-4">
+                <div class="text-xs font-medium text-charcoal-500" data-i18n="why.c1m1Label">协议保真度</div>
+                <div class="text-xl font-bold text-charcoal-950 mt-1.5 tabular-nums">100%</div>
+              </div>
+              <div class="claude-well rounded-2xl p-4">
+                <div class="text-xs font-medium text-charcoal-500" data-i18n="why.c1m2Label">首字延迟 (P50)</div>
+                <div class="text-xl font-bold text-clay-600 mt-1.5 tabular-nums">380 ms</div>
+              </div>
+              <div class="claude-well rounded-2xl p-4 col-span-2 sm:col-span-1">
+                <div class="text-xs font-medium text-charcoal-500" data-i18n="why.c1m3Label">本地配置权限</div>
+                <div class="text-xl font-bold font-mono text-charcoal-950 mt-1.5">0600</div>
+              </div>
+            </div>
+          </article>
+
+          <!-- Card 2 (5 cols, Warm Obsidian Accent) -->
+          <article class="md:col-span-5 claude-dark-card lift-card reveal-on-scroll reveal-delay-1 rounded-3xl p-8 sm:p-10 text-cream-50 flex flex-col justify-between gap-9">
+            <div class="space-y-5">
+              <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-clay-500/15 border border-clay-500/30 text-clay-200 text-xs font-medium">
+                <i data-lucide="receipt" class="w-3.5 h-3.5"></i>
+                <span data-i18n="why.c2Badge">金融级不可变账本</span>
+              </div>
+              <h3 class="font-heading text-2xl font-bold text-white leading-snug" data-i18n="why.c2Title">精确到 10⁻⁸ 元的透明账单</h3>
+              <p class="prose-measure text-stone-300" data-i18n-html="why.c2Desc">
+                告别神秘“倍率”。采用<strong class="font-semibold text-white">严格预冻结与实时结算</strong>，逐笔公开输入、输出与缓存 Token 明细。
+              </p>
+            </div>
+            <div class="rounded-2xl bg-white/5 border border-white/10 p-5 space-y-3.5">
+              <div class="flex items-center justify-between text-xs">
+                <span class="text-stone-400" data-i18n="why.c2Row1">当前可用余额</span>
+                <span class="font-mono font-semibold text-clay-200 tabular-nums">¥ 128.4000</span>
+              </div>
+              <div class="flex items-center justify-between text-xs">
+                <span class="text-stone-400" data-i18n="why.c2Row2">严格冻结中 (ε = 0)</span>
+                <span class="font-mono font-medium text-white tabular-nums">¥ 0.0000</span>
+              </div>
+              <div class="flex items-center justify-between text-xs pt-3 border-t border-white/10">
+                <span class="text-stone-400" data-i18n="why.c2Row3">计价版本锁定</span>
+                <span class="skill-tag font-mono text-[11px] px-2.5 py-0.5 rounded-md bg-clay-500/20 text-clay-200">tariff_v1.2</span>
+              </div>
+            </div>
+          </article>
+
+          <!-- Card 3 (5 cols) -->
+          <article class="md:col-span-5 claude-card lift-card reveal-on-scroll rounded-3xl p-8 sm:p-10 flex flex-col justify-between gap-8">
+            <div class="space-y-5">
+              <div class="w-11 h-11 rounded-xl bg-clay-50 text-clay-600 flex items-center justify-center border border-clay-100">
+                <i data-lucide="layers" class="w-5 h-5"></i>
+              </div>
+              <h3 class="font-heading text-2xl font-bold text-charcoal-950 leading-snug" data-i18n="why.c3Title">粘性会话，稳守 Prompt Cache</h3>
+              <p class="prose-measure text-charcoal-500" data-i18n-html="why.c3Desc">
+                智能锚定上游节点，长代码库多轮重构时缓存命中率高达 <span class="font-semibold text-clay-600">70%–90%</span>，同等任务账单大幅下降。
+              </p>
+            </div>
+            <div class="claude-well rounded-2xl p-5 flex items-center justify-between">
+              <div>
+                <div class="text-xs font-medium text-charcoal-500" data-i18n="why.c3StatLabel">缓存命中读取折扣</div>
+                <div class="text-2xl font-bold text-clay-600 tabular-nums mt-1">-90%</div>
+              </div>
+              <span class="skill-tag px-3 py-1 rounded-full bg-clay-50 text-clay-700 border border-clay-100 text-xs font-medium" data-i18n="why.c3Tag">长上下文利器</span>
+            </div>
+          </article>
+
+          <!-- Card 4 (7 cols) -->
+          <article class="md:col-span-7 claude-card lift-card reveal-on-scroll reveal-delay-1 rounded-3xl p-8 sm:p-10 flex flex-col justify-between gap-8">
+            <div class="space-y-5">
+              <div class="w-11 h-11 rounded-xl bg-clay-50 text-clay-600 flex items-center justify-center border border-clay-100">
+                <i data-lucide="terminal" class="w-5 h-5"></i>
+              </div>
+              <h3 class="font-heading text-2xl font-bold text-charcoal-950 leading-snug" data-i18n="why.c4Title">直写原生配置，退出桌面端不断连</h3>
+              <p class="prose-measure text-charcoal-500" data-i18n-html="why.c4Desc">
+                以 <strong class="font-semibold text-charcoal-950">0600 权限</strong>将专属设备 Key 直写原生配置文件，无需常驻后台代理，关掉桌面端后终端依然独立直连。
+              </p>
+            </div>
+            <div class="flex flex-wrap gap-3 pt-1">
+              <span class="skill-tag px-3.5 py-1.5 rounded-full claude-well text-xs font-medium text-charcoal-700" data-i18n="why.c4Pill1">macOS Keychain 托管</span>
+              <span class="skill-tag px-3.5 py-1.5 rounded-full claude-well text-xs font-medium text-charcoal-700" data-i18n="why.c4Pill2">Windows 凭据管理器</span>
+              <span class="skill-tag px-3.5 py-1.5 rounded-full claude-well text-xs font-medium text-charcoal-700" data-i18n="why.c4Pill3">单设备一键轮换 / 吊销</span>
+            </div>
+          </article>
+        </div>
+        <figure class="mt-10 reveal-on-scroll">
+          <img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI5NjAiIGhlaWdodD0iMTcwIiB2aWV3Qm94PSIwIDAgOTYwIDE3MCIgZmlsbD0ibm9uZSI+CiAgPHJlY3Qgd2lkdGg9Ijk2MCIgaGVpZ2h0PSIxNzAiIHJ4PSIyMiIgZmlsbD0iI0ZGRkZGRiIgc3Ryb2tlPSIjRThFNkRGIi8+CiAgPHJlY3QgeD0iMzQiIHk9IjQyIiB3aWR0aD0iMjEwIiBoZWlnaHQ9Ijg2IiByeD0iMTYiIGZpbGw9IiNGNEYzRUUiIHN0cm9rZT0iI0REREFEMCIvPgogIDx0ZXh0IHg9IjEzOSIgeT0iNzgiIHRleHQtYW5jaG9yPSJtaWRkbGUiIGZpbGw9IiMxNDE0MTMiIGZvbnQtZmFtaWx5PSJzYW5zLXNlcmlmIiBmb250LXNpemU9IjE1IiBmb250LXdlaWdodD0iNzAwIj5DbGF1ZGUgQ29kZSAvIENvZGV4PC90ZXh0PgogIDx0ZXh0IHg9IjEzOSIgeT0iMTAyIiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiBmaWxsPSIjNkU2RDY4IiBmb250LWZhbWlseT0ibW9ub3NwYWNlIiBmb250LXNpemU9IjEyIj4wNjAwIE5hdGl2ZSBDb25maWc8L3RleHQ+CiAgPHBhdGggZD0iTTI0NCA4NSBIMzY0IiBzdHJva2U9IiMwRjc2NkUiIHN0cm9rZS13aWR0aD0iMi41IiBzdHJva2UtZGFzaGFycmF5PSI2IDUiLz4KICA8Y2lyY2xlIGN4PSIzNjQiIGN5PSI4NSIgcj0iNC41IiBmaWxsPSIjMEY3NjZFIi8+CiAgPHJlY3QgeD0iMzcyIiB5PSIzNCIgd2lkdGg9IjIxNiIgaGVpZ2h0PSIxMDIiIHJ4PSIxOCIgZmlsbD0iIzE0MTQxMyIvPgogIDx0ZXh0IHg9IjQ4MCIgeT0iNzYiIHRleHQtYW5jaG9yPSJtaWRkbGUiIGZpbGw9IiNGQUY5RjUiIGZvbnQtZmFtaWx5PSJzYW5zLXNlcmlmIiBmb250LXNpemU9IjE2IiBmb250LXdlaWdodD0iNzAwIj5PbmVCcmlkZ2UgR2F0ZXdheTwvdGV4dD4KICA8dGV4dCB4PSI0ODAiIHk9IjEwMCIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZmlsbD0iI0YxQzdCNSIgZm9udC1mYW1pbHk9Im1vbm9zcGFjZSIgZm9udC1zaXplPSIxMiI+U3RpY2t5IENhY2hlIMK3IDEwXi04IExlZGdlcjwvdGV4dD4KICA8cGF0aCBkPSJNNTg4IDg1IEg3MDgiIHN0cm9rZT0iI0Q5Nzc1NyIgc3Ryb2tlLXdpZHRoPSIyLjUiIHN0cm9rZS1kYXNoYXJyYXk9IjYgNSIvPgogIDxjaXJjbGUgY3g9IjcwOCIgY3k9Ijg1IiByPSI0LjUiIGZpbGw9IiNEOTc3NTciLz4KICA8cmVjdCB4PSI3MTYiIHk9IjQyIiB3aWR0aD0iMjEwIiBoZWlnaHQ9Ijg2IiByeD0iMTYiIGZpbGw9IiNGREY1RjIiIHN0cm9rZT0iI0YxQzdCNSIvPgogIDx0ZXh0IHg9IjgyMSIgeT0iNzgiIHRleHQtYW5jaG9yPSJtaWRkbGUiIGZpbGw9IiMxNDE0MTMiIGZvbnQtZmFtaWx5PSJzYW5zLXNlcmlmIiBmb250LXNpemU9IjE1IiBmb250LXdlaWdodD0iNzAwIj5Gcm9udGllciBBSSBNb2RlbHM8L3RleHQ+CiAgPHRleHQgeD0iODIxIiB5PSIxMDIiIHRleHQtYW5jaG9yPSJtaWRkbGUiIGZpbGw9IiNBNTRFMzIiIGZvbnQtZmFtaWx5PSJtb25vc3BhY2UiIGZvbnQtc2l6ZT0iMTIiPi92MS9tZXNzYWdlcyDCtyAvdjEvcmVzcG9uc2VzPC90ZXh0Pgo8L3N2Zz4=" alt="OneBridge 架构直连示意图：本地 Claude Code 与 Codex 通过 0600 原生配置直连 OneBridge 粘性缓存网关与全球顶级 AI 模型" width="960" height="170" loading="lazy" decoding="async" class="w-full h-auto rounded-3xl border border-cream-200 shadow-sm" />
+        </figure>
+      </div>
+    </section>
+
+    <div class="section-divider max-w-5xl mx-auto"></div>
+
+    <!-- 4. Transparent Pricing & Interactive Savings Calculator -->
+    <section id="pricing" class="py-24 sm:py-28 px-5 sm:px-8">
+      <div class="max-w-5xl mx-auto space-y-16">
+        <div class="text-center max-w-2xl mx-auto space-y-5 reveal-on-scroll">
+          <div class="text-xs font-semibold uppercase tracking-[0.14em] text-clay-600" data-i18n="pricing.eyebrow">透明价目与实时测算</div>
+          <h2 class="font-heading text-3xl sm:text-[36px] font-bold tracking-[-0.02em] text-charcoal-950 leading-[1.28]" data-i18n="pricing.title">
+            拒绝汇率暗箱，每一分钱花在刀刃上
+          </h2>
+          <p class="prose-measure mx-auto text-charcoal-500" data-i18n-html="pricing.subtitle">
+            <strong class="font-semibold text-charcoal-950">人民币面值直充</strong>，无月费门槛、无过期清零。拖动滑块即时对比官方直连与 OneBridge 粘性缓存实付账单。
+          </p>
+        </div>
+
+        <!-- Calculator Card -->
+        <div class="claude-card lift-card reveal-on-scroll rounded-3xl p-8 sm:p-11 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+          <div class="lg:col-span-6 space-y-7">
+            <div class="flex flex-wrap items-center gap-2.5" role="group" aria-label="Model selector">
+              <button id="model-sonnet" type="button" data-model="sonnet" class="px-3.5 py-1.5 rounded-lg text-xs font-medium">Claude Sonnet 4.6</button>
+              <button id="model-opus" type="button" data-model="opus" class="px-3.5 py-1.5 rounded-lg text-xs font-medium">Claude Opus 4.6</button>
+              <button id="model-codex" type="button" data-model="codex" class="px-3.5 py-1.5 rounded-lg text-xs font-medium">GPT-5.3 Codex</button>
+            </div>
+
+            <div class="space-y-3">
+              <div class="flex justify-between items-center text-[15px]">
+                <span class="font-medium text-charcoal-700" data-i18n="calc.tokensLabel">每月预估输入 Token 量</span>
+                <span id="calc-m-val" class="font-mono text-xs font-semibold text-charcoal-950 bg-cream-100 px-3 py-1 rounded-md tabular-nums">20M Tokens</span>
+              </div>
+              <input id="calc-m-slider" type="range" min="5" max="100" step="5" value="20" class="w-full" />
+              <div class="flex justify-between text-xs text-charcoal-400 font-mono">
+                <span>5M</span><span>50M</span><span>100M</span>
+              </div>
+            </div>
+
+            <div class="space-y-3">
+              <div class="flex justify-between items-center text-[15px]">
+                <span class="font-medium text-charcoal-700" data-i18n="calc.cacheLabel">粘性会话 Prompt Cache 命中率</span>
+                <span id="calc-c-val" class="font-mono text-xs font-semibold text-tealcta-700 bg-teal-50 px-3 py-1 rounded-md tabular-nums">70%</span>
+              </div>
+              <input id="calc-c-slider" type="range" min="0" max="90" step="5" value="70" class="w-full" />
+              <div class="flex justify-between text-xs text-charcoal-400 font-mono">
+                <span>0%</span><span>45%</span><span>90%</span>
+              </div>
+            </div>
+
+            <p class="text-[13.5px] text-charcoal-400 leading-[1.8]" data-i18n="calc.note">
+              * 本地示例模型按主流旗舰编程模型参考价测算，实际扣费以控制台实时公示价目表为准。
+            </p>
+          </div>
+
+          <div class="lg:col-span-6 grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div class="claude-well rounded-2xl p-5 flex flex-col justify-between">
+              <span class="text-xs font-medium text-charcoal-500" data-i18n="calc.official">官方无缓存直连</span>
+              <div id="res-official" class="text-2xl sm:text-[28px] font-bold text-charcoal-400 line-through mt-4 tabular-nums">¥432.0</div>
+              <span class="text-xs text-charcoal-400 mt-3" data-i18n="calc.perMonth">/ 月（折合人民币）</span>
+            </div>
+            <div class="rounded-2xl p-5 border border-cream-300 bg-white flex flex-col justify-between">
+              <span class="text-xs font-semibold text-charcoal-700" data-i18n="calc.ours">OneBridge 预估实付</span>
+              <div id="res-ours" class="text-2xl sm:text-[28px] font-bold text-charcoal-950 mt-4 tabular-nums">¥160.0</div>
+              <span class="text-xs text-charcoal-500 mt-3" data-i18n="calc.payg">按量实时扣费</span>
+            </div>
+            <div class="rounded-2xl p-5 bg-clay-50 border border-clay-200/80 flex flex-col justify-between">
+              <span class="text-xs font-semibold text-clay-700" data-i18n="calc.saved">预计每月节省</span>
+              <div id="res-saved" class="text-2xl sm:text-[28px] font-bold text-clay-600 mt-4 tabular-nums">¥272.0</div>
+              <span class="text-xs font-medium text-clay-700 mt-3" data-i18n="calc.savedTag">已含缓存命中红利</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Three Plan Cards with generously spaced bullet lists (5: list item spacing) -->
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-7">
+          <article class="claude-card lift-card reveal-on-scroll rounded-3xl p-8 space-y-6 flex flex-col justify-between">
+            <div class="space-y-5">
+              <div class="flex items-center justify-between">
+                <span class="text-base font-bold text-charcoal-950" data-i18n="plan.t1Name">新用户零门槛体验</span>
+                <span class="skill-tag px-2.5 py-0.5 rounded-full bg-cream-100 text-charcoal-700 text-xs font-medium" data-i18n="plan.t1Tag">免费赠送</span>
+              </div>
+              <div class="text-3xl font-extrabold text-charcoal-950 tabular-nums">¥ 5.00 <span class="text-xs font-normal text-charcoal-400" data-i18n="plan.t1Unit">体验金</span></div>
+              <p class="prose-measure text-charcoal-500" data-i18n="plan.t1Desc">注册即领不可提现体验额度，零成本先测后买。</p>
+            </div>
+            <ul class="space-y-3.5 pt-4 border-t border-cream-200 text-[14.5px] text-charcoal-700">
+              <li class="flex items-start gap-2.5"><i data-lucide="check" class="w-4 h-4 text-tealcta-600 shrink-0 mt-1"></i><span data-i18n="plan.t1L1">支持 Claude Code 与 Codex 全流程实测</span></li>
+              <li class="flex items-start gap-2.5"><i data-lucide="check" class="w-4 h-4 text-tealcta-600 shrink-0 mt-1"></i><span data-i18n="plan.t1L2">免费真实设备 Key 连通探针</span></li>
+            </ul>
+          </article>
+
+          <article class="claude-card lift-card reveal-on-scroll reveal-delay-1 rounded-3xl p-8 space-y-6 ring-2 ring-tealcta-600/80 flex flex-col justify-between">
+            <div class="space-y-5">
+              <div class="flex items-center justify-between">
+                <span class="text-base font-bold text-charcoal-950" data-i18n="plan.t2Name">个人按量直充</span>
+                <span class="skill-tag px-2.5 py-0.5 rounded-full bg-clay-500 text-white text-xs font-medium" data-i18n="plan.t2Tag">主力推荐</span>
+              </div>
+              <div class="text-3xl font-extrabold text-charcoal-950 tabular-nums">¥ 20 <span class="text-xs font-normal text-charcoal-400" data-i18n="plan.t2Unit">起充 · 永久有效</span></div>
+              <p class="prose-measure text-charcoal-500" data-i18n="plan.t2Desc">微信 / 支付宝原生扫码直充，余额永不过期。</p>
+            </div>
+            <ul class="space-y-3.5 pt-4 border-t border-cream-200 text-[14.5px] text-charcoal-700">
+              <li class="flex items-start gap-2.5"><i data-lucide="check" class="w-4 h-4 text-tealcta-600 shrink-0 mt-1"></i><span data-i18n="plan.t2L1">解锁全速并发与无输出长度截断</span></li>
+              <li class="flex items-start gap-2.5"><i data-lucide="check" class="w-4 h-4 text-tealcta-600 shrink-0 mt-1"></i><span data-i18n="plan.t2L2">多台电脑独立设备 Key 与一键吊销</span></li>
+            </ul>
+          </article>
+
+          <article class="claude-card lift-card reveal-on-scroll reveal-delay-2 rounded-3xl p-8 space-y-6 flex flex-col justify-between">
+            <div class="space-y-5">
+              <div class="flex items-center justify-between">
+                <span class="text-base font-bold text-charcoal-950" data-i18n="plan.t3Name">专业极客自定义</span>
+                <span class="skill-tag px-2.5 py-0.5 rounded-full bg-cream-100 text-charcoal-700 text-xs font-medium" data-i18n="plan.t3Tag">自带 Key</span>
+              </div>
+              <div class="text-3xl font-extrabold text-charcoal-950 tabular-nums">¥ 0 <span class="text-xs font-normal text-charcoal-400" data-i18n="plan.t3Unit">客户端永久免费</span></div>
+              <p class="prose-measure text-charcoal-500" data-i18n="plan.t3Desc">一键切入专业版模式，绝不锁定生态。</p>
+            </div>
+            <ul class="space-y-3.5 pt-4 border-t border-cream-200 text-[14.5px] text-charcoal-700">
+              <li class="flex items-start gap-2.5"><i data-lucide="check" class="w-4 h-4 text-tealcta-600 shrink-0 mt-1"></i><span data-i18n="plan.t3L1">自由挂载多个自备 API 供应商</span></li>
+              <li class="flex items-start gap-2.5"><i data-lucide="check" class="w-4 h-4 text-tealcta-600 shrink-0 mt-1"></i><span data-i18n="plan.t3L2">内置 MCP 管理与本地配置快照回滚</span></li>
+            </ul>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <div class="section-divider max-w-5xl mx-auto"></div>
+
+    <!-- 5. 3-Step Quickstart -->
+    <section id="quickstart" class="py-24 sm:py-28 px-5 sm:px-8">
+      <div class="max-w-5xl mx-auto">
+        <div class="text-center max-w-2xl mx-auto space-y-5 mb-16 reveal-on-scroll">
+          <div class="text-xs font-semibold uppercase tracking-[0.14em] text-clay-600" data-i18n="qs.eyebrow">极速上手流程</div>
+          <h2 class="font-heading text-3xl sm:text-[36px] font-bold tracking-[-0.02em] text-charcoal-950 leading-[1.28]" data-i18n="qs.title">
+            三步完成配置，告别折腾终端环境
+          </h2>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-7">
+          <article class="claude-card lift-card reveal-on-scroll rounded-3xl p-8 space-y-5">
+            <div class="text-2xl font-extrabold text-clay-600 tabular-nums">01</div>
+            <h3 class="font-heading text-xl font-bold text-charcoal-950" data-i18n="qs.s1Title">下载并安全登录</h3>
+            <p class="prose-measure text-charcoal-500" data-i18n="qs.s1Desc">支持邮箱验证码、GitHub 或 Google 一键授权登录，自动为当前电脑签发专属隔离设备 Key。</p>
+          </article>
+          <article class="claude-card lift-card reveal-on-scroll reveal-delay-1 rounded-3xl p-8 space-y-5">
+            <div class="text-2xl font-extrabold text-clay-600 tabular-nums">02</div>
+            <h3 class="font-heading text-xl font-bold text-charcoal-950" data-i18n="qs.s2Title">一键接通全部工具</h3>
+            <p class="prose-measure text-charcoal-500" data-i18n="qs.s2Desc">自动探测本机已安装的 Claude Code 与 Codex，以 0600 权限直写原生配置并完成免费连通探针。</p>
+          </article>
+          <article class="claude-card lift-card reveal-on-scroll reveal-delay-2 rounded-3xl p-8 space-y-5">
+            <div class="text-2xl font-extrabold text-clay-600 tabular-nums">03</div>
+            <h3 class="font-heading text-xl font-bold text-charcoal-950" data-i18n="qs.s3Title">回到终端直接开写</h3>
+            <p class="prose-measure text-charcoal-500" data-i18n="qs.s3Desc">重启一次 Codex 或打开终端输入 claude 即可开工，随时可关闭桌面端，每笔消耗透明可查。</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <div class="section-divider max-w-5xl mx-auto"></div>
+
+    <!-- 6. FAQ Accordion + Bottom CTA -->
+    <section id="faq" class="py-24 sm:py-28 px-5 sm:px-8">
+      <div class="max-w-3xl mx-auto space-y-16">
+        <div class="text-center space-y-5 reveal-on-scroll">
+          <div class="text-xs font-semibold uppercase tracking-[0.14em] text-clay-600" data-i18n="faq.eyebrow">常见问题</div>
+          <h2 class="font-heading text-3xl sm:text-[36px] font-bold tracking-[-0.02em] text-charcoal-950 leading-[1.28]" data-i18n="faq.title">
+            开始前你可能想确认的事
+          </h2>
+        </div>
+
+        <div id="faq-list" class="space-y-4"></div>
+
+        <!-- Bottom High-Contrast Dark CTA Card -->
+        <div class="claude-dark-card lift-card reveal-on-scroll rounded-3xl p-10 sm:p-14 text-center space-y-7">
+          <h3 class="font-heading text-2xl sm:text-[34px] font-bold text-white tracking-[-0.02em]" data-i18n="cta.title">
+            准备好把时间还给写代码了吗？
+          </h3>
+          <p class="prose-measure mx-auto text-stone-300" data-i18n="cta.subtitle">
+            下载 OneBridge 桌面客户端，领取 ¥5.00 新用户体验金，3 秒直连你的 Claude Code 与 Codex。
+          </p>
+          <div class="flex flex-wrap items-center justify-center gap-4 pt-2">
+            <button id="btn-cta-dl" type="button" class="px-7 py-3.5 rounded-xl btn-primary text-[15px] font-semibold" data-i18n="cta.dl">免费下载桌面端</button>
+            <button id="btn-cta-support" type="button" class="contact-icon-btn px-6 py-3.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-white text-[15px] font-medium inline-flex items-center gap-2">
+              <span class="contact-icon inline-flex"><i data-lucide="mail" class="w-4 h-4 text-clay-200"></i></span>
+              <span data-i18n="cta.support">联系专属技术售后</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div class="section-divider max-w-6xl mx-auto"></div>
+
+  <!-- 7. Footer -->
+  <footer class="bg-cream-50 py-14 px-5 sm:px-8">
+    <div class="max-w-6xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-5 text-[13.5px] text-charcoal-500">
+      <div class="flex items-center gap-3">
+        <span id="footer-logo-slot" class="inline-flex items-center justify-center"></span>
+        <span class="font-heading font-bold text-charcoal-950 text-[15px]">OneBridge</span>
+        <span class="text-cream-300">·</span>
+        <span data-i18n="footer.copy">© 2026 OneBridge. 保留所有权利。</span>
+      </div>
+      <div class="flex flex-wrap items-center gap-5 font-medium">
+        <button id="btn-open-privacy" type="button" data-i18n="footer.privacy" class="hover:text-charcoal-950">隐私政策 (/privacy)</button>
+        <button id="btn-open-terms" type="button" data-i18n="footer.terms" class="hover:text-charcoal-950">服务条款 (/terms)</button>
+        <button id="btn-open-support" type="button" class="contact-icon-btn inline-flex items-center gap-1.5 text-clay-600 hover:text-clay-700 font-semibold">
+          <span class="contact-icon inline-flex"><i data-lucide="message-circle" class="w-4 h-4"></i></span>
+          <span data-i18n="footer.support">专属技术售后</span>
+        </button>
+        <button id="btn-footer-mail" type="button" class="contact-icon-btn inline-flex items-center justify-center w-9 h-9 rounded-full bg-cream-100 border border-cream-300/80 text-charcoal-700 hover:text-clay-600" title="support@onebridge.site">
+          <span class="contact-icon inline-flex"><i data-lucide="mail" class="w-4 h-4"></i></span>
+        </button>
+        <button id="btn-footer-github" type="button" class="contact-icon-btn inline-flex items-center justify-center w-9 h-9 rounded-full bg-cream-100 border border-cream-300/80 text-charcoal-700 hover:text-clay-600" title="GitHub">
+          <span class="contact-icon inline-flex"><i data-lucide="github" class="w-4 h-4"></i></span>
+        </button>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Modal Overlay -->
+  <div id="modal-overlay" class="fixed inset-0 z-50 hidden bg-charcoal-950/45 backdrop-blur-sm flex items-center justify-center p-4">
+    <div id="modal-box" class="w-full max-w-lg rounded-3xl bg-cream-50 border border-cream-300 shadow-2xl overflow-hidden fade-in max-h-[85vh] flex flex-col"></div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <script>
+    function buildLogoSvg(size) {
+      return `
+        <svg width="${size}" height="${size}" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <rect width="36" height="36" rx="10" fill="#141413"/>
+          <path d="M9.5 23.5V18.5C9.5 13.8056 13.3056 10 18 10C22.6944 10 26.5 13.8056 26.5 18.5V23.5" stroke="url(#ob-claude-arch)" stroke-width="3" stroke-linecap="round"/>
+          <path d="M13.5 23.5V19.2C13.5 16.7147 15.5147 14.7 18 14.7C20.4853 14.7 22.5 16.7147 22.5 19.2V23.5" stroke="#FAF9F5" stroke-opacity="0.32" stroke-width="2" stroke-linecap="round"/>
+          <circle cx="9.5" cy="24.2" r="2.2" fill="#FAF9F5"/>
+          <circle cx="26.5" cy="24.2" r="2.2" fill="#D97757"/>
+          <circle cx="18" cy="10" r="2.1" fill="#E89B7E"/>
+          <defs>
+            <linearGradient id="ob-claude-arch" x1="9.5" y1="23" x2="26.5" y2="10" gradientUnits="userSpaceOnUse">
+              <stop stop-color="#FAF9F5"/>
+              <stop offset="0.55" stop-color="#F1C7B5"/>
+              <stop offset="1" stop-color="#D97757"/>
+            </linearGradient>
+          </defs>
+        </svg>
+      `;
+    }
+
+    const I18N = {
+      zh: {
+        pageTitle: 'OneBridge — 直连全球顶级 AI | 3 秒接通你的编程工具',
+        'nav.why': '核心优势',
+        'nav.desktop': '双模式体验',
+        'nav.pricing': '透明价目',
+        'nav.quickstart': '快速上手',
+        'nav.faq': '常见问题',
+        'nav.status': '99.98% 在线',
+        'nav.console': '控制台',
+        'nav.login': '登录',
+        'nav.signup': '免费注册',
+        'nav.download': '下载客户端',
+        'hero.badge': '原生支持 Claude Code 与 Codex（CLI / 桌面端通用）',
+        'hero.title1': '直连全球顶级 AI 模型',
+        'hero.title2': '3 秒接通你的所有编程工具',
+        'hero.subtitle': '面向开发者的透明 AI 算力网关与桌面中枢。<strong class="font-semibold text-charcoal-950">微信 / 支付宝按量直充</strong>、<span class="font-semibold text-clay-600">100% 原生协议</span>，退出桌面端后 CLI 依然独立直连。',
+        'hero.ctaDownload': '免费下载 OneBridge（macOS / Windows）',
+        'hero.ctaTrial': '注册领取 ¥5.00 体验金',
+        'hero.trust1': '系统钥匙串加密存凭证',
+        'hero.trust2': '微信 / 支付宝原生扫码直充',
+        'hero.trust3': '免费真实 Key 连通探针',
+        'stage.hint': '实时交互预览 · 点击切换桌面端「简洁版 / 专业版」（切换不修改 CLI 配置）',
+        'stage.simple': '简洁版（新手极简）',
+        'stage.pro': '专业版（极客全生态）',
+        'why.eyebrow': '核心架构优势',
+        'why.title': '为什么开发者从手配脚本切换到 OneBridge？',
+        'why.subtitle': '自研<strong class="font-semibold text-charcoal-950">不可变金融账本</strong>与<strong class="font-semibold text-charcoal-950">原生配置引擎</strong>，把繁琐的环境变量与黑盒倍率计费一次解决。',
+        'why.quote': '“最好的开发工具应该在完成配置后安静退场——账单精确到每一颗 Token，协议不打折，关掉桌面客户端依然零中断。”',
+        'why.c1Title': '100% 原生协议直通，拒绝降智转译',
+        'why.c1Desc': '原生直通 <strong class="font-semibold text-charcoal-950">/v1/messages</strong> 与 <strong class="font-semibold text-charcoal-950">/v1/responses</strong>，完整保留深度思考、工具续轮与流式输出，绝不偷换模型。',
+        'why.c1m1Label': '协议保真度',
+        'why.c1m2Label': '首字延迟 (P50)',
+        'why.c1m3Label': '本地配置权限',
+        'why.c2Badge': '金融级不可变账本',
+        'why.c2Title': '精确到 10⁻⁸ 元的透明账单',
+        'why.c2Desc': '告别神秘“倍率”。采用<strong class="font-semibold text-white">严格预冻结与实时结算</strong>，逐笔公开输入、输出与缓存 Token 明细。',
+        'why.c2Row1': '当前可用余额',
+        'why.c2Row2': '严格冻结中 (ε = 0)',
+        'why.c2Row3': '计价版本锁定',
+        'why.c3Title': '粘性会话，稳守 Prompt Cache',
+        'why.c3Desc': '智能锚定上游节点，长代码库多轮重构时缓存命中率高达 <span class="font-semibold text-clay-600">70%–90%</span>，同等任务账单大幅下降。',
+        'why.c3StatLabel': '缓存命中读取折扣',
+        'why.c3Tag': '长上下文利器',
+        'why.c4Title': '直写原生配置，退出桌面端不断连',
+        'why.c4Desc': '以 <strong class="font-semibold text-charcoal-950">0600 权限</strong>将专属设备 Key 直写原生配置文件，无需常驻后台代理，关掉桌面端后终端依然独立直连。',
+        'why.c4Pill1': 'macOS Keychain 托管',
+        'why.c4Pill2': 'Windows 凭据管理器',
+        'why.c4Pill3': '单设备一键轮换 / 吊销',
+        'pricing.eyebrow': '透明价目与实时测算',
+        'pricing.title': '拒绝汇率暗箱，每一分钱花在刀刃上',
+        'pricing.subtitle': '<strong class="font-semibold text-charcoal-950">人民币面值直充</strong>，无月费门槛、无过期清零。拖动滑块即时对比官方直连与 OneBridge 粘性缓存实付账单。',
+        'calc.tokensLabel': '每月预估输入 Token 量',
+        'calc.cacheLabel': '粘性会话 Prompt Cache 命中率',
+        'calc.note': '* 本地示例模型按主流旗舰编程模型参考价测算，实际扣费以控制台实时公示价目表为准。',
+        'calc.official': '官方无缓存直连',
+        'calc.perMonth': '/ 月（折合人民币）',
+        'calc.ours': 'OneBridge 预估实付',
+        'calc.payg': '按量实时扣费',
+        'calc.saved': '预计每月节省',
+        'calc.savedTag': '已含缓存命中红利',
+        'plan.t1Name': '新用户零门槛体验',
+        'plan.t1Tag': '免费赠送',
+        'plan.t1Unit': '体验金',
+        'plan.t1Desc': '注册即领不可提现体验额度，零成本先测后买。',
+        'plan.t1L1': '支持 Claude Code 与 Codex 全流程实测',
+        'plan.t1L2': '免费真实设备 Key 连通探针',
+        'plan.t2Name': '个人按量直充',
+        'plan.t2Tag': '主力推荐',
+        'plan.t2Unit': '起充 · 永久有效',
+        'plan.t2Desc': '微信 / 支付宝原生扫码直充，余额永不过期。',
+        'plan.t2L1': '解锁全速并发与无输出长度截断',
+        'plan.t2L2': '多台电脑独立设备 Key 与一键吊销',
+        'plan.t3Name': '专业极客自定义',
+        'plan.t3Tag': '自带 Key',
+        'plan.t3Unit': '客户端永久免费',
+        'plan.t3Desc': '一键切入专业版模式，绝不锁定生态。',
+        'plan.t3L1': '自由挂载多个自备 API 供应商',
+        'plan.t3L2': '内置 MCP 管理与本地配置快照回滚',
+        'qs.eyebrow': '极速上手流程',
+        'qs.title': '三步完成配置，告别折腾终端环境',
+        'qs.s1Title': '下载并安全登录',
+        'qs.s1Desc': '支持邮箱验证码、GitHub 或 Google 一键授权登录，自动为当前电脑签发专属隔离设备 Key。',
+        'qs.s2Title': '一键接通全部工具',
+        'qs.s2Desc': '自动探测本机已安装的 Claude Code 与 Codex，以 0600 权限直写原生配置并完成免费连通探针。',
+        'qs.s3Title': '回到终端直接开写',
+        'qs.s3Desc': '重启一次 Codex 或打开终端输入 claude 即可开工，随时可关闭桌面端，每笔消耗透明可查。',
+        'faq.eyebrow': '常见问题',
+        'faq.title': '开始前你可能想确认的事',
+        'cta.title': '准备好把时间还给写代码了吗？',
+        'cta.subtitle': '下载 OneBridge 桌面客户端，领取 ¥5.00 新用户体验金，3 秒直连你的 Claude Code 与 Codex。',
+        'cta.dl': '免费下载桌面端',
+        'cta.support': '联系专属技术售后',
+        'footer.copy': '© 2026 OneBridge. 保留所有权利。',
+        'footer.privacy': '隐私政策 (/privacy)',
+        'footer.terms': '服务条款 (/terms)',
+        'footer.support': '专属技术售后',
+        faqs: [
+          {
+            q: '关闭 OneBridge 桌面客户端后，终端里的 Claude Code 和 Codex 还能用吗？',
+            a: '完全可以。OneBridge 桌面端采用直写原生配置方案（~/.claude/settings.json 与 ~/.codex/config.toml），不依赖本地常驻代理进程，退出桌面端后 CLI 依然直连网关。'
+          },
+          {
+            q: '微信 / 支付宝充值有月费或有效期吗？',
+            a: '没有月费、也没有过期清零。充值余额以人民币面值入账，按实际消耗 Token 实时结算，用多少扣多少。'
+          },
+          {
+            q: '在「简洁版」和「专业版」之间切换会破坏我现有的配置吗？',
+            a: '不会。experienceMode 仅控制桌面端界面呈现的复杂度，切换模式绝不会改动你的本地配置文件或设备 Key。'
+          },
+          {
+            q: 'Codex 桌面端和 Codex CLI 都需要单独配置吗？',
+            a: '不需要。两者共用同一份 ~/.codex/config.toml 文件，在 OneBridge 中一键启用后，重启一次 Codex 桌面端或新开终端即可同时生效。'
+          },
+          {
+            q: '我的会话凭证和设备 Key 如何保障安全？',
+            a: '桌面端将登录态托管在 macOS Keychain 或 Windows 凭据管理器中，不写明文文件；设备 Key 支持单台设备一键轮换或即时吊销，互不影响其他电脑。'
+          }
+        ],
+        mock: {
+          available: '可用',
+          frozen: '冻结',
+          navTools: '我的 CLI 工具',
+          navBilling: '余额、账单与价目',
+          navDevices: '设备与 Key 轮换',
+          navProviders: '多供应商管理',
+          navMcp: 'MCP 与 Prompts',
+          bannerTitle: '已自动检测到 Claude Code 与 Codex',
+          bannerSub: '一键按 0600 权限安全写入原生配置，退出桌面不断连。',
+          enableAll: '一键接通全部工具',
+          enabledAll: '全部已接通',
+          connected: '已接通',
+          ready: '待接通',
+          pingBtn: '免费连通探针',
+          pingToast: '真实设备 Key 探针返回 HTTP 200 · 延迟 142ms · 计费 ¥0.00',
+          enableToast: '已安全写入 ~/.claude/settings.json 与 ~/.codex/config.toml',
+          proBannerTitle: '专业极客工作台 · 多路供应商与配置快照',
+          proBannerSub: '当前主线路：OneBridge US-West 直连 · 已挂载 2 个自备备用节点。',
+          proSwitchBtn: '切换备用线路',
+          proSwitchToast: '已热切换至备用线路（本地快照已自动归档）',
+          claudeSub: '原生 /v1/messages · 粘性缓存已开启',
+          codexSub: '原生 /v1/responses · CLI 与桌面端共用',
+          proNode1: 'OneBridge 官方直连 (主力)',
+          proNode2: '自备 Anthropic Official Key (备用)'
+        },
+        modals: {
+          dlTitle: '下载 OneBridge 桌面客户端',
+          dlSub: '原生 Tauri 轻量内核（< 12 MB），自动托管系统钥匙串凭证。',
+          dlMac: 'macOS (Apple Silicon / Intel)',
+          dlMacSub: 'v0.1.0-beta · .dmg 签名安装包',
+          dlWin: 'Windows 10 / 11 (x64)',
+          dlWinSub: 'v0.1.0-beta · .exe / .msi 安装包',
+          dlStarted: '已开始下载演示安装包：',
+          loginTitle: '登录 OneBridge 账户',
+          loginSub: '使用邮箱验证码、GitHub 或 Google 登录你的 OneBridge 账户与网页控制台。',
+          signupTitle: '注册 OneBridge 账户',
+          signupSub: '新账号自动发放 ¥5.00 不可提现体验金，支持网页控制台与桌面端零摩擦同步。',
+          signupBtn: '免费注册并领取 ¥5.00 体验金',
+          consoleTitle: '进入 OneBridge 网页控制台',
+          consoleSub: '在网页控制台查看实时余额、10⁻⁸ 元级不可变消费账单、微信/支付宝扫码充值及多设备 Key 吊销。',
+          consoleOpenBtn: '前往网页控制台 (api.onebridge.site)',
+          consoleToast: '网页控制台地址：https://api.onebridge.site/dashboard',
+          loginEmailLabel: '邮箱地址',
+          loginEmailPh: 'you@company.com',
+          loginBtn: '发送 6 位登录验证码',
+          loginOauth: '或使用第三方快捷登录',
+          loginSent: '验证码已发送（演示环境），请查收邮件。',
+          statusTitle: '生产边缘节点实时状态（示例数据）',
+          statusSub: '所有付费请求走独立隔离池，免费探针不扣任何余额。',
+          statusR1: '加州主网关 (api.onebridge.site)',
+          statusR2: 'Anthropic Messages 协议通道',
+          statusR3: 'OpenAI Responses 协议通道',
+          statusOk: '运行正常',
+          privacyTitle: '隐私政策 (/privacy)',
+          privacyBody: 'OneBridge 严格遵循数据最小化原则：仅保存账户认证、设备 Key 元数据与不可变消费流水（Token 计数与费用），绝不持久化存储你的代码正文或对话内容。登录凭证托管于系统钥匙串。',
+          termsTitle: '服务条款 (/terms)',
+          termsBody: 'OneBridge 提供面向开发者的透明 AI API 网关与本地配置工具。充值余额永久有效且按实际 Token 用量结算，新用户赠送的 ¥5.00 体验金仅用于平台内技术验证，不可提现或转让。',
+          supportTitle: '专属技术售后支持',
+          supportBody: '遇到 CLI 配置、上游连通性或对账疑问？点击下方复制官方支持邮箱，或提交脱敏诊断回执，核心研发团队直接响应。',
+          copyEmail: '复制支持邮箱 support@onebridge.site',
+          copied: '已复制 support@onebridge.site'
+        }
+      },
+      en: {
+        pageTitle: 'OneBridge — Direct Access to Frontier AI | Wire Your Dev Tools in 3s',
+        'nav.why': 'Why OneBridge',
+        'nav.desktop': 'Dual Mode',
+        'nav.pricing': 'Pricing',
+        'nav.quickstart': 'Quickstart',
+        'nav.faq': 'FAQ',
+        'nav.status': '99.98% Online',
+        'nav.console': 'Console',
+        'nav.login': 'Sign in',
+        'nav.signup': 'Sign up',
+        'nav.download': 'Download App',
+        'hero.badge': 'Native support for Claude Code & Codex (CLI + Desktop App)',
+        'hero.title1': 'Direct access to frontier AI',
+        'hero.title2': 'Wire every dev tool in 3 seconds',
+        'hero.subtitle': 'A transparent AI compute gateway and desktop hub for builders. <strong class="font-semibold text-charcoal-950">Pay-as-you-go via WeChat / Alipay</strong>, <span class="font-semibold text-clay-600">100% native protocols</span>, and direct CLI access even after quitting.',
+        'hero.ctaDownload': 'Download OneBridge (macOS / Windows)',
+        'hero.ctaTrial': 'Claim ¥5.00 Free Trial Credit',
+        'hero.trust1': 'OS Keychain credential vault',
+        'hero.trust2': 'Native WeChat / Alipay QR top-up',
+        'hero.trust3': 'Free live real-key ping probe',
+        'stage.hint': 'Live Interactive Preview · Toggle Simple / Pro Mode (switching never alters CLI configs)',
+        'stage.simple': 'Simple Mode',
+        'stage.pro': 'Pro Mode',
+        'why.eyebrow': 'Core Architecture',
+        'why.title': 'Why developers switch from manual scripts to OneBridge',
+        'why.subtitle': 'Built with an <strong class="font-semibold text-charcoal-950">immutable billing ledger</strong> and <strong class="font-semibold text-charcoal-950">native config engine</strong>—zero fragile env vars, zero opaque multipliers.',
+        'why.quote': '“Great developer infrastructure configures your tools and steps out of the way—auditable to the token, native to the protocol, and resilient even when closed.”',
+        'why.c1Title': '100% native protocols, zero lossy translation',
+        'why.c1Desc': 'Native <strong class="font-semibold text-charcoal-950">/v1/messages</strong> and <strong class="font-semibold text-charcoal-950">/v1/responses</strong> passthrough. Full Extended Thinking, tool calls, and streaming parity.',
+        'why.c1m1Label': 'Protocol Fidelity',
+        'why.c1m2Label': 'TTFT Latency (P50)',
+        'why.c1m3Label': 'Config File Mode',
+        'why.c2Badge': 'Immutable Financial Ledger',
+        'why.c2Title': '10⁻⁸ CNY precision billing',
+        'why.c2Desc': 'No mystery multipliers. <strong class="font-semibold text-white">Strict pre-freeze & exact settlement</strong> with full input, output, and cache token breakdowns.',
+        'why.c2Row1': 'Available Balance',
+        'why.c2Row2': 'Strict Freeze (ε = 0)',
+        'why.c2Row3': 'Locked Tariff Version',
+        'why.c3Title': 'Sticky sessions protect Prompt Cache',
+        'why.c3Desc': 'Gateway routing pins your session_id to the same upstream node, maintaining <span class="font-semibold text-clay-600">70%–90%</span> cache hit rates across long refactors.',
+        'why.c3StatLabel': 'Cache-Read Discount',
+        'why.c3Tag': 'Long-Context Ready',
+        'why.c4Title': 'Direct config write, works even when closed',
+        'why.c4Desc': 'Writes your scoped device key directly to native config files (<strong class="font-semibold text-charcoal-950">0600</strong>). Quit the app anytime without dropping CLI access.',
+        'why.c4Pill1': 'macOS Keychain Vault',
+        'why.c4Pill2': 'Windows Credential Manager',
+        'why.c4Pill3': '1-Click Per-Device Key Rotation',
+        'pricing.eyebrow': 'Transparent Pricing & Calculator',
+        'pricing.title': 'Zero hidden markups. Pay strictly for real tokens.',
+        'pricing.subtitle': '<strong class="font-semibold text-charcoal-950">Direct CNY top-ups</strong> with no monthly fees or expiration. Slide below to compare official spend vs. OneBridge sticky-cache savings.',
+        'calc.tokensLabel': 'Estimated Monthly Input Tokens',
+        'calc.cacheLabel': 'Sticky Session Prompt Cache Hit Rate',
+        'calc.note': '* Local simulation based on flagship coding model reference rates. Actual charges follow live published console tariffs.',
+        'calc.official': 'Official (No Cache)',
+        'calc.perMonth': '/ month (CNY equiv.)',
+        'calc.ours': 'OneBridge Est. Spend',
+        'calc.payg': 'Real-time pay-as-you-go',
+        'calc.saved': 'Est. Monthly Savings',
+        'calc.savedTag': 'Includes cache hit savings',
+        'plan.t1Name': 'Zero-Risk Starter Trial',
+        'plan.t1Tag': 'Free Credit',
+        'plan.t1Unit': 'trial credit',
+        'plan.t1Desc': 'Receive ¥5.00 non-withdrawable trial credit on signup.',
+        'plan.t1L1': 'Test full Claude Code & Codex workflows',
+        'plan.t1L2': 'Free live real-key connectivity ping',
+        'plan.t2Name': 'Personal Pay-As-You-Go',
+        'plan.t2Tag': 'Most Popular',
+        'plan.t2Unit': 'min top-up · never expires',
+        'plan.t2Desc': 'Instant WeChat / Alipay QR top-ups with permanent balance.',
+        'plan.t2L1': 'Full concurrency with uncapped outputs',
+        'plan.t2L2': 'Per-device isolated keys & 1-click revoke',
+        'plan.t3Name': 'Pro BYOK Workspace',
+        'plan.t3Tag': 'Bring Your Key',
+        'plan.t3Unit': 'desktop app free forever',
+        'plan.t3Desc': 'Switch into Pro Mode anytime with zero lock-in.',
+        'plan.t3L1': 'Manage multiple custom API providers',
+        'plan.t3L2': 'Built-in MCP manager & local config snapshots',
+        'qs.eyebrow': '3-Step Quickstart',
+        'qs.title': 'Up and coding in under 60 seconds',
+        'qs.s1Title': 'Download & Sign In',
+        'qs.s1Desc': 'Sign in with Email OTP, GitHub, or Google PKCE. OneBridge automatically provisions an isolated key for your machine.',
+        'qs.s2Title': 'One-Click Enable All',
+        'qs.s2Desc': 'Auto-detects installed Claude Code & Codex binaries, writes 0600 native config files, and runs a free real-key connectivity ping.',
+        'qs.s3Title': 'Return to Your Terminal',
+        'qs.s3Desc': 'Restart Codex once or run claude in any terminal. Close the desktop app whenever you like and inspect every penny in real time.',
+        'faq.eyebrow': 'FAQ',
+        'faq.title': 'Quick answers before you start',
+        'cta.title': 'Ready to get back to shipping code?',
+        'cta.subtitle': 'Download OneBridge Desktop, claim your ¥5.00 trial credit, and connect Claude Code & Codex in 3 seconds.',
+        'cta.dl': 'Download Desktop App',
+        'cta.support': 'Contact Engineering Support',
+        'footer.copy': '© 2026 OneBridge. All rights reserved.',
+        'footer.privacy': 'Privacy Policy (/privacy)',
+        'footer.terms': 'Terms of Service (/terms)',
+        'footer.support': 'Engineering Support',
+        faqs: [
+          {
+            q: 'Do Claude Code and Codex keep working after I quit the OneBridge desktop app?',
+            a: 'Yes. OneBridge writes directly to ~/.claude/settings.json and ~/.codex/config.toml without running a local background proxy, so your terminal stays connected even when the desktop app is closed.'
+          },
+          {
+            q: 'Are there monthly subscriptions or expiring credits?',
+            a: 'No. Top-ups via WeChat Pay or Alipay are credited in CNY face value, never expire, and settle strictly based on actual token usage.'
+          },
+          {
+            q: 'Does switching between Simple Mode and Pro Mode overwrite my CLI configs?',
+            a: 'Never. Experience mode only changes the desktop UI density—your local configuration files and device keys remain untouched.'
+          },
+          {
+            q: 'Do I need separate configs for Codex CLI and the Codex Desktop App?',
+            a: 'No. Both read ~/.codex/config.toml. Enabling Codex in OneBridge configures both simultaneously—just restart the Codex app once to apply.'
+          },
+          {
+            q: 'How are my session tokens and device keys protected?',
+            a: 'Session credentials live inside macOS Keychain or Windows Credential Manager (never plaintext disk files). Each device gets an isolated key you can rotate or revoke in one click.'
+          }
+        ],
+        mock: {
+          available: 'Avail',
+          frozen: 'Frozen',
+          navTools: 'My CLI Tools',
+          navBilling: 'Balance & Tariffs',
+          navDevices: 'Devices & Keys',
+          navProviders: 'Multi-Providers',
+          navMcp: 'MCP & Prompts',
+          bannerTitle: 'Detected Claude Code & Codex',
+          bannerSub: 'Write 0600 native configs in 1 click. Keeps working after app exit.',
+          enableAll: 'Enable All Tools',
+          enabledAll: 'All Connected',
+          connected: 'Connected',
+          ready: 'Ready',
+          pingBtn: 'Free Live Ping',
+          pingToast: 'Real device key ping returned HTTP 200 · 142ms · Cost ¥0.00',
+          enableToast: 'Safely wrote ~/.claude/settings.json & ~/.codex/config.toml',
+          proBannerTitle: 'Pro Workspace · Multi-Provider & Snapshots',
+          proBannerSub: 'Active route: OneBridge US-West Direct · 2 BYOK fallback nodes ready.',
+          proSwitchBtn: 'Switch Fallback',
+          proSwitchToast: 'Hot-switched to fallback provider (local snapshot saved)',
+          claudeSub: 'Native /v1/messages · Sticky cache ON',
+          codexSub: 'Native /v1/responses · CLI + Desktop shared',
+          proNode1: 'OneBridge Direct (Primary)',
+          proNode2: 'BYOK Anthropic Official (Fallback)'
+        },
+        modals: {
+          dlTitle: 'Download OneBridge Desktop',
+          dlSub: 'Lightweight native Tauri binary (< 12 MB) with OS Keychain integration.',
+          dlMac: 'macOS (Apple Silicon / Intel)',
+          dlMacSub: 'v0.1.0-beta · Signed .dmg installer',
+          dlWin: 'Windows 10 / 11 (x64)',
+          dlWinSub: 'v0.1.0-beta · .exe / .msi installer',
+          dlStarted: 'Started demo download: ',
+          loginTitle: 'Sign in to OneBridge',
+          loginSub: 'Sign in with Email OTP, GitHub, or Google to access your OneBridge account and web console.',
+          signupTitle: 'Create your OneBridge account',
+          signupSub: 'New accounts automatically receive ¥5.00 non-withdrawable trial credit across web console and desktop.',
+          signupBtn: 'Sign up & Claim ¥5.00 Credit',
+          consoleTitle: 'OneBridge Web Console',
+          consoleSub: 'Inspect live balances, 10⁻⁸ CNY immutable token ledgers, top up via WeChat/Alipay QR, and manage device keys.',
+          consoleOpenBtn: 'Open Web Console (api.onebridge.site)',
+          consoleToast: 'Web Console URL: https://api.onebridge.site/dashboard',
+          loginEmailLabel: 'Email Address',
+          loginEmailPh: 'you@company.com',
+          loginBtn: 'Send 6-Digit Login Code',
+          loginOauth: 'Or continue with',
+          loginSent: '6-digit code sent (demo preview). Check your inbox.',
+          statusTitle: 'Live Edge Node Status (Sample Data)',
+          statusSub: 'Paid traffic runs on isolated pools; free ping probes never charge your wallet.',
+          statusR1: 'US-West Edge Gateway (api.onebridge.site)',
+          statusR2: 'Anthropic Messages Native Channel',
+          statusR3: 'OpenAI Responses Native Channel',
+          statusOk: 'Operational',
+          privacyTitle: 'Privacy Policy (/privacy)',
+          privacyBody: 'OneBridge practices strict data minimization: we store only account auth metadata, scoped device key hashes, and immutable token-usage ledgers. Prompt content and source code are never persisted.',
+          termsTitle: 'Terms of Service (/terms)',
+          termsBody: 'OneBridge provides a transparent AI API gateway and local desktop configurator. Topped-up CNY credits never expire and settle per actual token usage; promotional ¥5.00 trial credits are for technical evaluation only and non-withdrawable.',
+          supportTitle: 'Engineering Support',
+          supportBody: 'Need help with CLI setup, upstream routing, or billing reconciliation? Copy our direct engineering support email below.',
+          copyEmail: 'Copy support@onebridge.site',
+          copied: 'Copied support@onebridge.site'
+        }
+      }
+    };
+
+    const state = {
+      lang: 'zh',
+      mockMode: 'simple',
+      toolsConnected: true,
+      proActiveNode: 1,
+      openFaq: 0,
+      activeModel: 'sonnet'
+    };
+
+    try {
+      const savedLang = localStorage.getItem('ob_landing_lang');
+      if (savedLang === 'zh' || savedLang === 'en') state.lang = savedLang;
+    } catch (_) {}
+
+    function showToast(msg) {
+      const container = document.getElementById('toast-container');
+      const el = document.createElement('div');
+      el.className = 'pointer-events-auto fade-in flex items-center gap-2.5 px-4 py-3 rounded-xl bg-charcoal-950 text-cream-50 text-xs font-medium shadow-xl border border-white/10';
+      el.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-clay-500 shrink-0"></span><span>${msg}</span>`;
+      container.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = '0';
+        el.style.transition = 'opacity 0.25s ease';
+        setTimeout(() => el.remove(), 260);
+      }, 2800);
+    }
+
+    function applyTranslations() {
+      document.documentElement.lang = state.lang === 'zh' ? 'zh-CN' : 'en';
+      document.title = I18N[state.lang].pageTitle;
+
+      document.querySelectorAll('[data-i18n]').forEach(el => {
+        const key = el.getAttribute('data-i18n');
+        if (I18N[state.lang][key]) el.textContent = I18N[state.lang][key];
+      });
+
+      document.querySelectorAll('[data-i18n-html]').forEach(el => {
+        const key = el.getAttribute('data-i18n-html');
+        if (I18N[state.lang][key]) el.innerHTML = I18N[state.lang][key];
+      });
+
+      const langLabel = document.getElementById('lang-toggle-label');
+      if (langLabel) langLabel.textContent = state.lang === 'zh' ? '中文' : 'EN';
+
+      renderDesktopMockup();
+      renderFaq();
+      updateCalculator();
+      if (window.lucide) lucide.createIcons();
+    }
+
+    function renderDesktopMockup() {
+      const m = I18N[state.lang].mock;
+      const simpleBtn = document.getElementById('mock-btn-simple');
+      const proBtn = document.getElementById('mock-btn-pro');
+
+      if (state.mockMode === 'simple') {
+        simpleBtn.className = 'px-4 py-1.5 rounded-lg text-xs font-semibold bg-charcoal-950 text-cream-50 shadow-sm flex items-center gap-1.5';
+        proBtn.className = 'px-4 py-1.5 rounded-lg text-xs font-medium text-charcoal-500 hover:text-charcoal-950 flex items-center gap-1.5';
+      } else {
+        proBtn.className = 'px-4 py-1.5 rounded-lg text-xs font-semibold bg-charcoal-950 text-cream-50 shadow-sm flex items-center gap-1.5';
+        simpleBtn.className = 'px-4 py-1.5 rounded-lg text-xs font-medium text-charcoal-500 hover:text-charcoal-950 flex items-center gap-1.5';
+      }
+
+      const container = document.getElementById('desktop-mockup');
+      const isSimple = state.mockMode === 'simple';
+
+      const sidebarItems = isSimple
+        ? [
+            { label: m.navTools, active: true, icon: 'terminal' },
+            { label: m.navBilling, active: false, icon: 'wallet' },
+            { label: m.navDevices, active: false, icon: 'key-round' }
+          ]
+        : [
+            { label: m.navTools, active: false, icon: 'terminal' },
+            { label: m.navProviders, active: true, icon: 'server' },
+            { label: m.navMcp, active: false, icon: 'blocks' },
+            { label: m.navBilling, active: false, icon: 'wallet' },
+            { label: m.navDevices, active: false, icon: 'key-round' }
+          ];
+
+      const mainContent = isSimple
+        ? `
+          <div class="rounded-2xl bg-clay-50/70 border border-clay-200/70 p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div class="space-y-1.5">
+              <div class="font-bold text-charcoal-950 text-[15px]">${m.bannerTitle}</div>
+              <div class="text-[13.5px] text-charcoal-500">${m.bannerSub}</div>
+            </div>
+            <button id="mock-enable-all" type="button" class="shrink-0 px-5 py-2.5 rounded-xl btn-primary text-xs font-semibold">
+              ${state.toolsConnected ? m.enabledAll : m.enableAll}
+            </button>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-5">
+            <div class="rounded-2xl border border-cream-200 bg-white p-5 space-y-4">
+              <div class="flex items-start justify-between gap-2">
+                <div>
+                  <div class="font-bold text-charcoal-950 text-[15px]">Claude Code</div>
+                  <div class="text-xs text-charcoal-500 mt-1">${m.claudeSub}</div>
+                </div>
+                <span class="px-2.5 py-1 rounded-full text-[11px] font-medium ${state.toolsConnected ? 'bg-teal-50 text-tealcta-700 border border-teal-200/70' : 'bg-cream-100 text-charcoal-500'}">
+                  ${state.toolsConnected ? m.connected : m.ready}
+                </span>
+              </div>
+              <div class="flex items-center justify-between pt-3 border-t border-cream-100">
+                <span class="font-mono text-[11px] text-charcoal-400">~/.claude/settings.json</span>
+                <button data-mock-ping="claude" type="button" class="text-xs font-semibold text-tealcta-600 hover:text-tealcta-700 flex items-center gap-1">
+                  <i data-lucide="activity" class="w-3.5 h-3.5"></i>${m.pingBtn}
+                </button>
+              </div>
+            </div>
+
+            <div class="rounded-2xl border border-cream-200 bg-white p-5 space-y-4">
+              <div class="flex items-start justify-between gap-2">
+                <div>
+                  <div class="font-bold text-charcoal-950 text-[15px]">Codex (CLI / Desktop)</div>
+                  <div class="text-xs text-charcoal-500 mt-1">${m.codexSub}</div>
+                </div>
+                <span class="px-2.5 py-1 rounded-full text-[11px] font-medium ${state.toolsConnected ? 'bg-teal-50 text-tealcta-700 border border-teal-200/70' : 'bg-cream-100 text-charcoal-500'}">
+                  ${state.toolsConnected ? m.connected : m.ready}
+                </span>
+              </div>
+              <div class="flex items-center justify-between pt-3 border-t border-cream-100">
+                <span class="font-mono text-[11px] text-charcoal-400">~/.codex/config.toml</span>
+                <button data-mock-ping="codex" type="button" class="text-xs font-semibold text-tealcta-600 hover:text-tealcta-700 flex items-center gap-1">
+                  <i data-lucide="activity" class="w-3.5 h-3.5"></i>${m.pingBtn}
+                </button>
+              </div>
+            </div>
+          </div>
+        `
+        : `
+          <div class="rounded-2xl bg-charcoal-950 text-cream-50 p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div class="space-y-1.5">
+              <div class="font-bold text-white text-[15px]">${m.proBannerTitle}</div>
+              <div class="text-[13.5px] text-stone-300">${m.proBannerSub}</div>
+            </div>
+            <button id="mock-pro-switch" type="button" class="shrink-0 px-4 py-2 rounded-xl btn-primary text-xs font-semibold">
+              ${m.proSwitchBtn}
+            </button>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-5">
+            <div class="rounded-2xl border ${state.proActiveNode === 1 ? 'border-tealcta-600 bg-teal-50/30' : 'border-cream-200 bg-white'} p-5 space-y-2.5">
+              <div class="flex items-center justify-between">
+                <span class="font-bold text-sm text-charcoal-950">${m.proNode1}</span>
+                <span class="w-2.5 h-2.5 rounded-full ${state.proActiveNode === 1 ? 'bg-tealcta-500' : 'bg-cream-300'}"></span>
+              </div>
+              <div class="font-mono text-xs text-charcoal-500">https://api.onebridge.site</div>
+              <div class="text-xs font-medium text-tealcta-700">142 ms · Prompt Cache 84%</div>
+            </div>
+
+            <div class="rounded-2xl border ${state.proActiveNode === 2 ? 'border-tealcta-600 bg-teal-50/30' : 'border-cream-200 bg-white'} p-5 space-y-2.5">
+              <div class="flex items-center justify-between">
+                <span class="font-bold text-sm text-charcoal-950">${m.proNode2}</span>
+                <span class="w-2.5 h-2.5 rounded-full ${state.proActiveNode === 2 ? 'bg-tealcta-500' : 'bg-cream-300'}"></span>
+              </div>
+              <div class="font-mono text-xs text-charcoal-500">https://api.anthropic.com</div>
+              <div class="text-xs font-medium text-charcoal-500">BYOK · Local Keychain</div>
+            </div>
+          </div>
+        `;
+
+      container.innerHTML = `
+        <div class="px-5 py-3.5 bg-cream-100/80 border-b border-cream-200 flex flex-wrap items-center justify-between gap-3">
+          <div class="flex items-center gap-3">
+            <div class="flex items-center gap-1.5">
+              <span class="w-2.5 h-2.5 rounded-full bg-stone-300"></span>
+              <span class="w-2.5 h-2.5 rounded-full bg-stone-300"></span>
+              <span class="w-2.5 h-2.5 rounded-full bg-stone-300"></span>
+            </div>
+            <div class="flex items-center gap-2 pl-2 border-l border-cream-300">
+              ${buildLogoSvg(20)}
+              <span class="font-heading text-[13.5px] font-bold text-charcoal-950">OneBridge Desktop</span>
+              <span class="font-mono text-[11px] px-2 py-0.5 rounded-md bg-white border border-cream-200 text-charcoal-500">
+                experienceMode=${state.mockMode}
+              </span>
+            </div>
+          </div>
+          <div class="flex items-center gap-2 text-xs font-medium tabular-nums">
+            <span class="px-3 py-1 rounded-full bg-white text-charcoal-700 border border-cream-200">
+              ${m.available} ¥128.40 · ${m.frozen} ¥0.00
+            </span>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-12 bg-white">
+          <aside class="md:col-span-3 border-b md:border-b-0 md:border-r border-cream-200/80 p-4 space-y-2 bg-cream-50/70">
+            ${sidebarItems.map(item => `
+              <div class="flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-[13px] font-medium ${item.active ? 'bg-cream-200/75 text-charcoal-950 font-semibold' : 'text-charcoal-500'}">
+                <i data-lucide="${item.icon}" class="w-4 h-4 ${item.active ? 'text-tealcta-600' : ''}"></i>
+                <span>${item.label}</span>
+              </div>
+            `).join('')}
+          </aside>
+          <div class="md:col-span-9 p-6 sm:p-8 space-y-6">
+            ${mainContent}
+          </div>
+        </div>
+      `;
+
+      const enableBtn = document.getElementById('mock-enable-all');
+      if (enableBtn) {
+        enableBtn.addEventListener('click', () => {
+          state.toolsConnected = true;
+          renderDesktopMockup();
+          if (window.lucide) lucide.createIcons();
+          showToast(m.enableToast);
+        });
+      }
+      const proSwitchBtn = document.getElementById('mock-pro-switch');
+      if (proSwitchBtn) {
+        proSwitchBtn.addEventListener('click', () => {
+          state.proActiveNode = state.proActiveNode === 1 ? 2 : 1;
+          renderDesktopMockup();
+          if (window.lucide) lucide.createIcons();
+          showToast(m.proSwitchToast);
+        });
+      }
+      container.querySelectorAll('[data-mock-ping]').forEach(btn => {
+        btn.addEventListener('click', () => showToast(m.pingToast));
+      });
+    }
+
+    function updateCalculator() {
+      const mSlider = document.getElementById('calc-m-slider');
+      const cSlider = document.getElementById('calc-c-slider');
+      const mVal = Number(mSlider.value);
+      const cVal = Number(cSlider.value);
+
+      document.getElementById('calc-m-val').textContent = `${mVal}M Tokens`;
+      document.getElementById('calc-c-val').textContent = `${cVal}%`;
+
+      const RATES = { sonnet: 21.6, opus: 108.0, codex: 18.0 };
+      const rate = RATES[state.activeModel] || 21.6;
+      document.querySelectorAll('[data-model]').forEach(btn => {
+        const isAct = btn.getAttribute('data-model') === state.activeModel;
+        btn.className = isAct
+          ? 'px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-charcoal-950 text-cream-50 shadow-sm'
+          : 'px-3.5 py-1.5 rounded-lg text-xs font-medium bg-cream-100 text-charcoal-700 hover:bg-cream-200';
+      });
+
+      const official = mVal * rate;
+      const cacheFactor = (1 - cVal / 100) + (cVal / 100) * 0.1;
+      const ours = official * cacheFactor;
+      const saved = Math.max(0, official - ours);
+
+      document.getElementById('res-official').textContent = `¥${official.toFixed(1)}`;
+      document.getElementById('res-ours').textContent = `¥${ours.toFixed(1)}`;
+      document.getElementById('res-saved').textContent = `¥${saved.toFixed(1)}`;
+    }
+
+    function renderFaq() {
+      const list = document.getElementById('faq-list');
+      const items = I18N[state.lang].faqs;
+      list.innerHTML = items.map((item, idx) => {
+        const isOpen = state.openFaq === idx;
+        return `
+          <div class="claude-card rounded-2xl overflow-hidden">
+            <button type="button" data-faq-idx="${idx}" class="w-full px-6 py-5 text-left flex items-center justify-between gap-4">
+              <span class="font-semibold text-[16px] text-charcoal-950">${item.q}</span>
+              <i data-lucide="chevron-down" class="w-4 h-4 text-charcoal-400 shrink-0 transition-transform duration-200 ${isOpen ? 'rotate-180 text-clay-600' : ''}"></i>
+            </button>
+            ${isOpen ? `<div class="px-6 pb-6 pt-4 border-t border-cream-100"><p class="prose-measure text-charcoal-500">${item.a}</p></div>` : ''}
+          </div>
+        `;
+      }).join('');
+
+      list.querySelectorAll('[data-faq-idx]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const idx = Number(btn.getAttribute('data-faq-idx'));
+          state.openFaq = state.openFaq === idx ? -1 : idx;
+          renderFaq();
+          if (window.lucide) lucide.createIcons();
+        });
+      });
+    }
+
+    function openModal(type) {
+      const overlay = document.getElementById('modal-overlay');
+      const box = document.getElementById('modal-box');
+      const md = I18N[state.lang].modals;
+
+      let html = '';
+      if (type === 'download') {
+        html = `
+          <div class="px-6 py-5 border-b border-cream-200 flex items-center justify-between">
+            <div class="font-heading text-lg font-bold text-charcoal-950">${md.dlTitle}</div>
+            <button id="m-close" type="button" class="p-1.5 rounded-lg text-charcoal-400 hover:bg-cream-100 hover:text-charcoal-950"><i data-lucide="x" class="w-4 h-4"></i></button>
+          </div>
+          <div class="p-6 space-y-5">
+            <p class="text-[15px] text-charcoal-500 leading-[1.8]">${md.dlSub}</p>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <button id="dl-mac" type="button" class="p-4 rounded-2xl border border-cream-300 bg-white hover:border-tealcta-600 text-left space-y-1.5">
+                <div class="font-bold text-sm text-charcoal-950">${md.dlMac}</div>
+                <div class="text-xs text-charcoal-500">${md.dlMacSub}</div>
+              </button>
+              <button id="dl-win" type="button" class="p-4 rounded-2xl border border-cream-300 bg-white hover:border-tealcta-600 text-left space-y-1.5">
+                <div class="font-bold text-sm text-charcoal-950">${md.dlWin}</div>
+                <div class="text-xs text-charcoal-500">${md.dlWinSub}</div>
+              </button>
+            </div>
+          </div>
+        `;
+      } else if (type === 'login' || type === 'signup') {
+        const isSignup = type === 'signup';
+        html = `
+          <div class="px-6 py-5 border-b border-cream-200 flex items-center justify-between">
+            <div class="font-heading text-lg font-bold text-charcoal-950">${isSignup ? md.signupTitle : md.loginTitle}</div>
+            <button id="m-close" type="button" class="p-1.5 rounded-lg text-charcoal-400 hover:bg-cream-100 hover:text-charcoal-950"><i data-lucide="x" class="w-4 h-4"></i></button>
+          </div>
+          <div class="p-6 space-y-5">
+            <p class="text-[15px] text-charcoal-500 leading-[1.8]">${isSignup ? md.signupSub : md.loginSub}</p>
+            <form id="m-login-form" class="space-y-4">
+              <div>
+                <label class="block text-xs font-semibold text-charcoal-700 mb-2">${md.loginEmailLabel}</label>
+                <input type="email" required placeholder="${md.loginEmailPh}" class="w-full px-4 py-2.5 rounded-xl bg-white border border-cream-300 text-sm focus:outline-none focus:border-tealcta-600" />
+              </div>
+              <button type="submit" class="w-full py-3 rounded-xl btn-primary text-sm font-semibold">${isSignup ? md.signupBtn : md.loginBtn}</button>
+            </form>
+            <div class="text-center text-xs text-charcoal-400 pt-1">${md.loginOauth}</div>
+            <div class="grid grid-cols-2 gap-3">
+              <button id="m-oauth-gh" type="button" class="py-2.5 rounded-xl btn-outline text-xs font-semibold">GitHub</button>
+              <button id="m-oauth-gg" type="button" class="py-2.5 rounded-xl btn-outline text-xs font-semibold">Google</button>
+            </div>
+          </div>
+        `;
+      } else if (type === 'console') {
+        html = `
+          <div class="px-6 py-5 border-b border-cream-200 flex items-center justify-between">
+            <div class="font-heading text-lg font-bold text-charcoal-950">${md.consoleTitle}</div>
+            <button id="m-close" type="button" class="p-1.5 rounded-lg text-charcoal-400 hover:bg-cream-100 hover:text-charcoal-950"><i data-lucide="x" class="w-4 h-4"></i></button>
+          </div>
+          <div class="p-6 space-y-5">
+            <p class="prose-measure text-charcoal-500">${md.consoleSub}</p>
+            <div class="flex flex-col sm:flex-row gap-3">
+              <button id="m-open-console" type="button" class="flex-1 py-3 px-4 rounded-xl btn-primary text-xs font-semibold">${md.consoleOpenBtn}</button>
+              <button id="m-console-signup" type="button" class="py-3 px-4 rounded-xl btn-outline text-xs font-semibold">${state.lang === 'zh' ? '注册新账号' : 'Sign up'}</button>
+            </div>
+          </div>
+        `;
+      } else if (type === 'status') {
+        html = `
+          <div class="px-6 py-5 border-b border-cream-200 flex items-center justify-between">
+            <div class="font-heading text-lg font-bold text-charcoal-950">${md.statusTitle}</div>
+            <button id="m-close" type="button" class="p-1.5 rounded-lg text-charcoal-400 hover:bg-cream-100 hover:text-charcoal-950"><i data-lucide="x" class="w-4 h-4"></i></button>
+          </div>
+          <div class="p-6 space-y-3.5">
+            <p class="text-[14.5px] text-charcoal-500 leading-[1.8] mb-2">${md.statusSub}</p>
+            ${[md.statusR1, md.statusR2, md.statusR3].map(row => `
+              <div class="flex items-center justify-between p-4 rounded-2xl bg-white border border-cream-200">
+                <span class="text-xs font-semibold text-charcoal-950">${row}</span>
+                <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-cream-100 text-charcoal-700 text-[11px] font-medium">
+                  <span class="w-1.5 h-1.5 rounded-full bg-tealcta-500"></span>${md.statusOk}
+                </span>
+              </div>
+            `).join('')}
+          </div>
+        `;
+      } else if (type === 'privacy' || type === 'terms') {
+        const title = type === 'privacy' ? md.privacyTitle : md.termsTitle;
+        const body = type === 'privacy' ? md.privacyBody : md.termsBody;
+        html = `
+          <div class="px-6 py-5 border-b border-cream-200 flex items-center justify-between">
+            <div class="font-heading text-lg font-bold text-charcoal-950">${title}</div>
+            <button id="m-close" type="button" class="p-1.5 rounded-lg text-charcoal-400 hover:bg-cream-100 hover:text-charcoal-950"><i data-lucide="x" class="w-4 h-4"></i></button>
+          </div>
+          <div class="p-6 prose-measure text-charcoal-700 overflow-y-auto">${body}</div>
+        `;
+      } else if (type === 'support') {
+        html = `
+          <div class="px-6 py-5 border-b border-cream-200 flex items-center justify-between">
+            <div class="font-heading text-lg font-bold text-charcoal-950">${md.supportTitle}</div>
+            <button id="m-close" type="button" class="p-1.5 rounded-lg text-charcoal-400 hover:bg-cream-100 hover:text-charcoal-950"><i data-lucide="x" class="w-4 h-4"></i></button>
+          </div>
+          <div class="p-6 space-y-5">
+            <p class="prose-measure text-charcoal-700">${md.supportBody}</p>
+            <button id="m-copy-email" type="button" class="w-full py-3 rounded-xl btn-primary text-xs font-semibold">${md.copyEmail}</button>
+          </div>
+        `;
+      }
+
+      box.innerHTML = html;
+      overlay.classList.remove('hidden');
+      if (window.lucide) lucide.createIcons();
+
+      const closeBtn = document.getElementById('m-close');
+      if (closeBtn) closeBtn.addEventListener('click', closeModal);
+
+      const dlMac = document.getElementById('dl-mac');
+      if (dlMac) dlMac.addEventListener('click', () => { closeModal(); showToast(md.dlStarted + 'OneBridge-0.1.0-universal.dmg'); });
+      const dlWin = document.getElementById('dl-win');
+      if (dlWin) dlWin.addEventListener('click', () => { closeModal(); showToast(md.dlStarted + 'OneBridge-0.1.0-x64-setup.exe'); });
+
+      const loginForm = document.getElementById('m-login-form');
+      if (loginForm) {
+        loginForm.addEventListener('submit', (e) => {
+          e.preventDefault();
+          closeModal();
+          showToast(md.loginSent);
+        });
+      }
+      const ghBtn = document.getElementById('m-oauth-gh');
+      if (ghBtn) ghBtn.addEventListener('click', () => { closeModal(); showToast('GitHub OAuth PKCE (Demo)'); });
+      const ggBtn = document.getElementById('m-oauth-gg');
+      if (ggBtn) ggBtn.addEventListener('click', () => { closeModal(); showToast('Google OAuth PKCE (Demo)'); });
+
+      const openConsoleBtn = document.getElementById('m-open-console');
+      if (openConsoleBtn) openConsoleBtn.addEventListener('click', () => { closeModal(); showToast(md.consoleToast); });
+      const consoleSignupBtn = document.getElementById('m-console-signup');
+      if (consoleSignupBtn) consoleSignupBtn.addEventListener('click', () => openModal('signup'));
+
+      const copyBtn = document.getElementById('m-copy-email');
+      if (copyBtn) {
+        copyBtn.addEventListener('click', () => {
+          const email = 'support@onebridge.site';
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(email).catch(() => fallbackCopy(email));
+          } else {
+            fallbackCopy(email);
+          }
+          showToast(md.copied);
+          closeModal();
+        });
+      }
+    }
+
+    function fallbackCopy(text) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand('copy'); } catch (_) {}
+      ta.remove();
+    }
+
+    function closeModal() {
+      document.getElementById('modal-overlay').classList.add('hidden');
+    }
+
+    // Initialize DOM
+    document.getElementById('nav-logo-slot').innerHTML = buildLogoSvg(30);
+    document.getElementById('footer-logo-slot').innerHTML = buildLogoSvg(24);
+
+    document.getElementById('btn-lang-toggle').addEventListener('click', () => {
+      state.lang = state.lang === 'zh' ? 'en' : 'zh';
+      try { localStorage.setItem('ob_landing_lang', state.lang); } catch (_) {}
+      applyTranslations();
+    });
+
+    document.getElementById('mock-btn-simple').addEventListener('click', () => {
+      state.mockMode = 'simple';
+      renderDesktopMockup();
+      if (window.lucide) lucide.createIcons();
+    });
+    document.getElementById('mock-btn-pro').addEventListener('click', () => {
+      state.mockMode = 'pro';
+      renderDesktopMockup();
+      if (window.lucide) lucide.createIcons();
+    });
+
+    document.querySelectorAll('[data-model]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.activeModel = btn.getAttribute('data-model');
+        updateCalculator();
+      });
+    });
+
+    document.getElementById('calc-m-slider').addEventListener('input', updateCalculator);
+    document.getElementById('calc-c-slider').addEventListener('input', updateCalculator);
+
+    document.getElementById('btn-status').addEventListener('click', () => openModal('status'));
+    document.getElementById('btn-header-console').addEventListener('click', () => openModal('console'));
+    document.getElementById('btn-header-login').addEventListener('click', () => openModal('login'));
+    document.getElementById('btn-header-signup').addEventListener('click', () => openModal('signup'));
+    document.getElementById('btn-hero-dl').addEventListener('click', () => openModal('download'));
+    document.getElementById('btn-hero-trial').addEventListener('click', () => openModal('signup'));
+    document.getElementById('btn-cta-dl').addEventListener('click', () => openModal('download'));
+    document.getElementById('btn-cta-support').addEventListener('click', () => openModal('support'));
+    document.getElementById('btn-open-privacy').addEventListener('click', () => openModal('privacy'));
+    document.getElementById('btn-open-terms').addEventListener('click', () => openModal('terms'));
+    document.getElementById('btn-open-support').addEventListener('click', () => openModal('support'));
+    document.getElementById('btn-footer-mail').addEventListener('click', () => openModal('support'));
+    document.getElementById('btn-footer-github').addEventListener('click', () => {
+      showToast(state.lang === 'zh' ? 'GitHub 开源生态入口：github.com/Corwin-Code' : 'GitHub: github.com/Corwin-Code');
+    });
+
+    document.getElementById('modal-overlay').addEventListener('click', (e) => {
+      if (e.target === document.getElementById('modal-overlay')) closeModal();
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') closeModal();
+    });
+
+    // Navbar scroll glass effect
+    const siteHeader = document.getElementById('site-header');
+    function updateHeaderGlass() {
+      if (window.scrollY > 12) {
+        siteHeader.classList.add('is-scrolled');
+      } else {
+        siteHeader.classList.remove('is-scrolled');
+      }
+    }
+    window.addEventListener('scroll', updateHeaderGlass, { passive: true });
+    updateHeaderGlass();
+
+    // Scroll-triggered fade-up reveal
+    const revealEls = document.querySelectorAll('.reveal-on-scroll');
+    if ('IntersectionObserver' in window) {
+      const revealObserver = new IntersectionObserver((entries) => {
+        entries.forEach(entry => {
+          if (entry.isIntersecting) {
+            entry.target.classList.add('is-visible');
+            revealObserver.unobserve(entry.target);
+          }
+        });
+      }, { threshold: 0.08, rootMargin: '0px 0px -24px 0px' });
+      revealEls.forEach(el => revealObserver.observe(el));
+    } else {
+      revealEls.forEach(el => el.classList.add('is-visible'));
+    }
+
+    applyTranslations();
+
+    // Fast non-blocking preloader dismissal (< 300ms for instant first paint)
+    (function dismissPreloader() {
+      const pre = document.getElementById('page-preloader');
+      if (!pre) return;
+      const hide = () => pre.classList.add('is-done');
+      requestAnimationFrame(() => setTimeout(hide, 180));
+      setTimeout(hide, 450);
+    })();
+  </script>
+</body>
+</html>

@@ -24,7 +24,7 @@
 }
 
 (public_site) {
-	@public path / /privacy /privacy/ /terms /terms/ /brand.svg /og-cover.png /robots.txt /sitemap.xml
+	@public path / /privacy /privacy/ /terms /terms/ /brand.svg /og-cover.png /robots.txt /sitemap.xml /site-assets/*
 	encode @public zstd gzip
 
 	@home path /
@@ -39,7 +39,7 @@
 	handle @terms {
 		import localized_page terms
 	}
-	@assets path /brand.svg /og-cover.png /robots.txt /sitemap.xml
+	@assets path /brand.svg /og-cover.png /robots.txt /sitemap.xml /site-assets/*
 	handle @assets {
 		root * /srv/onebridge/current
 		@sitemap path /sitemap.xml

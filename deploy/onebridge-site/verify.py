@@ -20,7 +20,7 @@ MIMES = {
     "/brand.svg": "image/svg+xml",
     "/og-cover.png": "image/png",
 }
-BLOCKED = re.compile(r"sub2api|cc-switch|supergpt|kiro credit|3\.00", re.I)
+BLOCKED = re.compile(r"sub2api|cc-switch|supergpt|\bkiro\b|\bccmax\b|3\.00", re.I)
 
 
 def require(condition, message):
@@ -45,7 +45,7 @@ def inspect_html(body, path, lang):
     require(not BLOCKED.search(html), f"{path} contains an excluded term")
     doc = Metadata()
     doc.feed(html)
-    url = "https://" + APEX + path + ("?lang=en" if lang == "en" else "")
+    url = "https://" + APEX + path
     require(doc.attributes("html", lang=lang), f"{path} locale")
     require([x.get("href") for x in doc.attributes("link", rel="canonical")] == [url], f"{path} canonical")
     require({x.get("hreflang") for x in doc.attributes("link", rel="alternate")} == {"zh-CN", "en", "x-default"}, f"{path} alternate")
@@ -56,8 +56,12 @@ def inspect_html(body, path, lang):
     require(0 < len(doc.attributes("meta", name="description")[0]["content"]) <= 150, f"{path} description")
     require(all(doc.attributes(t) for t in ("header", "main", "section", "footer")), f"{path} page structure")
     require(all("alt" in im and im.get("loading") == "lazy" for im in doc.attributes("img")), f"{path} images")
-    require(not any(x.get("src") for x in doc.attributes("script")), f"{path} unexpected remote runtime")
-    linked = re.search(r'<script type="application/ld\+json">(.*?)</script>', html)
+    scripts = [x["src"] for x in doc.attributes("script") if "src" in x]
+    require(len(scripts) == 1 and re.fullmatch(r"/site-assets/lucide\.[0-9a-f]{16}\.js", scripts[0]), "local Lucide")
+    styles = [x["href"] for x in doc.attributes("link", rel="stylesheet")]
+    require(len(styles) == 2 and all(x.startswith("/site-assets/") for x in styles), "local CSS")
+    require(not re.search(r"cdn\.tailwindcss\.com|unpkg\.com|fonts\.(?:googleapis|gstatic)\.com", html), "external runtime dependency")
+    linked = re.search(r'<script type="application/ld\+json">(.*?)</script>', html, re.S)
     require(linked and json.loads(linked.group(1))["@type"] == "Person", f"{path} JSON-LD")
     if path in ("/", "/terms"):
         require("¥5.00" in html, f"{path} trial amount")
@@ -67,12 +71,13 @@ def inspect_asset(body, path):
     if path == "/sitemap.xml":
         root = ET.fromstring(body)
         ns = {"s": "http://www.sitemaps.org/schemas/sitemap/0.9", "x": "http://www.w3.org/1999/xhtml"}
-        expected = {"https://" + APEX + p + q for p in PAGES for q in ("", "?lang=en")}
+        expected = {"https://" + APEX + p for p in PAGES}
         require({e.text for e in root.findall("s:url/s:loc", ns)} == expected, "sitemap destinations")
         for entry in root.findall("s:url", ns):
             base = entry.findtext("s:loc", namespaces=ns).split("?")[0]
             links = {l.get("hreflang"): l.get("href") for l in entry.findall("x:link", ns)}
-            require(links == {"en": base + "?lang=en", "zh-CN": base, "x-default": base}, "sitemap alternates")
+            if base == "https://" + APEX + "/":
+                require(links == {"en": base + "?lang=en", "zh-CN": base + "?lang=zh"}, "sitemap alternates")
     elif path == "/robots.txt":
         require(b"Sitemap: https://onebridge.site/sitemap.xml" in body and b"Allow: /" in body, "robots")
     elif path == "/og-cover.png":
@@ -92,7 +97,36 @@ def fetch(host, path, *, tls=True):
         connection.close()
 
 
+def verify_source(directory):
+    source_dir = Path(__file__).resolve().parent
+    if not (source_dir / "landing-source.html").is_file():
+        return
+    source = (source_dir / "landing-source.html").read_text()
+    built = (directory / "index.html").read_text()
+    for pattern in (r"<body\b.*?(?=<script>)", r"<style>.*?</style>",
+                    r"const I18N = \{.*?\n    \};", r"function buildLogoSvg\(size\).*?\n    \}"):
+        original = re.search(pattern, source, re.S)
+        require(original and original[0] in built, "approved markup, styles, dictionary or SVG changed")
+    sitemap = (source_dir / "sitemap-source.xml").read_text()
+    require((directory / "sitemap.xml").read_text() == sitemap.replace("https://api.onebridge.site/", "https://onebridge.site/"), "sitemap source changed")
+    fonts = directory / "site-assets" / "fonts"
+    for name, extension in (("landing", "css"), ("lucide", "js")):
+        pattern = rf'/site-assets/({name}\.([0-9a-f]{{16}})\.{extension})'
+        match = re.search(pattern, built)
+        require(match, f"missing {name} reference")
+        payload = (directory / "site-assets" / match[1]).read_bytes()
+        require(hashlib.sha256(payload).hexdigest().startswith(match[2]), f"{name} digest")
+    references = set(re.findall(r"url\(([^)]+)\)", (fonts / "fonts.css").read_text()))
+    require(references, "empty font stylesheet")
+    for name in references:
+        require(re.fullmatch(r"[0-9a-f]{24}\.woff2", name), "unexpected font asset")
+        body = (fonts / name).read_bytes()
+        require(body.startswith(b"wOF2") and hashlib.sha256(body).hexdigest().startswith(name[:24]), "font digest")
+
+
 def verify(directory, live):
+    if directory:
+        verify_source(directory)
     hashes = {}
     for host in ((APEX, API) if live else (APEX,)):
         for path, name in PAGES.items():
@@ -126,7 +160,7 @@ def verify(directory, live):
         for path in ("/v1/messages", "/v1/responses", "/api/v1/settings/public"):
             require(fetch(APEX, path)[0] == 404, f"website isolation {path}")
         require(fetch(API, "/health")[0] == 200, "gateway health")
-    print("PASS | 6 localized pages, 4 assets, metadata, trial amount, brand scan" +
+    print("PASS | 6 localized pages, sitemap, robots, logo, cover, metadata, trial amount, brand scan" +
           (", HTTPS, origin parity, www redirects, gateway isolation and health" if live else ""))
 
 
