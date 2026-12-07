@@ -96,7 +96,6 @@
 </template>
 
 <script setup lang="ts">
-import apiClient from '@/api/client'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import BaseDialog from '@/components/common/BaseDialog.vue'
@@ -288,8 +287,8 @@ const handleImport = async () => {
       }
       const format = parsed && typeof parsed === 'object' && 'type' in parsed ? parsed.type : undefined
       if (typeof format === 'string' && format && !supportedDataTypes.has(format)) {
-        const { data } = await apiClient.get<{types:string[]}>('/admin/accounts/data/formats')
-        for (const allowed of data.types) supportedDataTypes.add(allowed)
+        const types = await adminAPI.accounts.getImportFormats()
+        for (const allowed of types) supportedDataTypes.add(allowed)
       }
       if (!isValidDataPayload(parsed)) {
         appStore.showError(t('admin.accounts.dataImportInvalidFile', { name: sourceFile.name }))

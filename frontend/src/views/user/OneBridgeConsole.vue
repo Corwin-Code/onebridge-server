@@ -73,6 +73,8 @@ function loaded(){
         case 'ready': await load();if(pending()?.id)await poll(pending()!.id!);break
         case 'user': await router.push('/dashboard');break
         case 'admin': if(admin)await router.push('/admin/dashboard');break
+        case 'orders': await router.push('/onebridge');break
+        case 'channels': if(admin)await router.push('/admin/accounts');break
         case 'review': if(admin)await router.push('/admin/onebridge');break
         case 'download': location.assign('https://github.com/Corwin-Code/onebridge-desktop/releases');break
         case 'site': location.assign('https://onebridge.site/');break

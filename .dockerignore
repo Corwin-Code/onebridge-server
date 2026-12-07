@@ -14,10 +14,11 @@
 !deploy/DOCKER.md
 docs/
 # admin-compliance gate (LegalDocumentView.vue) build-time imports
-# docs/legal/*.md?raw into the frontend bundle; keep that subtree in the
+# the two OneBridge operator agreements into the frontend bundle; keep them in the
 # Docker build context even though docs/ is otherwise excluded.
-!docs/legal/
-!docs/legal/*.md
+!docs/onebridge/
+docs/onebridge/*
+!docs/onebridge/admin-compliance.*.md
 
 # IDE
 .idea/

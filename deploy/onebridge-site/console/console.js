@@ -10,7 +10,7 @@
     const I18N = {
       zh: {
         'header.consoleTag': '网页控制台',
-        'header.status': '99.98% 在线',
+        'header.status': '网关状态',
         'header.topup': '扫码充值',
         'role.user': '用户端',
         'role.admin': '管理员端',
@@ -69,7 +69,7 @@
       },
       en: {
         'header.consoleTag': 'Web Console',
-        'header.status': '99.98% Online',
+        'header.status': 'Gateway status',
         'header.topup': 'Top Up',
         'role.user': 'User',
         'role.admin': 'Admin',
@@ -115,7 +115,7 @@
           chartTitle: '7-Day Platform Revenue vs. Upstream Cost',
           chartSub: 'Reconciled against immutable ledger · Currency: CNY',
           poolTitle: 'Upstream Channels & Concurrency Health',
-          poolSub: 'US-West edge routing pools with instant enable / circuit-break toggle',
+          poolSub: 'Channel status for each published tariff version',
           routingTitle: 'Protocol Routing & Low-Balance Guardrails',
           routingSub: 'Manage sticky session_id routing and low-balance (≤ ¥5) concurrency caps',
           usersTitle: 'User Ledgers & Risk Controls',
@@ -254,7 +254,7 @@
       } else if (state.userTab === 'ledger') {
         content = `
           <article class="claude-card rounded-3xl p-6 sm:p-8 space-y-6 fade-in">
-            <div><button type="button" id="u-export" class="float-right px-4 py-2 rounded-xl btn-outline text-xs font-semibold">CSV</button><h2 class="font-heading text-xl font-bold text-charcoal-950">${u.ledgerTitle}</h2><p class="text-sm text-charcoal-500 mt-1">${u.ledgerSub}</p></div>
+            <div><button type="button" id="u-orders" class="float-right ml-2 px-4 py-2 rounded-xl btn-outline text-xs font-semibold">${state.lang==="zh"?"订单与退款":"Orders & refunds"}</button><button type="button" id="u-export" class="float-right px-4 py-2 rounded-xl btn-outline text-xs font-semibold">CSV</button><h2 class="font-heading text-xl font-bold text-charcoal-950">${u.ledgerTitle}</h2><p class="text-sm text-charcoal-500 mt-1">${u.ledgerSub}</p></div>
             <div class="overflow-x-auto">
               <table class="w-full text-left border-collapse">
                 <thead><tr class="border-b border-cream-200 text-xs font-semibold text-charcoal-500"><th class="py-3 pr-4">Time / ID</th><th class="py-3 pr-4">Tool / Model</th><th class="py-3 pr-4">In / Cache Read / Out</th><th class="py-3 pr-4 text-right">Cost</th><th class="py-3 text-right">Tariff</th></tr></thead>
@@ -340,6 +340,7 @@
       for(const [id,fn] of Object.entries({'u-btn-topup':()=>openModal('topup'),'u-trial':()=>act('trial'),'u-btn-newkey':()=>act('deviceHelp'),'u-btn-newkey-2':()=>act('deviceHelp'),'u-dl-desk':()=>act('download'),'u-back-site':()=>act('site'),'u-copy-ref':()=>state.ref && navigator.clipboard.writeText(state.ref).catch(()=>showToast(state.ref))}))document.getElementById(id)?.addEventListener('click',fn);
       root.querySelectorAll('[data-rot-k]').forEach(b=>b.onclick=()=>act('deviceHelp'));
       root.querySelectorAll('[data-rev-k]').forEach(b=>b.onclick=()=>{if(confirm(state.lang==='zh'?'吊销此设备的密钥？':'Revoke this device key?'))act('revoke',{id:b.dataset.revK});});
+      document.getElementById('u-orders')?.addEventListener('click',()=>act('orders'));
       document.getElementById('u-export')?.addEventListener('click',()=>act('export'));
       if (state.userTab === 'overview') mountChart('user');
     }
@@ -389,7 +390,7 @@
       } else if (state.adminTab === 'pool') {
         content = `
           <article class="claude-card rounded-3xl p-6 sm:p-8 space-y-6 fade-in">
-            <div><h2 class="font-heading text-xl font-bold text-charcoal-950">${a.poolTitle}</h2><p class="text-sm text-charcoal-500 mt-1">${a.poolSub}</p></div>
+            <div><button type="button" id="a-channels" class="float-right px-4 py-2 rounded-xl btn-outline text-xs font-semibold">${state.lang==="zh"?"管理账号":"Manage accounts"}</button><h2 class="font-heading text-xl font-bold text-charcoal-950">${a.poolTitle}</h2><p class="text-sm text-charcoal-500 mt-1">${a.poolSub}</p></div>
             <div class="space-y-3.5">
               ${state.pools.map(p => `
                 <div class="p-5 rounded-2xl border border-cream-200 bg-cream-50/50 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -479,6 +480,7 @@
       root.querySelectorAll('[data-a-tab]').forEach(b => b.addEventListener('click', () => { state.adminTab = b.getAttribute('data-a-tab'); render(); }));
       document.getElementById('a-btn-publish')?.addEventListener('click',()=>act('download'));
       root.querySelectorAll('[data-resolve-tk]').forEach(b=>b.onclick=()=>act('review'));
+      document.getElementById('a-channels')?.addEventListener('click',()=>act('channels'));
       if (state.adminTab === 'profit') mountChart('admin');
     }
 

@@ -756,6 +756,11 @@ export async function exportData(options?: {
   return data
 }
 
+export async function getImportFormats(): Promise<string[]> {
+  const { data } = await apiClient.get<{types: string[]}>('/admin/accounts/data/formats')
+  return data.types
+}
+
 export async function importData(payload: {
   data: AdminDataPayload
   skip_default_group_bind?: boolean
@@ -1191,6 +1196,7 @@ export const accountsAPI = {
   previewFromCrs,
   syncFromCrs,
   exportData,
+  getImportFormats,
   importData,
   importCodexSession,
   createOpenAICodexPAT,

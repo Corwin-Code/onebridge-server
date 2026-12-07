@@ -77,6 +77,12 @@ function wireEntries(html) {
         policy.addEventListener('keydown', (e) => { if (e.key === 'Enter') visit(); });
       }`);
   page=page.replace(/(document\.getElementById\('btn-header-console'\)\.addEventListener\('click', \(\) => \{)[\s\S]*?\n    \}\);/, "$1 window.location.assign('"+api+"/dashboard'); });");
+  page=page.replaceAll("99.98% 在线","网关状态").replaceAll("99.98% Online","Gateway status")
+    .replace("生产边缘节点实时状态（示例数据）","生产网关状态").replace("Live Edge Node Status (Sample Data)","Production gateway status")
+    .replace("所有推理请求走独立隔离网关通道，实时透明结算。","网关健康页提供当前服务状态。")
+    .replace("All inference traffic runs on isolated gateway pools with real-time settlement.","The gateway health endpoint reports its current status.")
+    .replace("[md.statusR1, md.statusR2, md.statusR3].map(row", "[md.statusR1].map(row")
+    .replace('${md.statusOk}', '<a href="https://api.onebridge.site/health" target="_blank" rel="noopener">${state.lang==="zh"?"查看状态":"View status"}</a>');
   page=page.replace("experienceMode 仅控制","切换模式仅控制").replace("experienceMode only","The mode only");
   page=page.replace(/showToast\(md\.dlStarted \+ 'OneBridge-[^']+'\)/g,"window.location.assign('https://github.com/Corwin-Code/onebridge-desktop/releases')");
   page=page.replace("const landLangMenu = document.getElementById('landing-lang-menu');", `const languages=[{code:'zh',label:'简体中文'},{code:'en',label:'English'}];

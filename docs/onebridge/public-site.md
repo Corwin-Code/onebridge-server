@@ -55,3 +55,16 @@ python3 -B deploy/onebridge-site/verify.py --live --dir deploy/onebridge-site/di
 - [ ] 在 1440×900 与 390×844 逐项比对官网五个区域、桌面两种模式、用户与管理台。记录字体、窗标、三工具两列卡片、语言菜单关闭与持久化。单列实际账户数据、权限、未开放功能以及官网预览改用桌面原型造成的差异。
 - [ ] 在生成的静态站点、Vue dist 和桌面 dist 上运行 `python3 deploy/onebridge-site/scan-product.py <目录...>`。保留管理员授权可查的真实金额。未认证浏览器访问控制台必须由真实路由守卫引导登录。
 - [ ] 使用测试库验证 WorkBuddy Chat Completions 到 Responses 的工具及流式响应、最终出站封顶、冻结、计量回执、中断与撤销。新计价版本需单独审核启用。完成私有生产边缘双探针复核后记录请求编号。
+
+### 从真实应用入口复验
+
+先构建 Vue、Tauri 渲染器和静态站。在同一台装有 Chromium 的机器上执行以下命令。原型对照使用经核验的 Tailwind 3.4.17 浏览器版缓存。该文件仅在测试机加载。
+
+```sh
+node deploy/onebridge-site/product-smoke.mjs --site "$SITE_DIST" --vue backend/internal/web/dist --desktop "$DESKTOP_DIST" --browser "$CHROME_BIN" --out "$REPORT/entrypoints"
+node deploy/onebridge-site/compare-surfaces.cjs --site "$SITE_DIST" --desktop "$DESKTOP_DIST" --browser "$CHROME_BIN" --reference-runtime "$REFERENCE_TAILWIND_JS" --entrypoints "$REPORT/entrypoints" --out "$REPORT/visual"
+```
+
+浏览器使用合成账户访问实际前端入口及 Vue 路由守卫。Tauri 浏览器测试仅替换系统 IPC，文件写入与恢复由原生测试覆盖。截图和差异计数保存在指定目录，生产节点的 HTTP、授权与边缘回执另外采集。
+
+使用 Vite 开发服务或独立服务器镜像时，控制台从 `frontend/public/site-assets/` 加载本机资源。修改原型或业务字典后，运行 `python3 deploy/onebridge-site/console-assets.py "$SITE_DIST" --write` 保存离线编译结果。CI 逐字节核对这里和 Caddy 静态包内使用的版本。

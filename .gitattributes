@@ -32,3 +32,6 @@ deploy/onebridge-site/fonts/*.woff2 -text
 deploy/onebridge-site/landing-source.html -text -whitespace
 deploy/onebridge-site/console-source.html -text -whitespace
 deploy/onebridge-site/window/desktop-source.html -text -whitespace
+
+# Checked against the offline site build, including vendor license bytes.
+frontend/public/site-assets/** -text -whitespace

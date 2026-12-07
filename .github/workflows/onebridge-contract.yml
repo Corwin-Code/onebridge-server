@@ -39,6 +39,7 @@ jobs:
       - run: npm ci --prefix deploy/onebridge-site
       - run: node deploy/onebridge-site/build.mjs "$RUNNER_TEMP/site"
       - run: python3 deploy/onebridge-site/verify.py --dir "$RUNNER_TEMP/site"
+      - run: python3 deploy/onebridge-site/console-assets.py "$RUNNER_TEMP/site"
       - run: python3 deploy/onebridge-site/scan-product.py "$RUNNER_TEMP/site"
 
   onebridge-postgres:

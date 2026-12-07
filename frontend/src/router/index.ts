@@ -831,7 +831,7 @@ router.beforeEach(async (to, _from, next) => {
   const requiresAuth = to.meta.requiresAuth !== false // Default to true
   const requiresAdmin = to.meta.requiresAdmin === true
 
-  const legacyMoneyPaths = ['/dashboard','/keys','/usage','/redeem','/affiliate','/available-channels','/subscriptions','/purchase','/orders','/payment/qrcode','/payment/stripe','/payment/airwallex','/payment/stripe-popup']
+  const legacyMoneyPaths = ['/keys','/usage','/redeem','/affiliate','/available-channels','/subscriptions','/purchase','/orders','/payment/qrcode','/payment/stripe','/payment/airwallex','/payment/stripe-popup']
   if (authStore.user?.onebridge_managed !== undefined && legacyMoneyPaths.includes(to.path)) {
     try {
       const {data}=await api.get<{managed:boolean}>('/client/wallet-status')
