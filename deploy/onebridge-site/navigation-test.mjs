@@ -22,24 +22,27 @@ const downloads = [
 const mime={'.html':'text/html','.css':'text/css','.js':'application/javascript','.woff2':'font/woff2','.svg':'image/svg+xml','.png':'image/png'};
 let checked=0;
 try {
-  const context=await browser.newContext({permissions:['clipboard-read','clipboard-write']});
-  if (values.dir) {
-    const dir=resolve(values.dir);
-    await context.route(origin+'/**',async route=>{
-      const url=new URL(route.request().url());
-      const name=url.pathname.slice(1);
-      const filename=['','downloads','guide','pricing','privacy','terms'].includes(name)
-        ? (name || 'index')+(url.searchParams.get('lang')==='en'?'.en':'')+'.html'
-        : name.endsWith('/') ? name+'index.html' : name;
-      const file=resolve(dir,filename);
-      if (!file.startsWith(dir+sep)) return route.abort();
-      try { await route.fulfill({body:await readFile(file),contentType:mime[extname(file)] || 'application/octet-stream'}); }
-      catch { await route.fulfill({status:404}); }
-    });
-  }
   let member=false;
-  await context.route('https://api.onebridge.site/session-status.html',r=>r.fulfill({contentType:'text/html',
-    body:"<script>onmessage=e=>e.source.postMessage({type:'onebridge-session',authenticated:"+member+"},e.origin)</script>"}));
+  async function configure(context) {
+    if (values.dir) {
+      const dir=resolve(values.dir);
+      await context.route(origin+'/**',async route=>{
+        const url=new URL(route.request().url());
+        const name=url.pathname.slice(1);
+        const filename=['','downloads','guide','pricing','privacy','terms'].includes(name)
+          ? (name || 'index')+(url.searchParams.get('lang')==='en'?'.en':'')+'.html'
+          : name.endsWith('/') ? name+'index.html' : name;
+        const file=resolve(dir,filename);
+        if (!file.startsWith(dir+sep)) return route.abort();
+        try { await route.fulfill({body:await readFile(file),contentType:mime[extname(file)] || 'application/octet-stream'}); }
+        catch { await route.fulfill({status:404}); }
+      });
+    }
+    await context.route('https://api.onebridge.site/session-status.html',r=>r.fulfill({contentType:'text/html',
+      body:"<script>onmessage=e=>e.source.postMessage({type:'onebridge-session',authenticated:"+member+"},e.origin)</script>"}));
+  }
+  const context=await browser.newContext({permissions:['clipboard-read','clipboard-write']});
+  await configure(context);
   const page=await context.newPage(), errors=[];
   page.on('pageerror',error=>errors.push(error.message));
   const menu=page.locator('#btn-site-nav'), panel=page.locator('#site-nav-menu');
@@ -118,12 +121,7 @@ try {
     if (!values.screenshots) return;
     await page.locator('#page-preloader').waitFor({state:'hidden'});
     const iframe = page.locator('#desktop-example');
-    const box = await iframe.evaluate(el => {
-      const rect=el.getBoundingClientRect();
-      const y=rect.top+scrollY;
-      scrollTo({top:y-96,behavior:'instant'});
-      return {x:Math.round(rect.left+scrollX),y:Math.round(y),width:Math.floor(rect.width),height:Math.floor(rect.height)};
-    });
+    await iframe.evaluate(el=>scrollTo({top:el.getBoundingClientRect().top+scrollY-96,behavior:'instant'}));
     await page.waitForFunction(()=>{
       for(let el=document.querySelector('#desktop-example');el;el=el.parentElement) {
         if(Number(getComputedStyle(el).opacity)<0.999) return false;
@@ -133,6 +131,11 @@ try {
     await page.frameLocator('#desktop-example').locator('body').evaluate(async body=>{
       await body.ownerDocument.fonts.ready;
       await Promise.all(body.ownerDocument.getAnimations().filter(a=>Number.isFinite(a.effect?.getTiming().iterations)).map(a=>a.finished.catch(()=>{})));
+    });
+    const box=await iframe.evaluate(async el=>{
+      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+      const r=el.getBoundingClientRect();
+      return {x:Math.round(r.left+scrollX),y:Math.round(r.top+scrollY),width:Math.floor(r.width),height:Math.floor(r.height)};
     });
     const client=await context.newCDPSession(page);
     try {
@@ -191,24 +194,29 @@ try {
   }
   for (const scale of [1.25,1.5]) {
     const size={width:Math.floor(1280/scale),height:Math.floor(800/scale)};
-    const client=await context.newCDPSession(page);
-    await client.send('Emulation.setDeviceMetricsOverride',{...size,deviceScaleFactor:scale,mobile:false});
+    const scaled=await browser.newContext({viewport:size,deviceScaleFactor:scale});
+    await configure(scaled);
+    const display=await scaled.newPage();
     for (member of [false,true]) {
-      await page.goto(origin+'/?lang=zh');
-      await page.waitForFunction(role=>document.documentElement.dataset.session===role,member?'member':'guest');
-      assert.equal(await page.evaluate(()=>devicePixelRatio),scale);
-      const fits=await page.locator('#site-header').evaluate(header=>{
+      await display.goto(origin+'/?lang=zh');
+      await display.waitForFunction(role=>document.documentElement.dataset.session===role,member?'member':'guest');
+      assert.deepEqual(await display.evaluate(()=>[innerWidth,devicePixelRatio]),[size.width,scale]);
+      await display.locator('#page-preloader').waitFor({state:'hidden'});
+      await display.evaluate(()=>document.fonts.ready);
+      assert.equal(await display.locator('#site-nav-inline a:visible').count(),2);
+      const fits=await display.locator('#site-header').evaluate(header=>{
         const items=[...header.querySelectorAll(':scope > div > a,#site-nav-inline a,button')].filter(el=>el.offsetWidth);
         const boxes=items.map(el=>el.getBoundingClientRect()).sort((a,b)=>a.x-b.x);
         return items.every(el=>getComputedStyle(el).whiteSpace==='nowrap') &&
           boxes.every((r,i)=>r.x>=0 && r.right<=innerWidth+1 && (!i || r.x>=boxes[i-1].right-1));
       });
       assert.ok(fits,'navigation at 1280 physical pixels and '+scale+' scale');
-      await capture(page.locator('#site-header'),'1280-scale-'+scale+'-'+(member?'member':'guest'));
+      if(values.screenshots) await display.locator('#site-header').screenshot({path:resolve(values.screenshots,'1280-scale-'+scale+'-'+(member?'member':'guest')+'.png'),scale:'device',animations:'disabled'});
     }
-    await client.send('Emulation.clearDeviceMetricsOverride');
-    await client.detach();
+    await scaled.close();
   }
+  await page.goto(origin+'/?lang=zh');
+  await page.waitForFunction(()=>document.documentElement.dataset.session==='member');
   const dashboard='https://api.onebridge.site/dashboard';
   await page.route(dashboard,r=>r.fulfill({contentType:'text/html',body:'<main>Console</main>'}));
   await Promise.all([page.waitForURL(dashboard),page.locator('#btn-header-console').click()]);
