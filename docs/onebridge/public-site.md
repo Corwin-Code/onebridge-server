@@ -6,7 +6,7 @@
 
 | 构建输入 | SHA-256 |
 | --- | --- |
-| [完整 HTML 原稿](../../deploy/onebridge-site/landing-source.html) | `0ff3e50c750381f350ee75123063f6e5e6d4003a55288f8d80faabaf52884681` |
+| [完整 HTML 原稿](../../deploy/onebridge-site/landing-source.html) | `7b31d245195aba9b2f6104df44a540ae5f4b88fcfadb143c54ec6b08494aee96` |
 | [站点地图原稿](../../deploy/onebridge-site/sitemap-source.xml) | `904d08bc2c95878dc9c5e82512e44c1652b3dca2ebe42e443be0fa520ad7a46c` |
 
 首页直接由完整 HTML 原稿生成。构建从原稿提取 Tailwind 配置，用 3.4.17 CLI 扫描原稿，用保留颜色值的压缩器处理输出。默认颜色优化可能把带透明度的 RGB 转成有舍入误差的 HSL。原稿的样式表和编译样式的层叠顺序影响实际颜色。Lucide 0.460.0、Inter、Noto Sans SC 和 JetBrains Mono 从同源的 `/site-assets/` 加载。字体按原来字重与 Unicode 范围分片，许可证随包发布。核准时浏览器收到的原始字体 CSS 摘要是 `324daa32c5f3ed2176d450a259bf3f7e5665f4f8e76061688df0c9e6295a2fbe`。
@@ -19,7 +19,7 @@ node deploy/onebridge-site/build.mjs deploy/onebridge-site/dist
 python3 -B deploy/onebridge-site/verify.py --dir deploy/onebridge-site/dist
 ```
 
-构建保留原稿的 DOM、标题与正文、自定义样式、双语词典和 SVG。下载、在线率以及预览中的设备与金额沿用原稿展示值。正式控制台、登录、注册分别位于 API 域名的 `/dashboard`、`/login`、`/register`。页脚保留合规摘要弹窗，其标题可打开全文。两个独立合规页面沿用原稿页眉、页脚及双语切换。站点地图保留所交付 XML 的条目和更新时间，构建时统一其域名。
+构建复用原稿的布局、自定义样式、双语词典和 SVG。下载链接指向 OneBridge 桌面发行页，网关状态链接指向公开健康端点。嵌入预览和桌面包使用相同的窗口与配置预览。控制台、登录、注册分别位于 API 域名的 `/dashboard`、`/login`、`/register`。页脚合规摘要的标题可打开独立政策页。站点地图的条目和更新时间取自原稿，构建时统一域名。
 
 在 390 px 宽度下，原稿按断点收起状态和控制台按钮。1440 px 宽度下五个入口同排。真实发信、OAuth 授权、下载发行与商业可用性各自有独立的验收依据。新增合资格活动的默认赠额为 ¥5.00，等于 500,000,000 个赠额单位，仅用于站内技术验证、不可提现。[邀请试点运行手册](invitation-runbook.md)
 
