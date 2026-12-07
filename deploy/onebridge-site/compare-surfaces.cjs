@@ -72,7 +72,7 @@ const server=http.createServer((req,res)=>{
      await frame.locator(id).click();await p.keyboard.press('Escape');
      if(await l.isVisible())throw Error(surface+' Escape did not close menu');
      if(surface==='desktop'){await frame.locator('#d-mode-pro').click();await frame.locator('#d-cfg-wb').click();if(!await frame.locator('pre').textContent().then(t=>t.includes('/v1/chat/completions')))throw Error('WorkBuddy preview');}
-     if(surface==='landing'){await frame.locator('#mock-btn-pro').click();await frame.locator('[data-scenario="pro"]').first().waitFor();await frame.locator('#mock-btn-simple').click();await frame.locator('[data-scenario="simple"]').first().waitFor();}
+     if(surface==='landing'){await frame.locator('#mock-btn-pro').click();await frame.frameLocator('#desktop-example').locator('[data-request]').waitFor();await frame.locator('#mock-btn-simple').click();await frame.frameLocator('#desktop-example').getByRole('heading',{name:'WorkBuddy'}).waitFor();}
     }
     files.push(shots);await p.close();
    }

@@ -4,7 +4,13 @@
     "skipLibCheck": true,
     "module": "ESNext",
     "moduleResolution": "bundler",
-    "allowSyntheticDefaultImports": true
+    "allowSyntheticDefaultImports": true,
+    "target": "ES2022",
+    "outDir": "./node_modules/.cache/onebridge-vite"
   },
-  "include": ["vite.config.ts"]
+  "include": [
+    "vite.config.ts",
+    "publicLocaleLabels.ts",
+    "src/i18n/locales/*/admin/*.ts"
+  ]
 }

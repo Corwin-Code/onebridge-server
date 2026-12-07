@@ -152,28 +152,28 @@
     "Find OneBridge for your operating system and install your preferred tools."
   ],
   "pricing": [
-    "模型参考价",
-    "Model reference prices"
+    "OneBridge 官方价目表",
+    "OneBridge official pricing"
   ],
   "pricingIntro": [
     "人民币元 / 百万 Token。按输入、输出、缓存读取和写入分别列价。",
     "CNY per million tokens. Input, output, cache reads and writes are priced separately."
   ],
   "pricingNote": [
-    "按最近一次取得的目录采购报价乘以 2 测算。实际开通的模型与冻结价格可在控制台查看。",
-    "Reference prices use twice the latest available procurement quote. Your console shows the models and billing rates enabled for your account."
+    "以下为每百万 Token 的最终人民币单价。请求按发起时生效的价格结算。",
+    "Prices are final CNY amounts per million tokens. Each request uses the prices in effect when it starts."
   ],
   "pricingLimits": [
-    "横线表示缺少独立报价。Gemini 和 Grok 仅展示目录示例，尚未开放。所列 Gemini 线路仅供非编程场景。缓存折扣仅适用于实际回报的读取量。",
-    "A dash means no separate quote. Gemini and Grok are catalogue examples pending availability. The listed Gemini route is for non-coding use. Cache discounts apply only to reported reads."
+    "横线表示未单独报价。Gemini 和 Grok 尚未开放。缓存读取按服务回报的用量结算。",
+    "A dash means no separate price. Gemini and Grok are not available yet. Cache reads use reported usage."
   ],
   "guideAccount": [
     "注册与登录",
     "Create an account and sign in"
   ],
   "accountHelp": [
-    "输入邮箱，填写收到的六位验证码。开放注册时，首次验证会创建账号；已开启两步验证的账号还需输入验证器动态码。",
-    "Enter your email and the six-digit code. When registration is open, first verification creates your account. Accounts with two-factor authentication also enter an authenticator code."
+    "输入邮箱并验证六位验证码，或选择 GitHub、Google 登录。首次邮箱验证通过后按开放注册策略创建账号。已开启两步验证的账号还需验证动态码。",
+    "Enter your email and six-digit code or sign in with GitHub or Google. First verification creates your account when registration is open. Accounts with two-factor authentication also verify their authenticator code."
   ],
   "guideTools": [
     "接通工具",
@@ -188,8 +188,8 @@
     "Find your first charge"
   ],
   "useHelp": [
-    "在已接通的工具中发出一次请求。网页控制台的透明账单会列出请求、模型、可用的 Token 明细和实扣金额。流式响应结算前可能仍有冻结。",
-    "Make a request in your connected tool, then open the usage ledger for its model, reported tokens and charge. A hold may remain while a streamed request settles."
+    "在已接通的工具中发出一次请求。OneBridge 推理集群按原生模型服务返回的用量结算。在透明账单中可查看输入、缓存读取、输出 Token 和人民币费用。流式请求结束后完成结算。",
+    "Make a request in a connected tool. The OneBridge inference cluster settles the usage reported by the native model service. The ledger shows input, cache reads, output and the final CNY charge when the request settles."
   ],
   "guideMoney": [
     "充值、发票与返佣",
@@ -215,9 +215,10 @@
     "打开控制台",
     "Open console"
   ],
+  "codexDesktopApp": {"zh": "Codex 桌面端", "en": "Codex desktop app"},
   "desktopApp": [
-    "桌面客户端",
-    "Desktop app"
+    "OneBridge 桌面客户端",
+    "OneBridge Desktop"
   ],
   "pendingPackage": [
     "签名安装包待发布",
@@ -332,11 +333,59 @@
     "Find OneBridge for your operating system and install your preferred tools."
   ],
   "pricingTitle": [
-    "模型参考价 · OneBridge",
-    "Model reference prices · OneBridge"
+    "OneBridge 官方价目表",
+    "OneBridge official pricing"
   ],
   "pricingDesc": [
     "人民币元 / 百万 Token。按输入、输出、缓存读取和写入分别列价。",
     "CNY per million tokens. Input, output, cache reads and writes are priced separately."
+  ],
+  "contents": [
+    "章节目录",
+    "Contents"
+  ],
+  "companion": [
+    "配套工具安装",
+    "Install companion tools"
+  ],
+  "copyCommand": [
+    "复制命令",
+    "Copy command"
+  ],
+  "copiedCommand": [
+    "已复制",
+    "Copied"
+  ],
+  "manualCopy": [
+    "请选择命令并复制",
+    "Select the command to copy it"
+  ],
+  "osSelect": [
+    "选择系统",
+    "Choose a platform"
+  ],
+  "mirror": [
+    "大陆网络可使用 npm 镜像，本次命令仅指定此次安装的地址。",
+    "For mainland networks, use the npm mirror for this installation."
+  ],
+  "buddyLocal": [
+    "优先选择腾讯国内官方下载。以下命令可下载官方归档的 5.11.3 安装包，下载完成后打开文件安装。",
+    "Use the current Tencent download, or download the official archived 5.11.3 installer with a command below and open the file."
+  ],
+  "openInstaller": [
+    "打开系统下载页",
+    "Open the download page"
+  ],
+  "claudeOther": [
+    "Claude 桌面应用",
+    "Claude desktop app"
+  ],
+  "downloadCurrent": [
+    "下载所选系统的安装包",
+    "Download for this platform"
+  ],
+  "npmMirror": [
+    "npm 国内镜像",
+    "npm mirror · CN"
   ]
 }

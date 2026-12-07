@@ -64,7 +64,7 @@ def inspect_html(body, path, lang):
     linked = re.search(r'<script type="application/ld\+json">(.*?)</script>', html, re.S)
     require(linked and json.loads(linked.group(1))["@type"] == "Person", f"{path} JSON-LD")
     if path == "/":
-        for control in ("btn-header-login", "btn-header-signup"):
+        for control in ("btn-header-login", "btn-header-signup", "btn-header-console"):
             buttons = doc.attributes("button", id=control)
             require(len(buttons) == 1 and "hidden" in buttons[0], f"initial visibility of {control}")
         hero = re.search(r'<button\b[^>]*\bid="btn-hero-trial"[^>]*>(.*?)</button>', html, re.S)

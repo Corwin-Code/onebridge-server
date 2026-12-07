@@ -407,7 +407,7 @@ describe('PaymentView recharge rate preview', () => {
       usd: '0.50',
     })
     expect(en.payment.rechargeRatePreview).toBe('Current rate: 1 {currency} = {usd} USD')
-    expect(zh.payment.rechargeRatePreview).toBe('当前倍率：1 {currency} = {usd} USD')
+    expect(zh.payment.rechargeRatePreview).toBe('兑换关系：1 {currency} = {usd} USD')
   })
 })
 

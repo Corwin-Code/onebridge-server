@@ -90,7 +90,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { marked } from 'marked'
 import DOMPurify from 'dompurify'
@@ -100,8 +100,6 @@ import { getLocale } from '@/i18n'
 import { sanitizeUrl } from '@/utils/url'
 import { useAppStore } from '@/stores/app'
 import type { LoginAgreementDocument } from '@/types'
-import zhAdminCompliance from '../../../../docs/onebridge/admin-compliance.zh.md?raw'
-import enAdminCompliance from '../../../../docs/onebridge/admin-compliance.en.md?raw'
 
 type LegalDocumentIcon = 'document' | 'shield' | 'globe' | 'cog'
 
@@ -119,6 +117,19 @@ marked.setOptions({
 
 const documentId = computed(() => String(route.params.documentId || ''))
 const isAdminComplianceDocument = computed(() => documentId.value === 'admin-compliance')
+const policyText = ref('')
+watch(() => [isAdminComplianceDocument.value, getLocale()] as const, async ([needed, locale], _, onCleanup) => {
+  let current = true
+  onCleanup(() => { current = false })
+  policyText.value = ''
+  if (!needed) return
+  try {
+    const doc = locale === 'zh'
+      ? await import('../../../../docs/onebridge/admin-compliance.zh.md?raw')
+      : await import('../../../../docs/onebridge/admin-compliance.en.md?raw')
+    if (current) policyText.value = doc.default
+  } catch { if (current) loadError.value = true }
+}, {immediate:true})
 const documents = computed(() => settings.value?.login_agreement_documents ?? [])
 const siteName = computed(() => settings.value?.site_name || 'OneBridge')
 const siteLogo = computed(() => sanitizeUrl(settings.value?.site_logo || '', {
@@ -137,7 +148,7 @@ const currentDocument = computed<LoginAgreementDocument | null>(() => {
     return {
       id: 'admin-compliance',
       title: t('adminCompliance.title'),
-      content_md: getLocale() === 'zh' ? zhAdminCompliance : enAdminCompliance
+      content_md: policyText.value
     }
   }
   const id = documentId.value

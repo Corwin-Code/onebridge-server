@@ -12,6 +12,8 @@ PATTERNS = {
     "retired tool in product copy": re.compile(r"(?<=>)\s*Cursor\s*(?=<)|(?:Claude Code|Codex|WorkBuddy)\s*[/·、,&]\s*Cursor\b|\bCursor IDE\b"),
 }
 
+PUBLIC_WORDS = re.compile(r"上游|采购|倍率|开通线路|第三方供应商")
+
 def scan(root):
     count = 0
     if not root.is_dir():
@@ -27,6 +29,12 @@ def scan(root):
             continue
         count += 1
         text = f.read_text(encoding="utf-8")
+        # Privileged Vue resources have separate entry points. The ordinary console
+        # renderer, website, desktop and shared Vue chunks must all pass this check.
+        privileged = relative.startswith("assets/") and re.match(
+            r"(?:admin-locale-(?:zh|en)|admin-compliance-document|SettingsView)-[A-Za-z0-9_-]+\.js$", f.name)
+        if not privileged and PUBLIC_WORDS.search(text):
+            raise ValueError(f"internal operating terminology in {relative}")
         for name, pattern in PATTERNS.items():
             if pattern.search(text):
                 raise ValueError(f"{name} in {relative}")

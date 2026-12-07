@@ -19,3 +19,8 @@ declare module '*.md?raw' {
   const content: string
   export default content
 }
+
+declare module 'virtual:onebridge-shared-labels/*' {
+  const labels: Record<string, unknown>
+  export default labels
+}

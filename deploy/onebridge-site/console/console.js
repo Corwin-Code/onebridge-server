@@ -37,25 +37,25 @@
           keysTitle: '设备与 API 密钥管理',
           keysSub: '单台设备独立绑定密钥，支持随时轮换或即时吊销，互不影响',
           tariffsTitle: '公开透明价目表',
-          tariffsSub: '无汇率暗箱、无神秘倍率；请求发起时刻锁定 tariff_version',
+          tariffsSub: '请求按发起时生效的 OneBridge 官方价目表结算。',
           refTitle: '邀请好友共同使用 OneBridge',
           refSub: '邀请链接及已关联的注册人数',
           copyCode: '复制邀请链接'
         },
         a: {
           navProfit: '营收与毛利',
-          navPool: '上游账号池',
+          navPool: '模型账号池',
           navRouting: '线路与风控策略',
           navUsers: '用户与赠额',
           navSync: '客户端发布与价目',
           navTickets: '工单与诊断',
           revMonth: '本月总营收',
-          costMonth: '上游采购成本',
+          costMonth: '模型服务成本',
           margin: '净毛利 / 毛利率',
           activeUsers: '近 7 日活跃开发者',
-          chartTitle: '近 7 日平台营收 vs 上游成本',
-          chartSub: '实扣账本与上游逐笔对账汇总 · 单位：人民币（元）',
-          poolTitle: '上游通道与并发健康度',
+          chartTitle: '近 7 日平台营收 vs 模型服务成本',
+          chartSub: '实扣账本与模型服务逐笔对账汇总 · 单位：人民币（元）',
+          poolTitle: '服务通道与并发健康度',
           poolSub: '加州生产边缘节点实时路由状态，按当前发布的计价版本显示',
           routingTitle: '协议路由与低余额保护策略',
           routingSub: '控制 Messages / Responses 粘性会话与低余额并发封顶策略',
@@ -96,25 +96,25 @@
           keysTitle: 'Devices & API Keys',
           keysSub: 'Isolated per-device keys—rotate or revoke any machine independently',
           tariffsTitle: 'Transparent Public Tariffs',
-          tariffsSub: 'Zero hidden markups; tariff_version is locked at request start',
+          tariffsSub: 'Each request uses the OneBridge prices in effect when it starts.',
           refTitle: 'Invite Builders to OneBridge',
           refSub: 'Your invitation link and the number of referred accounts',
           copyCode: 'Copy Invite Link'
         },
         a: {
           navProfit: 'Revenue & Margin',
-          navPool: 'Upstream Pools',
+          navPool: 'Model service accounts',
           navRouting: 'Routing & Guardrails',
           navUsers: 'Users & Grants',
           navSync: 'Releases & Tariffs',
           navTickets: 'Support & Diagnostics',
           revMonth: 'Monthly Revenue',
-          costMonth: 'Upstream Cost',
+          costMonth: 'Model service cost',
           margin: 'Net Margin / Rate',
           activeUsers: '7-Day Active Devs',
-          chartTitle: '7-Day Platform Revenue vs. Upstream Cost',
+          chartTitle: '7-Day Platform Revenue vs. Model service cost',
           chartSub: 'Reconciled against immutable ledger · Currency: CNY',
-          poolTitle: 'Upstream Channels & Concurrency Health',
+          poolTitle: 'Model services & Concurrency Health',
           poolSub: 'Channel status for each published tariff version',
           routingTitle: 'Protocol Routing & Low-Balance Guardrails',
           routingSub: 'Manage sticky session_id routing and low-balance (≤ ¥5) concurrency caps',
@@ -297,7 +297,7 @@
       } else if (state.userTab === 'tariffs') {
         content = `
           <article class="claude-card rounded-3xl p-6 sm:p-8 space-y-6 fade-in">
-            <div><h2 class="font-heading text-xl font-bold text-charcoal-950">${u.tariffsTitle}</h2><a class="text-tealcta-700 underline" href="https://onebridge.site/pricing" target="_blank" rel="noopener">${label('查看模型参考价和长上下文档位','View reference prices and long-context rates')}</a><p class="text-sm text-charcoal-500 mt-1">${label('本账户已开通线路的执行价','Billing rates for routes available to this account')}</p></div>
+            <div><h2 class="font-heading text-xl font-bold text-charcoal-950">${u.tariffsTitle}</h2><a class="text-tealcta-700 underline" href="https://onebridge.site/pricing" target="_blank" rel="noopener">${label('查看模型参考价和长上下文档位','View reference prices and long-context rates')}</a><p class="text-sm text-charcoal-500 mt-1">${label('本账号适用的人民币单价','CNY prices for this account')}</p></div>
             <div class="overflow-x-auto">
               <table class="w-full text-left border-collapse">
                 <thead><tr class="border-b border-cream-200 text-xs font-semibold text-charcoal-500"><th class="py-3 pr-4">Model</th><th class="py-3 pr-4 text-right">Input (/1M)</th><th class="py-3 pr-4 text-right">Cache Read</th><th class="py-3 pr-4 text-right">Output (/1M)</th><th class="py-3 text-right">Version</th></tr></thead>
@@ -449,7 +449,7 @@
             <div><h2 class="font-heading text-xl font-bold text-charcoal-950">${a.routingTitle}</h2><p class="text-sm text-charcoal-500 mt-1">${a.routingSub}</p></div>
             <div class="space-y-3.5">
               ${[
-                { key: 'stickySession', zh: '粘性会话路由（session_id 锚定上游节点）', en: 'Sticky Session Routing (Pin upstream via session_id)' },
+                { key: 'stickySession', zh: '粘性会话路由（session_id 锚定边缘加速节点）', en: 'Sticky Session Routing (Pin an edge node via session_id)' },
                 { key: 'lowBalCap', zh: '低余额与体验金保护（≤ ¥5 并发限制为 1，输出封顶 4096）', en: 'Low-Balance & Trial Guardrail (≤ ¥5 concurrency=1, 4096 cap)' },
                 { key: 'strictFreeze', zh: '严格预冻结账本（ε = 0，余额不足立即拒绝）', en: 'Strict Pre-Freeze Ledger (ε = 0, reject on insufficient funds)' }
               ].map(g => `
@@ -534,7 +534,7 @@
           ]
         : [
             { label: state.lang === 'zh' ? '平台营收 (¥)' : 'Revenue (¥)', data: state.daily.map(d=>d.spent_units==null?null:Number(d.spent_units)/1e8), borderColor: '#0F766E', backgroundColor: 'rgba(15,118,110,.08)', borderWidth: 2.5, fill: true, tension: 0.35 },
-            { label: state.lang === 'zh' ? '上游成本 (¥)' : 'Upstream Cost (¥)', data: state.daily.map(d=>d.cost_units==null?null:Number(d.cost_units)/1e8), borderColor: '#D97757', borderWidth: 2, borderDash: [5, 4], fill: false, tension: 0.35 }
+            { label: state.lang === 'zh' ? '模型服务成本 (¥)' : 'Model service cost (¥)', data: state.daily.map(d=>d.cost_units==null?null:Number(d.cost_units)/1e8), borderColor: '#D97757', borderWidth: 2, borderDash: [5, 4], fill: false, tension: 0.35 }
           ];
       activeChart = new Chart(canvas.getContext('2d'), {
         type: 'line',

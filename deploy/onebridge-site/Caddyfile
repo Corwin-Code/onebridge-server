@@ -68,7 +68,7 @@
 			respond "{}"
 		}
 	}
-	@installer path /installers/OneBridge-macOS-universal.dmg /installers/OneBridge-windows-x64.msi
+	@installer path /installers/OneBridge-macOS-universal.dmg /installers/OneBridge-windows-x64.exe /installers/OneBridge-windows-x64.msi
 	handle @installer {
 		root * /srv/onebridge
 		header Content-Disposition attachment
