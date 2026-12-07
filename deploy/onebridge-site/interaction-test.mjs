@@ -22,8 +22,25 @@ try {
   const press = sel => page.locator(sel).click();
   const eqText = async (sel,str) => assert.equal(await page.locator(sel).innerText(),str);
   const folded = () => page.locator("#modal-overlay").isHidden();
+  const sessionUrl = api + "/session-status.html";
+  const slowFrame = route => route.fulfill({contentType:"text/html",body:"<title>Waiting for session</title>"});
+  await page.route(sessionUrl, slowFrame);
+  await open("/");
+  await eqText("#btn-hero-trial","控制台");
+  // A slow identity check used to switch the page to guest after 4.5 seconds.
+  await page.waitForFunction(() => performance.now() > 5000);
+  assert.ok(await page.locator("#btn-header-signup").isHidden());
+  assert.ok(await page.locator("#btn-header-login").isHidden());
+  await eqText("#btn-hero-trial","控制台");
+  const dashboard = api + "/dashboard";
+  await page.route(dashboard, r => r.fulfill({contentType:"text/html",body:"<title>Console</title>"}));
+  await Promise.all([page.waitForURL(dashboard),press("#btn-hero-trial")]);
+  await page.unroute(dashboard);
+  await page.unroute(sessionUrl,slowFrame);
   await open("/");
   await page.locator("#btn-header-login").waitFor({state:"visible"});
+  await eqText("#btn-hero-trial","注册领取体验金");
+  checked.push("pending session opens the console and confirmed guests see signup");
   const controls=["#btn-status","#btn-lang-toggle","#btn-header-console","#btn-header-login","#btn-header-signup"];
   const boxes=await Promise.all(controls.map(s=>page.locator(s).boundingBox()));
   assert.ok(boxes.every((b,i)=>b && (!i || b.x >= boxes[i-1].x+boxes[i-1].width-1)));

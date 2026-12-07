@@ -17,6 +17,13 @@ export function renderResource(kind, lang, prices, copy) {
     const installers=[['macOS (Universal)','/installers/OneBridge-macOS-universal.dmg'],['Windows (x64)','/installers/OneBridge-windows-x64.msi']];
     const slots=installers.map(([name,url])=>'<div class="claude-well rounded-2xl p-5 space-y-2"><h3 class="font-bold">'+name+'</h3><span data-package-status>'+text('pendingPackage')+'</span><a hidden data-package="'+url+'" download class="text-tealcta-700 underline">'+text('directDownload')+'</a></div>').join('');
     content=card('desktopApp','<div class="grid grid-cols-1 sm:grid-cols-2 gap-4">'+slots+'</div>')+
+      card('claudeDesktop','<div class="flex flex-wrap gap-x-5 gap-y-2">'+[
+        link('https://claude.ai/api/desktop/darwin/universal/dmg/latest/redirect','macUniversal'),
+        link('https://claude.ai/api/desktop/win32/x64/setup/latest/redirect','winX64'),
+        link('https://claude.ai/api/desktop/win32/arm64/setup/latest/redirect','winArm64'),
+        link('https://apps.microsoft.com/detail/9P6K58THS811','microsoftStore'),
+        link('https://claude.com/download','claudeDownloads')
+      ].join('')+'</div><p>'+link('https://formulae.brew.sh/cask/claude','macHomebrew')+' · <code>brew install --cask claude</code></p>')+
       card('claudeTool',link('https://code.claude.com/docs/en/setup','officialSetup')+para('claudeAlternative')+'<code>brew install --cask claude-code</code><br><code>winget install Anthropic.ClaudeCode</code>')+
       card('codexTool',link('https://developers.openai.com/codex/app/','desktopApp')+' · '+link('https://developers.openai.com/codex/cli/','officialSetup')+para('codexAlternative')+'<code>npm install -g @openai/codex</code>')+
       card('buddyTool',link('https://www.workbuddy.cn/','officialDownload')+' · '+link('https://www.codebuddy.cn/docs/workbuddy/Download-History','versionArchive'));

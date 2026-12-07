@@ -41,6 +41,15 @@ jobs:
       - run: python3 deploy/onebridge-site/verify.py --dir "$RUNNER_TEMP/site"
       - run: python3 deploy/onebridge-site/console-assets.py "$RUNNER_TEMP/site"
       - run: python3 deploy/onebridge-site/scan-product.py "$RUNNER_TEMP/site"
+      - name: Check responsive navigation and desktop download links
+        working-directory: deploy/onebridge-site
+        run: |
+          if command -v google-chrome >/dev/null; then
+            node navigation-test.mjs --dir "$RUNNER_TEMP/site" --browser "$(command -v google-chrome)"
+          else
+            ./node_modules/.bin/playwright-core install --with-deps --only-shell chromium
+            node navigation-test.mjs --dir "$RUNNER_TEMP/site"
+          fi
 
   onebridge-postgres:
     runs-on: ubuntu-24.04
