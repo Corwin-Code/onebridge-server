@@ -43,6 +43,7 @@ class Metadata(HTMLParser):
 def inspect_html(body, path, lang):
     html = body.decode("utf-8")
     require(not BLOCKED.search(html), f"{path} contains an excluded term")
+    require(not re.search(r'>\s*undefined\s*<', html), f"{path} {lang} has a missing translation")
     doc = Metadata()
     doc.feed(html)
     url = "https://" + APEX + path

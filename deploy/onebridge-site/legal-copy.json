@@ -215,7 +215,10 @@
     "打开控制台",
     "Open console"
   ],
-  "codexDesktopApp": {"zh": "Codex 桌面端", "en": "Codex desktop app"},
+  "codexDesktopApp": [
+    "Codex 桌面端",
+    "Codex desktop app"
+  ],
   "desktopApp": [
     "OneBridge 桌面客户端",
     "OneBridge Desktop"
