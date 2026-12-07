@@ -78,6 +78,11 @@ try {
         assert.deepEqual(await page.locator('#site-nav-inline a').evaluateAll(a=>a.map(x=>x.getAttribute('href'))),['#why','#desktop','#pricing','#faq','/guide','/downloads']);
         assert.ok(await header.locator('a,button').evaluateAll(items=>items.every(el=>el.classList.contains('whitespace-nowrap') && el.classList.contains('shrink-0'))));
         if (width<1280) {
+          if (width>=768) {
+            const trigger=await menu.boundingBox();
+            const crossPage=await header.locator('a[href="/guide"]').first().boundingBox();
+            assert.ok(trigger.x+trigger.width<=crossPage.x,'chapter menu precedes cross-page links');
+          }
           await menu.click();
           assert.equal(await menu.getAttribute('aria-expanded'),'true');
           assert.equal(await destinations.count(),6);
