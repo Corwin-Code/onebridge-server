@@ -36,6 +36,12 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/home',
     name: 'Home',
+    beforeEnter: () => {
+      if (window.location.hostname === 'api.onebridge.site') {
+        window.location.replace('https://onebridge.site/' + window.location.search + window.location.hash)
+        return false
+      }
+    },
     component: () => import('@/views/HomeView.vue'),
     meta: {
       requiresAuth: false,
@@ -55,7 +61,7 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/register',
     name: 'Register',
-    component: () => import('@/views/auth/RegisterView.vue'),
+    component: () => import('@/views/auth/WebRegisterView.vue'),
     meta: {
       requiresAuth: false,
       title: 'Register',

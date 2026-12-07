@@ -13,6 +13,7 @@ try {
   page.setDefaultTimeout(15000);
   page.on("pageerror", e => errors.push(e.message));
   page.on("console", msg => { if (msg.type() === "error") errors.push(msg.text()); });
+  await page.route(api+'/session-status.html',r=>r.fulfill({contentType:'text/html',body:"<script>onmessage=e=>e.source.postMessage({type:'onebridge-session',authenticated:false},e.origin)</script>"}));
   const open = async path => {
     const response = await page.goto(root + path, {waitUntil:"load",timeout:60000});
     assert.equal(response.status(),200);
@@ -22,6 +23,7 @@ try {
   const eqText = async (sel,str) => assert.equal(await page.locator(sel).innerText(),str);
   const folded = () => page.locator("#modal-overlay").isHidden();
   await open("/");
+  await page.locator("#btn-header-login").waitFor({state:"visible"});
   const controls=["#btn-status","#btn-lang-toggle","#btn-header-console","#btn-header-login","#btn-header-signup"];
   const boxes=await Promise.all(controls.map(s=>page.locator(s).boundingBox()));
   assert.ok(boxes.every((b,i)=>b && (!i || b.x >= boxes[i-1].x+boxes[i-1].width-1)));
@@ -45,21 +47,17 @@ try {
   await press("#btn-lang-toggle"); await press('[data-land-lang="en"]');
   assert.equal(await page.locator("html").getAttribute("lang"),"en");
   await page.reload({waitUntil:"load"});await eqText("#lang-toggle-label","English");
-  const preview = page.frameLocator("#desktop-mockup iframe");
-  await press("#mock-btn-pro"); await preview.locator('[data-tab="providers"]').waitFor();
-  assert.ok(await page.locator("#mock-btn-pro").evaluate(b=>b.classList.contains("bg-charcoal-950")));
-  await preview.locator("#d-mode-simple").click();
-  await page.waitForFunction(()=>document.querySelector("#mock-btn-simple").getAttribute("aria-pressed")==="true");
-  assert.ok(await page.locator("#mock-btn-simple").evaluate(b=>b.classList.contains("bg-charcoal-950")));
-  await press("#mock-btn-simple"); await preview.locator("#d-cfg-wb").click();
-  assert.match(await preview.locator("pre").innerText(), /chat\/completions/);
-  for (const [id,rate] of [["sonnet",21.6],["opus",108],["codex",18]]) {
-    await press("#model-"+id);
+  const preview=page.locator('#desktop-mockup');
+  assert.equal(await preview.locator('iframe').count(),0);
+  await press('#mock-btn-pro');await preview.locator('[data-scenario="pro"]').first().waitFor();
+  await press('#mock-btn-simple');await preview.locator('[data-scenario="simple"]').first().waitFor();
+  for (const [id,rate,read] of [["claude-fable-5-2",20,.5],["claude-opus-5-5",10,.5],["gpt-6.2-astra",3.2,.16],["gemini-4-neon",3.9,.195],["grok-4.7",1.08,.27]]) {
+    await press('[data-model="'+id+'"]');
     for(const key of ["Home","End"]){
       await page.locator("#calc-m-slider").focus();await page.keyboard.press(key);
       await page.locator("#calc-c-slider").focus();await page.keyboard.press(key);
       const [v,ratio] = await page.evaluate(()=>["calc-m-slider","calc-c-slider"].map(s=>Number(document.getElementById(s).value)));
-      const base=v*rate, cost=base*(1-ratio/100+ratio/100*0.1);
+      const base=v*rate, cost=v*((1-ratio/100)*rate+ratio/100*read);
       await eqText("#res-official","¥"+base.toFixed(1));await eqText("#res-ours","¥"+cost.toFixed(1));
       await eqText("#res-saved","¥"+(base-cost).toFixed(1));
     }
@@ -67,28 +65,18 @@ try {
   await press('[data-faq-idx="1"]');
   assert.ok(await page.locator('[data-faq-idx="1"] + div').isVisible());
   await press('[data-faq-idx="1"]');assert.equal(await page.locator('[data-faq-idx="1"] + div').count(),0);
-  checked.push("language persistence, both desktop modes, three model estimates at both slider limits, FAQ");
+  checked.push("language persistence, both desktop modes, five model estimates at both slider limits, FAQ");
 
-  for (const id of ["btn-status","btn-hero-dl","btn-cta-support","btn-open-privacy","btn-open-terms","btn-header-login","btn-header-signup"]) {
+  for (const id of ["btn-status","btn-cta-support","btn-open-privacy","btn-open-terms"]) {
     await press("#"+id);assert.ok(!await folded());await page.keyboard.press("Escape");assert.ok(await folded());
   }
-  // Capture the actual browser navigation from the modal. No real mail, account, or OAuth session is created.
-  for(const [entry,button,path] of [["login","#m-login-form button[type=submit]","/login"],["signup","#m-login-form button[type=submit]","/register"],["login","#m-oauth-gh","/api/v1/auth/oauth/github/start"],["login","#m-oauth-gg","/api/v1/auth/oauth/google/start"]]){
-    await open("/");await press("#btn-header-"+entry);
-    if(button.includes("submit")) await page.locator("#m-login-form input").fill("visual-test@example.invalid");
-    let seen;
-    await page.route(api+path,route=>{
-      seen=route.request();return route.fulfill({status:200,contentType:"text/html",body:"<!doctype html><title>Navigation captured</title>"});
-    });
-    await Promise.all([page.waitForURL(api+path),press(button)]);
-    await page.unroute(api+path);
-    assert.equal(seen.method(),"GET");assert.equal(seen.postData(),null);assert.equal(seen.url(),api+path);
+  for(const [id,destination] of [['btn-header-login',api+'/login'],['btn-header-signup',api+'/register'],['btn-header-console',api+'/dashboard'],['btn-hero-dl',root+'/downloads']]){
+    await open('/');
+    await page.route(destination,r=>r.fulfill({contentType:'text/html',body:'<title>Destination</title>'}));
+    await Promise.all([page.waitForURL(destination),press('#'+id)]);
+    await page.unroute(destination);
   }
-  await open("/");
-  await page.route(api+"/dashboard",route=>route.fulfill({status:200,contentType:"text/html",body:"<title>Dashboard</title>"}));
-  await Promise.all([page.waitForURL(api+"/dashboard"),press("#btn-header-console")]);
-  checked.push("five real gateway destinations captured; no credentials or email sent");
-
+  checked.push("direct login, signup, console and download navigation");
   for (const path of ["/privacy","/terms"]){
     await open("/");
     await press(path==="/privacy"?"#btn-open-privacy":"#btn-open-terms");
@@ -103,10 +91,10 @@ try {
   }
   await page.setViewportSize({width:390,height:844});
   await open("/?lang=zh");
-  assert.ok(await page.locator("#btn-status").isHidden());assert.ok(await page.locator("#btn-header-console").isHidden());
+  assert.ok(await page.locator("#btn-status").isHidden());assert.ok(await page.locator("#btn-header-console").isVisible());
   assert.ok(await page.locator("#btn-header-signup").isVisible());
   await press("#btn-lang-toggle");await press('[data-land-lang="en"]');await eqText("#lang-toggle-label","English");
-  await press("#mock-btn-pro");await press('#model-codex');await press('[data-faq-idx="1"]');
+  await press("#mock-btn-pro");await press('[data-model="gpt-6.2-astra"]');await press('[data-faq-idx="1"]');
   checked.push("independent bilingual policy routes, original mobile breakpoints and interactions");
   assert.deepEqual(errors,[]);
   console.log(JSON.stringify({target:args.target,passed:checked,consoleErrors:errors.length}));

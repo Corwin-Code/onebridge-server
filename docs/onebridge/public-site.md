@@ -6,8 +6,8 @@
 
 | 构建输入 | SHA-256 |
 | --- | --- |
-| [完整 HTML 原稿](../../deploy/onebridge-site/landing-source.html) | `7b31d245195aba9b2f6104df44a540ae5f4b88fcfadb143c54ec6b08494aee96` |
-| [站点地图原稿](../../deploy/onebridge-site/sitemap-source.xml) | `904d08bc2c95878dc9c5e82512e44c1652b3dca2ebe42e443be0fa520ad7a46c` |
+| [完整 HTML 原稿](../../deploy/onebridge-site/landing-source.html) | `5762bd7c8ea8ac16a43f74a06fa6a9dc06b60452fc48f9816ab6f7f43b49501f` |
+| [站点地图原稿](../../deploy/onebridge-site/sitemap-source.xml) | `7e4e2d2d60da1d8e09dbb80f4d60968caf32c703053a3de29c29ed7a62ca14a5` |
 
 首页直接由完整 HTML 原稿生成。构建从原稿提取 Tailwind 配置，用 3.4.17 CLI 扫描原稿，用保留颜色值的压缩器处理输出。默认颜色优化可能把带透明度的 RGB 转成有舍入误差的 HSL。原稿的样式表和编译样式的层叠顺序影响实际颜色。Lucide 0.460.0、Inter、Noto Sans SC 和 JetBrains Mono 从同源的 `/site-assets/` 加载。字体按原来字重与 Unicode 范围分片，许可证随包发布。核准时浏览器收到的原始字体 CSS 摘要是 `324daa32c5f3ed2176d450a259bf3f7e5665f4f8e76061688df0c9e6295a2fbe`。
 
@@ -38,7 +38,7 @@ python3 -B deploy/onebridge-site/verify.py --live --dir deploy/onebridge-site/di
 ## 加州部署与回滚
 
 1. 核对当前生产 Caddyfile 摘要、静态软链接及应用镜像。在节点受限备份目录保存旧 Caddyfile 与旧链接目标。
-2. 将干净构建的六份 HTML、站点地图、爬虫规则、图标、分享图和 `site-assets/` 安装至 `site/releases/<release>/`。逐文件比较 SHA-256。Caddy 容器从 `/srv/onebridge/current` 读文件，配置与凭据存放在公开文件集之外。
+2. 将干净构建的六个页面的十二份中英文 HTML、站点地图、爬虫规则、图标、分享图和 `site-assets/` 安装至 `site/releases/<release>/`。逐文件比较 SHA-256。Caddy 容器从 `/srv/onebridge/current` 读文件，配置与凭据存放在公开文件集之外。
 3. 用生产 Caddy v2.11.9 对候选文件执行 `caddy validate --adapter caddyfile --config <candidate>`。网关保留 HTTPS 的 `expected_underscore_headers session_id`、`flush_interval -1`、既有上游目标和转发头配置。首页资源使用专用路径，Vue 控制台继续使用自己的资源路径。
 4. 保留单文件 bind mount 的 inode，写入并回读容器中的 `/etc/caddy/Caddyfile`，再次校验后平滑重载。新资源路由先就绪，再用同一文件系统上的相对软链接原子切换静态版本。全程采样 API 健康检查。出现异常时恢复旧链接和备份配置，校验并重载。
 5. 对两个域名验证页面、Content-Type、安全头、canonical 和包体摘要。验证 www 的 301、官网推理路径 404、API 健康检查。使用测试账户分别发送两次 `POST /api/v1/client/diagnostics/ping`，仅第二次携带 `session_id`。均须 HTTP 200，`session_header_seen` 依次为 false、true，`upstream_contacted` 两次均为 false。验收记录只写时间、HTTP 状态、布尔值和请求编号。
@@ -47,12 +47,12 @@ python3 -B deploy/onebridge-site/verify.py --live --dir deploy/onebridge-site/di
 
 | 界面 | 唯一 HTML 设计真源 | SHA-256 |
 | --- | --- | --- |
-| 官网 | `deploy/onebridge-site/landing-source.html` | `7b31d245195aba9b2f6104df44a540ae5f4b88fcfadb143c54ec6b08494aee96` |
+| 官网 | `deploy/onebridge-site/landing-source.html` | `5762bd7c8ea8ac16a43f74a06fa6a9dc06b60452fc48f9816ab6f7f43b49501f` |
 | 用户控制台与管理控制台 | `deploy/onebridge-site/console-source.html` | `fd31b74c1dac930b0e5126f58fe576aeecc432062f4545053ae66d7f4c9bc720` |
-| 桌面窗口及官网嵌入预览 | `deploy/onebridge-site/window/desktop-source.html` | `6fc9fa992c4b345ff87a0cb757919f267f7a608432c540628b977f0f6442a018` |
+| 桌面窗口 | `deploy/onebridge-site/window/desktop-source.html` | `6fc9fa992c4b345ff87a0cb757919f267f7a608432c540628b977f0f6442a018` |
 
-- [ ] 使用锁定的 Tailwind 3.4.17 及本地字体和 Lucide 构建。在 macOS 和 Windows 上将桌面包内的整个 `window/` 与同一服务端提交的 `build-window.mjs` 输出逐文件比较。官网预览与桌面窗口共用 HTML、脚本和样式。预览的配置操作不能签发 Key 或写文件。
-- [ ] 在 1440×900 与 390×844 逐项比对官网五个区域、桌面两种模式、用户与管理台。记录字体、窗标、三工具两列卡片、语言菜单关闭与持久化。单列实际账户数据、权限、未开放功能以及官网预览改用桌面原型造成的差异。
+- [ ] 使用锁定的 Tailwind 3.4.17 及本地字体和 Lucide 构建。在 macOS 和 Windows 上将桌面包内的整个 `window/` 与同一服务端提交的 `build-window.mjs` 输出逐文件比较。官网以中英文静态任务示例展示工具接通、账单查询和恢复配置。场景区仅切换本地示例，不加载桌面应用、不读取设备和钱包。
+- [ ] 在 1440×900 与 390×844 逐项比对官网五个区域、桌面两种模式、用户与管理台。记录字体、窗标、三工具两列卡片、语言菜单关闭与持久化。单列实际账户数据、权限、未开放功能以及场景示例与真实桌面操作的区别。
 - [ ] 在生成的静态站点、Vue dist 和桌面 dist 上运行 `python3 deploy/onebridge-site/scan-product.py <目录...>`。保留管理员授权可查的真实金额。未认证浏览器访问控制台必须由真实路由守卫引导登录。
 - [ ] 使用测试库验证 WorkBuddy Chat Completions 到 Responses 的工具及流式响应、最终出站封顶、冻结、计量回执、中断与撤销。新计价版本需单独审核启用。完成私有生产边缘双探针复核后记录请求编号。
 
@@ -68,3 +68,13 @@ node deploy/onebridge-site/compare-surfaces.cjs --site "$SITE_DIST" --desktop "$
 浏览器使用合成账户访问实际前端入口及 Vue 路由守卫。Tauri 浏览器测试仅替换系统 IPC，文件写入与恢复由原生测试覆盖。截图和差异计数保存在指定目录，生产节点的 HTTP、授权与边缘回执另外采集。
 
 使用 Vite 开发服务或独立服务器镜像时，控制台从 `frontend/public/site-assets/` 加载本机资源。修改原型或业务字典后，运行 `python3 deploy/onebridge-site/console-assets.py "$SITE_DIST" --write` 保存离线编译结果。CI 逐字节核对这里和 Caddy 静态包内使用的版本。
+
+## 账户、价格与下载
+
+- 官网和 API 域名的首页与合规页均应直接返回 200。旧入口 `/home` 永久跳转至官网。官网的 `/guide`、`/pricing`、`/downloads` 提供双语内容。
+- 官网向 API 域名的专属会话页面询问登录状态。仅该页面允许官网嵌入，仅向来源匹配的父窗口返回布尔值。账户详情、设备密钥和会话令牌始终留在 API 域名。
+- 注册首先读取服务端支持的登录方式。邮箱验证、注册开放策略、邀请码、频率限制与已开启的 TOTP 共同生效。账号资料和安全偏好沿用已登录控制台的个人设置页。
+- `reference-prices.json` 保存按采购目录两倍换算的人民币参考报价。运维私有记录保存获价时间、计价单位和分组限制。可用模型、真实结算与逐笔账单使用实际开通线路的不可变价目。只有报价而缺少用量回执的线路须继续暂停。
+- 签名 DMG 和签名 MSI 经对应系统安装、签名、公证（macOS）与 SHA-256 复核后，原子放入站点卷的 `installers/OneBridge-macOS-universal.dmg` 或 `installers/OneBridge-windows-x64.msi`。仅这两个路径公开下载。对应文件就绪前下载页显示待发布。工具安装入口来自各工具官方文档与包管理器。
+- 透明账单支持按订单登记发票。实付净额超过 50,000 分且已结算的无争议订单可提交一次。退款变动转入复核。开票服务接入后由适配器回填真实开具凭据和文件，仅原订单所有者可查看、下载。其他开票问题可经支持邮箱处理。
+- 已结算返佣转入本人可用余额，资金进入不可提现部分。同一操作重复提交只入账一次。旧返佣按逐户已审核的币种与换算率转换；币种待核时在界面提示。领取体验金、充值收款、开票和返佣转入为独立业务操作。

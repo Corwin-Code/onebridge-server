@@ -167,6 +167,11 @@ apiClient.interceptors.response.use(
         })
       }
 
+      // A wrong one-time code belongs to this form. It cannot expire an existing browser session.
+      if (status === 401 && url === '/client/auth/email/verify') {
+        return Promise.reject({status, reason: apiData.reason, message: apiData.message})
+      }
+
       // 401: Try to refresh the token if we have a refresh token
       // This handles TOKEN_EXPIRED, INVALID_TOKEN, TOKEN_REVOKED, etc.
       if (status === 401 && !originalRequest._retry) {

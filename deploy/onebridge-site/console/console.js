@@ -133,9 +133,11 @@
     const esc=v=>String(v??'—').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     const units=v=>{if(!/^-?\d+$/.test(v??''))return '—';const n=BigInt(v),a=n<0n?-n:n;return (n<0n?'−¥':'¥')+a/100000000n+'.'+(a%100000000n).toString().padStart(8,'0').replace(/0+$/,'').padEnd(2,'0');};
     const tools={claude_code:'Claude Code',codex_cli:'Codex (CLI / Desktop)',workbuddy:'WorkBuddy'};
+    const label=(zh,en)=>state.lang==='zh'?zh:en;
     let port;
     function act(name, fields={}){port?.postMessage({name,fields});}
     function ingest(x) {
+      state.denominations=x.denominations||[];state.person=x.person||{};state.orders=x.orders||[];state.commission=x.commission||{};
       state.isAdmin=x.isAdmin===true;state.role=x.role==='admin' && state.isAdmin?'admin':'user';
       state.balance=units(x.summary?.available_units);state.held=units(x.summary?.held_units);
       const activity=x.activity||{},ops=x.ops||{};
@@ -178,6 +180,9 @@
       });
       const uBtn = document.getElementById('role-user');
       const aBtn = document.getElementById('role-admin');
+      document.getElementById('role-switch').hidden=state.isAdmin!==true;
+      uBtn.setAttribute('aria-selected',String(state.role==='user'));
+      aBtn.setAttribute('aria-selected',String(state.role==='admin'));
       if (state.role === 'user') {
         uBtn.className = 'no-scale px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-charcoal-950 text-cream-50 shadow-sm flex items-center gap-1.5 transition';
         aBtn.className = 'no-scale px-3.5 py-1.5 rounded-lg text-xs font-medium text-charcoal-500 hover:text-charcoal-950 flex items-center gap-1.5 transition';
@@ -203,7 +208,8 @@
         { id: 'ledger', label: u.navLedger, icon: 'receipt' },
         { id: 'keys', label: u.navKeys, icon: 'key-round' },
         { id: 'tariffs', label: u.navTariffs, icon: 'tag' },
-        { id: 'referral', label: u.navReferral, icon: 'gift' }
+        { id: 'referral', label: u.navReferral, icon: 'gift' },
+        { id: 'account', label: label('账号信息','Account settings'), icon: 'user-round' }
       ];
 
       let content = '';
@@ -211,7 +217,7 @@
         content = `
           <div class="space-y-6 fade-in">
             <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
-              <article class="lg:col-span-5 claude-dark-card lift-card rounded-3xl p-7 text-cream-50 flex flex-col justify-between gap-6">
+              <article class="lg:col-span-5 claude-dark-card rounded-3xl p-7 text-cream-50 flex flex-col justify-between gap-6">
                 <div class="space-y-2">
                   <div class="flex items-center justify-between gap-2">
                     <span class="text-xs font-medium text-stone-400">${u.avail}</span>
@@ -252,7 +258,7 @@
             </article>
           </div>`;
       } else if (state.userTab === 'ledger') {
-        content = `
+        content = invoiceOrders() + `
           <article class="claude-card rounded-3xl p-6 sm:p-8 space-y-6 fade-in">
             <div><button type="button" id="u-orders" class="float-right ml-2 px-4 py-2 rounded-xl btn-outline text-xs font-semibold">${state.lang==="zh"?"订单与退款":"Orders & refunds"}</button><button type="button" id="u-export" class="float-right px-4 py-2 rounded-xl btn-outline text-xs font-semibold">CSV</button><h2 class="font-heading text-xl font-bold text-charcoal-950">${u.ledgerTitle}</h2><p class="text-sm text-charcoal-500 mt-1">${u.ledgerSub}</p></div>
             <div class="overflow-x-auto">
@@ -291,7 +297,7 @@
       } else if (state.userTab === 'tariffs') {
         content = `
           <article class="claude-card rounded-3xl p-6 sm:p-8 space-y-6 fade-in">
-            <div><h2 class="font-heading text-xl font-bold text-charcoal-950">${u.tariffsTitle}</h2><p class="text-sm text-charcoal-500 mt-1">${u.tariffsSub}</p></div>
+            <div><h2 class="font-heading text-xl font-bold text-charcoal-950">${u.tariffsTitle}</h2><a class="text-tealcta-700 underline" href="https://onebridge.site/pricing" target="_blank" rel="noopener">${label('查看模型参考价和长上下文档位','View reference prices and long-context rates')}</a><p class="text-sm text-charcoal-500 mt-1">${label('本账户已开通线路的执行价','Billing rates for routes available to this account')}</p></div>
             <div class="overflow-x-auto">
               <table class="w-full text-left border-collapse">
                 <thead><tr class="border-b border-cream-200 text-xs font-semibold text-charcoal-500"><th class="py-3 pr-4">Model</th><th class="py-3 pr-4 text-right">Input (/1M)</th><th class="py-3 pr-4 text-right">Cache Read</th><th class="py-3 pr-4 text-right">Output (/1M)</th><th class="py-3 text-right">Version</th></tr></thead>
@@ -309,13 +315,28 @@
             <div><h2 class="font-heading text-xl font-bold text-charcoal-950">${u.refTitle}</h2><p class="text-sm text-charcoal-500 mt-1">${u.refSub}</p></div>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div class="claude-well rounded-2xl p-5"><div class="text-xs text-charcoal-500">${state.lang === 'zh' ? '已邀请开发者' : 'Invited Builders'}</div><div class="text-2xl font-extrabold font-mono text-charcoal-950 mt-1 tabular-nums">${esc(state.count)}</div></div>
-              <div class="claude-well rounded-2xl p-5"><div class="text-xs text-charcoal-500">${state.lang === 'zh' ? '累计返佣余额' : 'Referral Credit Earned'}</div><div class="text-2xl font-extrabold font-mono text-clay-600 mt-1 tabular-nums">—</div></div>
+              <div class="claude-well rounded-2xl p-5"><div class="text-xs text-charcoal-500">${label('可转入的返佣','Available commission')}</div><div class="text-2xl font-extrabold font-mono text-clay-600 mt-1 tabular-nums">${units(state.commission?.available_units)}</div>
+                ${state.commission?.currency_review_required?label('历史返佣币种待核对','Historical commission currency is under review'):''}
+                <button id="u-transfer" type="button" class="mt-3 px-4 py-2 rounded-xl btn-outline text-xs font-semibold" ${/^[1-9]\d*$/.test(state.commission?.available_units)?'':'disabled'}>${label('转入我的可用余额','Transfer to my OneBridge balance')}</button></div>
             </div>
             <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
               <div class="flex-1 px-4 py-3 rounded-xl claude-well font-mono text-xs text-charcoal-700">${esc(state.ref || "—")}</div>
               <button id="u-copy-ref" type="button" class="px-5 py-3 rounded-xl btn-primary text-xs font-semibold">${u.copyCode}</button>
             </div>
           </article>`;
+      } else if (state.userTab === 'account') {
+        const person=state.person||{};
+        const info=[
+          [label('邮箱','Email'),person.email], [label('昵称','Display name'),person.username],
+          [label('账号状态','Account status'),person.status==='active'?label('正常','Active'):person.status],
+          [label('账号权限','Role'),state.isAdmin?label('管理员','Administrator'):label('用户','User')],
+          [label('注册日期','Joined'),person.created && new Date(person.created).toLocaleDateString(state.lang)],
+          [label('低余额提醒','Balance alerts'),person.balanceAlerts?label('已开启','On'):label('已关闭','Off')]
+        ];
+        content=`<article class="claude-card rounded-3xl p-7 space-y-6"><h2 class="font-heading text-xl font-bold">${label('账号信息','Account settings')}</h2>
+          <dl class="grid grid-cols-1 sm:grid-cols-2 gap-4">${info.map(([k,v])=>`<div class="claude-well rounded-2xl p-5"><dt class="text-xs text-charcoal-500">${k}</dt><dd class="font-semibold">${esc(v||'—')}</dd></div>`).join('')}</dl>
+          <button type="button" id="u-profile" class="px-4 py-2 rounded-xl btn-primary">${label('编辑资料与安全设置','Edit profile and security')}</button>
+          <button type="button" id="u-logout" class="px-4 py-2 rounded-xl btn-outline">${label('退出登录','Sign out')}</button></article>`;
       }
 
       root.innerHTML = `
@@ -341,8 +362,27 @@
       root.querySelectorAll('[data-rot-k]').forEach(b=>b.onclick=()=>act('deviceHelp'));
       root.querySelectorAll('[data-rev-k]').forEach(b=>b.onclick=()=>{if(confirm(state.lang==='zh'?'吊销此设备的密钥？':'Revoke this device key?'))act('revoke',{id:b.dataset.revK});});
       document.getElementById('u-orders')?.addEventListener('click',()=>act('orders'));
+      for(const [id,action] of [['u-profile','profile'],['u-logout','logout'],['u-transfer','referralTransfer']]){
+        const button=document.getElementById(id);
+        if(button)button.onclick=()=>{act(action);};
+      }
+      root.querySelectorAll('[data-invoice]').forEach(b=>b.onclick=()=>act(b.dataset.invoice==='apply'?'invoice':'invoiceFile',{id:b.dataset.order,download:b.dataset.invoice==='download'}));
       document.getElementById('u-export')?.addEventListener('click',()=>act('export'));
       if (state.userTab === 'overview') mountChart('user');
+    }
+
+    function invoiceOrders(){
+      const rows=(state.orders||[]).map(o=>{
+        const action=(kind,caption)=>`<button class="px-3 py-2 rounded-xl btn-outline text-xs" data-invoice="${kind}" data-order="${esc(o.order_id)}">${caption}</button>`;
+        let invoice='';
+        if(o.invoice_state==='issued')invoice=action('view',label('查看发票','View invoice'))+' '+action('download',label('下载','Download'));
+        else if(o.invoice_state==='requested')invoice=label('已登记，等待开票服务接入','Requested · awaiting issuer integration');
+        else if(o.invoice_state==='review')invoice=label('退款变动，待复核','Refund under review');
+        else if(o.invoice_eligible)invoice=action('apply',label('申请电子发票','Request e-invoice'));
+        return `<tr class="border-b border-cream-200"><td class="py-3 pr-4">${esc(o.order_id)}</td><td>${units((BigInt(o.amount_fen)*1000000n).toString())}</td><td>${esc(o.state)}</td><td>${invoice||'—'}</td></tr>`;
+      }).join('');
+      return `<article class="claude-card rounded-3xl p-6 mb-6 space-y-4"><h2 class="font-heading text-xl font-bold">${label('充值订单与发票','Top-ups and invoices')}</h2>
+        ${rows?`<div class="overflow-x-auto"><table class="w-full text-left text-sm"><thead><tr><th>${label('订单','Order')}</th><th>${label('金额','Amount')}</th><th>${label('状态','State')}</th><th>${label('电子发票','Invoice')}</th></tr></thead><tbody>${rows}</tbody></table></div>`:`<p class="text-sm text-charcoal-500">${label('暂无充值订单','No top-up orders yet')}</p>`}</article>`;
     }
 
     function renderAdminPortal(root) {
@@ -518,7 +558,7 @@
         if(!methods.includes(state.method))state.method=methods[0]||'';
         const offers=state.products.filter(p=>p.methods.includes(state.method));
         if(!offers.some(p=>p.product_id===state.product))state.product=offers[0]?.product_id||'';
-        html=`<div class="px-6 py-5 border-b border-cream-200 flex items-center justify-between"><strong>${lang?'扫码充值':'QR top-up'}</strong><button id="m-close" aria-label="Close">×</button></div><div class="p-6 space-y-4"><div class="grid grid-cols-2 gap-3">${methods.map(m=>`<button class="py-2.5 rounded-xl btn-outline" data-method="${esc(m)}">${m==='wechat_native'?(lang?'微信支付':'WeChat Pay'):(lang?'支付宝':'Alipay')}</button>`).join('')}</div><div class="grid grid-cols-4 gap-2">${offers.map(p=>`<button data-product="${esc(p.product_id)}" class="py-2.5 rounded-xl btn-outline">${units((BigInt(p.amount_cny_fen)*1000000n).toString())}</button>`).join('')}</div><button id="m-pay" ${state.product?'':'disabled'} class="w-full py-3 rounded-xl btn-primary text-sm font-semibold">${state.product?(lang?'生成扫码订单':'Generate QR order'):(lang?'暂无可用充值通道':'Top-up currently unavailable')}</button></div>`;
+        html=`<div class="px-6 py-5 border-b border-cream-200 flex items-center justify-between"><strong>${lang?'扫码充值':'QR top-up'}</strong><button id="m-close" aria-label="Close">×</button></div><div class="p-6 space-y-4"><div class="grid grid-cols-2 gap-3">${methods.map(m=>`<button class="py-2.5 rounded-xl btn-outline" data-method="${esc(m)}">${m==='wechat_native'?(lang?'微信支付':'WeChat Pay'):(lang?'支付宝':'Alipay')}</button>`).join('')}</div><div class="grid grid-cols-4 gap-2">${!methods.length?(state.denominations||[]).map(f=>`<span class="py-2.5 text-center rounded-xl claude-well text-charcoal-500">${units((BigInt(f)*1000000n).toString())}</span>`).join(''):''}${offers.map(p=>`<button data-product="${esc(p.product_id)}" class="py-2.5 rounded-xl btn-outline">${units((BigInt(p.amount_cny_fen)*1000000n).toString())}</button>`).join('')}</div><button id="m-pay" ${state.product?'':'disabled'} class="w-full py-3 rounded-xl btn-primary text-sm font-semibold">${state.product?(lang?'生成扫码订单':'Generate QR order'):(lang?'暂无可用充值通道':'Top-up currently unavailable')}</button></div>`;
       }else{html=`<div class="p-6 space-y-3"><button id="m-close" aria-label="Close">×</button><p>${lang?'网关状态请以实际请求回执为准。':'Gateway status is available in request receipts.'}</p></div>`;}
       box.innerHTML=html; overlay.classList.remove('hidden');document.getElementById('m-close').onclick=closeModal;
       box.querySelectorAll('[data-product]').forEach(b=>b.onclick=()=>{state.product=b.dataset.product;openModal('topup');});
@@ -546,6 +586,12 @@
       port?.close();port=e.ports[0];port.onmessage=({data})=>{
         if(data.snapshot) ingest(data.snapshot);
         if(data.notice){closeModal();showToast(data.notice);}
+        if(typeof data.invoicePdf==='string' && data.invoicePdf.startsWith('blob:'+location.origin+'/')){
+          const overlay=document.getElementById('modal-overlay'),box=document.getElementById('modal-box');
+          const close=document.createElement('button');close.textContent=label('关闭','Close');close.onclick=closeModal;
+          const viewer=document.createElement('iframe');viewer.title=label('电子发票','Electronic invoice');viewer.src=data.invoicePdf;
+          viewer.style.cssText='width:100%;height:65vh';box.replaceChildren(close,viewer);overlay.classList.remove('hidden');
+        }
         if(data.qr && /^data:image\/png;base64,/.test(data.qr)){
           const overlay=document.getElementById('modal-overlay'),box=document.getElementById('modal-box');box.replaceChildren();
           const img=new Image();img.alt=state.lang==='zh'?'支付二维码':'Payment QR code';img.src=data.qr;img.className='m-auto p-4';box.append(img);

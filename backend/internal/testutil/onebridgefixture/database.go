@@ -58,7 +58,7 @@ func Database(t *testing.T) *sql.DB {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, file := range []string{"253_onebridge_wallet.sql", "254_onebridge_devices.sql", "255_onebridge_import.sql", "256_onebridge_native_evidence.sql", "257_onebridge_payments.sql", "258_onebridge_new_user_trial.sql", "259_onebridge_workbuddy.sql"} {
+	for _, file := range []string{"253_onebridge_wallet.sql", "254_onebridge_devices.sql", "255_onebridge_import.sql", "256_onebridge_native_evidence.sql", "257_onebridge_payments.sql", "258_onebridge_new_user_trial.sql", "259_onebridge_workbuddy.sql", "260_onebridge_account_services.sql"} {
 		raw, e := migrations.FS.ReadFile(file)
 		if e != nil {
 			t.Fatal(e)

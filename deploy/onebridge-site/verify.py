@@ -13,7 +13,7 @@ from pathlib import Path
 
 APEX = "onebridge.site"
 API = "api.onebridge.site"
-PAGES = {"/": "index", "/privacy": "privacy", "/terms": "terms"}
+PAGES = {"/": "index", "/privacy": "privacy", "/terms": "terms", "/downloads": "downloads", "/guide": "guide", "/pricing": "pricing"}
 MIMES = {
     "/sitemap.xml": "application/xml; charset=utf-8",
     "/robots.txt": "text/plain; charset=utf-8",

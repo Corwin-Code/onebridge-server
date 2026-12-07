@@ -153,12 +153,13 @@ func (h *AuthHandler) DesktopEmailVerify(c *gin.Context) {
 		Challenge  string `json:"challenge_id"`
 		Code       string `json:"code"`
 		Invitation string `json:"invitation_code"`
+		Affiliate  string `json:"aff_code"`
 	}
 	if !decodeBridge(c, &in, false) {
 		return
 	}
 	email, ok := desktopMailbox(in.Email)
-	if !ok || !validNativeNonce.MatchString(in.Challenge) || !validEmailCode.MatchString(in.Code) || len(in.Invitation) > 128 {
+	if !ok || !validNativeNonce.MatchString(in.Challenge) || !validEmailCode.MatchString(in.Code) || len(in.Invitation) > 128 || len(in.Affiliate) > 32 {
 		desktopError(c, 400, "invalid_request")
 		return
 	}
@@ -167,7 +168,7 @@ func (h *AuthHandler) DesktopEmailVerify(c *gin.Context) {
 		desktopStoreError(c, err)
 		return
 	}
-	user, err := h.authService.ResolveDesktopEmail(ctx, email, in.Invitation, !h.isBackendModeEnabled(ctx))
+	user, err := h.authService.ResolveDesktopEmail(ctx, email, in.Invitation, in.Affiliate, !h.isBackendModeEnabled(ctx))
 	if err != nil {
 		response.ErrorFrom(c, err)
 		return

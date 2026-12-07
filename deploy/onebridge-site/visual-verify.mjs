@@ -51,7 +51,7 @@ async function capture(side, url, viewport) {
     });
     await page.goto(url, { waitUntil: "load", timeout: 90000 });
     await page.waitForFunction(() => document.querySelector("#page-preloader")?.classList.contains("is-done")
-      && (document.querySelector("#desktop-mockup svg.lucide") || document.querySelector("#desktop-mockup iframe")) && document.querySelector("[data-faq-idx]"));
+      && (document.querySelector("#desktop-mockup svg.lucide") || document.querySelector("#desktop-mockup [data-scenario]")) && document.querySelector("[data-faq-idx]"));
     await page.mouse.move(0, 0);
     await settle(page);
     const directory = join(out, side, viewport.width + "x" + viewport.height);

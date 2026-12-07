@@ -1,24 +1,33 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
-        xmlns:xhtml="http://www.w3.org/1999/xhtml">
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
   <url>
-    <loc>https://api.onebridge.site/</loc>
-    <lastmod>2026-12-04</lastmod>
-    <changefreq>weekly</changefreq>
-    <priority>1.0</priority>
-    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://api.onebridge.site/?lang=zh" />
-    <xhtml:link rel="alternate" hreflang="en" href="https://api.onebridge.site/?lang=en" />
+    <loc>https://onebridge.site/</loc>
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://onebridge.site/?lang=zh" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://onebridge.site/?lang=en" />
   </url>
   <url>
-    <loc>https://api.onebridge.site/privacy</loc>
-    <lastmod>2026-12-04</lastmod>
-    <changefreq>monthly</changefreq>
-    <priority>0.5</priority>
+    <loc>https://onebridge.site/privacy</loc>
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://onebridge.site/privacy?lang=zh" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://onebridge.site/privacy?lang=en" />
   </url>
   <url>
-    <loc>https://api.onebridge.site/terms</loc>
-    <lastmod>2026-12-04</lastmod>
-    <changefreq>monthly</changefreq>
-    <priority>0.5</priority>
+    <loc>https://onebridge.site/terms</loc>
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://onebridge.site/terms?lang=zh" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://onebridge.site/terms?lang=en" />
+  </url>
+  <url>
+    <loc>https://onebridge.site/guide</loc>
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://onebridge.site/guide?lang=zh" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://onebridge.site/guide?lang=en" />
+  </url>
+  <url>
+    <loc>https://onebridge.site/downloads</loc>
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://onebridge.site/downloads?lang=zh" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://onebridge.site/downloads?lang=en" />
+  </url>
+  <url>
+    <loc>https://onebridge.site/pricing</loc>
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://onebridge.site/pricing?lang=zh" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://onebridge.site/pricing?lang=en" />
   </url>
 </urlset>

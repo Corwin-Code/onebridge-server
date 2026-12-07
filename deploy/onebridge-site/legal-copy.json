@@ -134,5 +134,181 @@
   "tm5b": [
     "你可以申请注销账户。双方依法承担责任，消费者和个人信息权益依适用法律受到保护。争议可先协商，也可向有管辖权的人民法院提起诉讼。",
     "You may request account closure. Both parties retain their rights and responsibilities under applicable law, including consumer and privacy protections. Disputes may be resolved by discussion or brought before a court with jurisdiction."
+  ],
+  "guide": [
+    "用户手册",
+    "User guide"
+  ],
+  "guideIntro": [
+    "从首次登录到核对账单，以及如何恢复工具原来的配置。",
+    "From first sign-in to checking a charge and restoring your tool settings."
+  ],
+  "downloads": [
+    "下载中心",
+    "Downloads"
+  ],
+  "downloadsIntro": [
+    "选择操作系统下载 OneBridge，或查看编程工具的官方安装渠道。",
+    "Find OneBridge for your operating system and install your preferred tools."
+  ],
+  "pricing": [
+    "模型参考价",
+    "Model reference prices"
+  ],
+  "pricingIntro": [
+    "人民币元 / 百万 Token。按输入、输出、缓存读取和写入分别列价。",
+    "CNY per million tokens. Input, output, cache reads and writes are priced separately."
+  ],
+  "pricingNote": [
+    "按最近一次取得的目录采购报价乘以 2 测算。实际开通的模型与冻结价格可在控制台查看。",
+    "Reference prices use twice the latest available procurement quote. Your console shows the models and billing rates enabled for your account."
+  ],
+  "pricingLimits": [
+    "横线表示缺少独立报价。Gemini 和 Grok 仅展示目录示例，尚未开放。缓存折扣仅适用于实际回报的读取量。",
+    "A dash means no separate quote. Gemini and Grok are catalogue examples pending availability. Cache discounts apply only to reported reads."
+  ],
+  "guideAccount": [
+    "注册与登录",
+    "Create an account and sign in"
+  ],
+  "accountHelp": [
+    "输入邮箱，填写收到的六位验证码。开放注册时，首次验证会创建账号；已开启两步验证的账号还需输入验证器动态码。",
+    "Enter your email and the six-digit code. When registration is open, first verification creates your account. Accounts with two-factor authentication also enter an authenticator code."
+  ],
+  "guideTools": [
+    "接通工具",
+    "Connect a tool"
+  ],
+  "toolsHelp": [
+    "先安装需要使用的工具。打开 OneBridge 桌面端，登录后选择工具，预览配置并确认接通。Codex 与 WorkBuddy 需要重启才能加载新配置。",
+    "Install the tool, sign in to OneBridge Desktop, preview its configuration and confirm. Restart Codex or WorkBuddy to load the changes."
+  ],
+  "guideUse": [
+    "查看第一笔费用",
+    "Find your first charge"
+  ],
+  "useHelp": [
+    "在已接通的工具中发出一次请求。网页控制台的透明账单会列出请求、模型、可用的 Token 明细和实扣金额。流式响应结算前可能仍有冻结。",
+    "Make a request in your connected tool, then open the usage ledger for its model, reported tokens and charge. A hold may remain while a streamed request settles."
+  ],
+  "guideMoney": [
+    "充值、发票与返佣",
+    "Top-ups, invoices and referrals"
+  ],
+  "moneyHelp": [
+    "收款通道开通后可扫码充值。单笔净实付超过 500 元的订单可在透明账单登记开票。邀请返佣完成结算后，可转入自己的 OneBridge 可用余额。",
+    "After a payment channel opens you can top up by QR. A net paid order over CNY 500 can be submitted for invoicing in the ledger. Settled referral credit can be moved into your available balance."
+  ],
+  "guideRecovery": [
+    "恢复配置与求助",
+    "Restore settings and get help"
+  ],
+  "recoveryHelp": [
+    "在桌面端选择对应工具并恢复配置。若配置被其他应用修改，先处理冲突。联系支持时提供请求 ID，请保留设备密钥和验证码的私密性。",
+    "Select your tool on desktop and restore its configuration. Review any conflicting edits. Include the request ID when contacting support and keep credentials private."
+  ],
+  "openRegistration": [
+    "使用邮箱继续",
+    "Continue with email"
+  ],
+  "openConsole": [
+    "打开控制台",
+    "Open console"
+  ],
+  "desktopApp": [
+    "桌面客户端",
+    "Desktop app"
+  ],
+  "pendingPackage": [
+    "签名安装包待发布",
+    "Signed installer pending release"
+  ],
+  "directDownload": [
+    "下载安装包",
+    "Download installer"
+  ],
+  "claudeTool": [
+    "Claude Code",
+    "Claude Code"
+  ],
+  "codexTool": [
+    "Codex",
+    "Codex"
+  ],
+  "buddyTool": [
+    "WorkBuddy",
+    "WorkBuddy"
+  ],
+  "officialSetup": [
+    "官方安装说明",
+    "Official installation guide"
+  ],
+  "officialDownload": [
+    "官方下载",
+    "Official download"
+  ],
+  "versionArchive": [
+    "官方历史版本",
+    "Official version archive"
+  ],
+  "claudeAlternative": [
+    "也可通过 macOS 的 Homebrew 或 Windows 的 WinGet 安装。",
+    "Alternatively, install with Homebrew on macOS or WinGet on Windows."
+  ],
+  "codexAlternative": [
+    "已安装 Node.js 的用户也可通过 npm 安装 Codex CLI。",
+    "With Node.js installed, you can also install Codex CLI from npm."
+  ],
+  "pricingModel": [
+    "模型",
+    "Model"
+  ],
+  "pricingContext": [
+    "上下文档位",
+    "Context tier"
+  ],
+  "pricingIn": [
+    "输入",
+    "Input"
+  ],
+  "pricingOut": [
+    "输出",
+    "Output"
+  ],
+  "pricingRead": [
+    "缓存读",
+    "Cache read"
+  ],
+  "pricing5m": [
+    "缓存写 5 分钟",
+    "5-minute write"
+  ],
+  "pricing1h": [
+    "缓存写 1 小时",
+    "1-hour write"
+  ],
+  "guideTitle": [
+    "用户手册 · OneBridge",
+    "User guide · OneBridge"
+  ],
+  "guideDesc": [
+    "从首次登录到核对账单，以及如何恢复工具原来的配置。",
+    "From first sign-in to checking a charge and restoring your tool settings."
+  ],
+  "downloadsTitle": [
+    "下载中心 · OneBridge",
+    "Downloads · OneBridge"
+  ],
+  "downloadsDesc": [
+    "选择操作系统下载 OneBridge，或查看编程工具的官方安装渠道。",
+    "Find OneBridge for your operating system and install your preferred tools."
+  ],
+  "pricingTitle": [
+    "模型参考价 · OneBridge",
+    "Model reference prices · OneBridge"
+  ],
+  "pricingDesc": [
+    "人民币元 / 百万 Token。按输入、输出、缓存读取和写入分别列价。",
+    "CNY per million tokens. Input, output, cache reads and writes are priced separately."
   ]
 }
