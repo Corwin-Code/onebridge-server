@@ -42,3 +42,16 @@ python3 -B deploy/onebridge-site/verify.py --live --dir deploy/onebridge-site/di
 3. 用生产 Caddy v2.11.9 对候选文件执行 `caddy validate --adapter caddyfile --config <candidate>`。网关保留 HTTPS 的 `expected_underscore_headers session_id`、`flush_interval -1`、既有上游目标和转发头配置。首页资源使用专用路径，Vue 控制台继续使用自己的资源路径。
 4. 保留单文件 bind mount 的 inode，写入并回读容器中的 `/etc/caddy/Caddyfile`，再次校验后平滑重载。新资源路由先就绪，再用同一文件系统上的相对软链接原子切换静态版本。全程采样 API 健康检查。出现异常时恢复旧链接和备份配置，校验并重载。
 5. 对两个域名验证页面、Content-Type、安全头、canonical 和包体摘要。验证 www 的 301、官网推理路径 404、API 健康检查。使用测试账户分别发送两次 `POST /api/v1/client/diagnostics/ping`，仅第二次携带 `session_id`。均须 HTTP 200，`session_header_seen` 依次为 false、true，`upstream_contacted` 两次均为 false。验收记录只写时间、HTTP 状态、布尔值和请求编号。
+
+## 三端产品发布清单
+
+| 界面 | 唯一 HTML 设计真源 | SHA-256 |
+| --- | --- | --- |
+| 官网 | `deploy/onebridge-site/landing-source.html` | `7b31d245195aba9b2f6104df44a540ae5f4b88fcfadb143c54ec6b08494aee96` |
+| 用户控制台与管理控制台 | `deploy/onebridge-site/console-source.html` | `fd31b74c1dac930b0e5126f58fe576aeecc432062f4545053ae66d7f4c9bc720` |
+| 桌面窗口及官网嵌入预览 | `deploy/onebridge-site/window/desktop-source.html` | `6fc9fa992c4b345ff87a0cb757919f267f7a608432c540628b977f0f6442a018` |
+
+- [ ] 使用锁定的 Tailwind 3.4.17 及本地字体和 Lucide 构建。在 macOS 和 Windows 上将桌面包内的整个 `window/` 与同一服务端提交的 `build-window.mjs` 输出逐文件比较。官网预览与桌面窗口共用 HTML、脚本和样式。预览的配置操作不能签发 Key 或写文件。
+- [ ] 在 1440×900 与 390×844 逐项比对官网五个区域、桌面两种模式、用户与管理台。记录字体、窗标、三工具两列卡片、语言菜单关闭与持久化。单列实际账户数据、权限、未开放功能以及官网预览改用桌面原型造成的差异。
+- [ ] 在生成的静态站点、Vue dist 和桌面 dist 上运行 `python3 deploy/onebridge-site/scan-product.py <目录...>`。保留管理员授权可查的真实金额。未认证浏览器访问控制台必须由真实路由守卫引导登录。
+- [ ] 使用测试库验证 WorkBuddy Chat Completions 到 Responses 的工具及流式响应、最终出站封顶、冻结、计量回执、中断与撤销。新计价版本需单独审核启用。完成私有生产边缘双探针复核后记录请求编号。

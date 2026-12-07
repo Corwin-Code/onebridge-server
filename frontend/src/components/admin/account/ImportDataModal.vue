@@ -96,6 +96,7 @@
 </template>
 
 <script setup lang="ts">
+import apiClient from '@/api/client'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import BaseDialog from '@/components/common/BaseDialog.vue'
@@ -224,7 +225,7 @@ const readFileAsText = async (sourceFile: File): Promise<string> => {
   })
 }
 
-const SUPPORTED_DATA_TYPES = ['sub2api-data', 'sub2api-bundle']
+const supportedDataTypes = new Set(['onebridge-data', 'onebridge-bundle'])
 const SUPPORTED_DATA_VERSION = 1
 
 // 与后端 validateDataHeader 对齐:合并前逐文件校验,避免坏文件混入合并 payload 后
@@ -235,7 +236,7 @@ const isValidDataPayload = (payload: unknown): payload is AdminDataPayload => {
   if (
     candidate.type !== undefined &&
     candidate.type !== '' &&
-    !SUPPORTED_DATA_TYPES.includes(candidate.type as string)
+    !supportedDataTypes.has(candidate.type as string)
   ) {
     return false
   }
@@ -284,6 +285,11 @@ const handleImport = async () => {
           t('admin.accounts.dataImportParseFailedFile', { name: sourceFile.name })
         )
         return
+      }
+      const format = parsed && typeof parsed === 'object' && 'type' in parsed ? parsed.type : undefined
+      if (typeof format === 'string' && format && !supportedDataTypes.has(format)) {
+        const { data } = await apiClient.get<{types:string[]}>('/admin/accounts/data/formats')
+        for (const allowed of data.types) supportedDataTypes.add(allowed)
       }
       if (!isValidDataPayload(parsed)) {
         appStore.showError(t('admin.accounts.dataImportInvalidFile', { name: sourceFile.name }))

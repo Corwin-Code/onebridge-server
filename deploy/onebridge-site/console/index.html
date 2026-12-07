@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="zh-CN" class="scroll-smooth">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OneBridge — 网页控制台（用户端 & 管理员端）</title>
+  <link rel="icon" href="../window/brand.svg"><link rel="stylesheet" href="../fonts/fonts.css"><script src="../window/lucide.js" defer></script><script src="./chart.js" defer></script>
+  <style>:root{color-scheme:light}body{background-color:#FAF9F5;color:#141413;font-size:15px;line-height:1.7;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}h1,h2,h3,h4{font-family:'Noto Sans SC','PingFang SC','Inter',-apple-system,BlinkMacSystemFont,sans-serif}.editorial-header{background:rgba(250,249,245,.86);border-bottom:1px solid rgba(20,20,19,.08);backdrop-filter:blur(18px) saturate(140%);-webkit-backdrop-filter:blur(18px) saturate(140%)}.claude-card{background:#FFF;border:1px solid #E8E6DF;box-shadow:0 2px 12px rgba(20,20,19,.028);transition:transform .28s cubic-bezier(.22,1,.36,1),box-shadow .28s cubic-bezier(.22,1,.36,1),border-color .24s ease}.lift-card:hover{transform:translateY(-4px);border-color:#D2CEC2;box-shadow:0 18px 36px -14px rgba(20,20,19,.11),0 6px 14px -6px rgba(20,20,19,.05)}.claude-well{background:#F4F3EE;border:1px solid rgba(20,20,19,.05)}.claude-dark-card{background:radial-gradient(circle at 86% 18%,rgba(217,119,87,.22),transparent 52%),#191918;border:1px solid rgba(255,255,255,.09);box-shadow:0 16px 40px -16px rgba(20,20,19,.32)}button:not(.no-scale){transition:transform .2s cubic-bezier(.22,1,.36,1),filter .2s ease,background-color .2s ease,border-color .2s ease,color .2s ease,box-shadow .2s ease}button:not(.no-scale):hover{filter:brightness(1.06);transform:scale(1.02)}button:not(.no-scale):active{transform:scale(.99)}.btn-primary{background:linear-gradient(135deg,#0D9488 0%,#0F766E 100%);color:#FFF;box-shadow:0 6px 18px -6px rgba(15,118,110,.45)}.btn-primary:hover{background:linear-gradient(135deg,#14B8A6 0%,#0D9488 100%);box-shadow:0 10px 22px -6px rgba(15,118,110,.55)}.btn-outline{background:#FFF;color:#141413;border:1px solid #DDDAD0}.btn-outline:hover{background:#FFFDF9;border-color:#C7C3B7}.skill-tag{display:inline-flex;align-items:center;cursor:default;transition:transform .24s cubic-bezier(.22,1,.36,1),background-color .24s ease,color .24s ease,border-color .24s ease}.skill-tag:hover{transform:rotate(3deg) scale(1.03);background-color:#D97757!important;color:#FFF!important;border-color:#D97757!important}.tabular-nums{font-variant-numeric:tabular-nums}.fade-in{animation:fadeIn .22s ease-out}@keyframes fadeIn{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}.lang-menu{position:absolute;right:0;top:calc(100% + 8px);min-width:148px;background:#FFF;border:1px solid #E8E6DF;border-radius:16px;padding:6px;box-shadow:0 16px 40px -12px rgba(20,20,19,.16),0 4px 12px -4px rgba(20,20,19,.06);z-index:60;transform-origin:top right;animation:fadeIn .16s ease-out}.lang-menu::before{content:'';position:absolute;top:-5px;right:18px;width:9px;height:9px;background:#FFF;border-left:1px solid #E8E6DF;border-top:1px solid #E8E6DF;transform:rotate(45deg)}</style>
+<link rel="stylesheet" href="./utilities.css"></head>
+<body class="min-h-screen flex flex-col font-sans selection:bg-clay-100 selection:text-clay-700">
+
+  <!-- Topbar -->
+  <header class="sticky top-0 z-40 editorial-header">
+    <div class="max-w-7xl mx-auto h-16 px-4 sm:px-6 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-3 shrink-0">
+        <span id="nav-logo-slot" class="inline-flex items-center justify-center"></span>
+        <div class="flex items-center gap-2">
+          <span class="font-heading font-bold text-[18px] tracking-[-0.02em] text-charcoal-950">OneBridge</span>
+          <span class="hidden sm:inline-block text-xs font-medium text-charcoal-400 border-l border-cream-300 pl-2" data-i18n="header.consoleTag">网页控制台</span>
+        </div>
+      </div>
+
+      <!-- Role Switcher: User Portal vs Admin Portal -->
+      <div class="flex items-center p-1 rounded-xl bg-cream-100 border border-cream-300/80" role="tablist" aria-label="Role switcher">
+        <button id="role-user" type="button" role="tab" class="no-scale px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition">
+          <i data-lucide="user" class="w-3.5 h-3.5"></i>
+          <span data-i18n="role.user">用户端</span>
+        </button>
+        <button id="role-admin" type="button" role="tab" class="no-scale px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition">
+          <i data-lucide="shield" class="w-3.5 h-3.5"></i>
+          <span data-i18n="role.admin">管理员端</span>
+        </button>
+      </div>
+
+      <!-- Right Actions -->
+      <div class="flex items-center gap-2 sm:gap-3">
+        <button id="btn-status" type="button" class="hidden lg:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-cream-100 border border-cream-300/70 text-xs font-medium text-charcoal-700 hover:bg-cream-200/70">
+          <span class="w-1.5 h-1.5 rounded-full bg-tealcta-500"></span>
+          <span data-i18n="header.status">99.98% 在线</span>
+        </button>
+
+        <div class="relative">
+          <button id="btn-lang-toggle" type="button" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[13.5px] font-medium text-charcoal-700 hover:text-charcoal-950 hover:bg-cream-100" aria-label="Switch language">
+            <i data-lucide="globe" class="w-4 h-4 text-charcoal-700"></i>
+            <span id="lang-label">简体中文</span>
+            <i data-lucide="chevron-down" class="w-3.5 h-3.5 text-charcoal-400"></i>
+          </button>
+          <div id="web-lang-menu" class="lang-menu hidden">
+            <button data-web-lang="zh" type="button" class="no-scale w-full text-left px-3 py-2 rounded-xl text-xs flex items-center justify-between"></button>
+            <button data-web-lang="en" type="button" class="no-scale w-full text-left px-3 py-2 rounded-xl text-xs flex items-center justify-between"></button>
+          </div>
+        </div>
+
+        <button id="btn-topup-header" type="button" class="px-3.5 py-2 rounded-xl btn-primary text-xs font-semibold flex items-center gap-1.5">
+          <i data-lucide="qr-code" class="w-3.5 h-3.5"></i>
+          <span data-i18n="header.topup">扫码充值</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Layout -->
+  <main id="console-root" class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8"></main>
+
+  <!-- Modal -->
+  <div id="modal-overlay" class="fixed inset-0 z-50 hidden bg-charcoal-950/45 backdrop-blur-sm flex items-center justify-center p-4">
+    <div id="modal-box" class="w-full max-w-md rounded-3xl bg-cream-50 border border-cream-300 shadow-2xl overflow-hidden fade-in max-h-[88vh] flex flex-col"></div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <script src="./console.js" defer></script>
+</body>
+</html>

@@ -35,6 +35,7 @@ func RegisterAdminRoutes(
 	if b := h.ClientBridge; b != nil {
 		admin.POST("/onebridge/orders/:order_id/refunds", gin.HandlerFunc(stepUpAuth), b.AdminRefund)
 		admin.GET("/onebridge/users/:user_id/summary", b.AdminSummary)
+		admin.GET("/onebridge/operations", b.ConsoleOperations)
 		admin.GET("/onebridge/refund-requests", b.ListRefundRequests)
 		admin.POST("/onebridge/refund-requests/:ticket", gin.HandlerFunc(stepUpAuth), b.ReviewRefund)
 	}
@@ -426,6 +427,7 @@ func registerAccountRoutes(admin *gin.RouterGroup, h *handler.Handlers, stepUpAu
 		accounts.POST("/:id/models/sync-upstream", h.Admin.Account.SyncUpstreamModels)
 		accounts.POST("/batch", h.Admin.Account.BatchCreate)
 		// 账号导出泄露上游凭证原文——要求 step-up 2FA
+		accounts.GET("/data/formats", h.Admin.Account.DataFormats)
 		accounts.GET("/data", gin.HandlerFunc(stepUpAuth), h.Admin.Account.ExportData)
 		accounts.POST("/data", h.Admin.Account.ImportData)
 		accounts.POST("/batch-update-credentials", h.Admin.Account.BatchUpdateCredentials)

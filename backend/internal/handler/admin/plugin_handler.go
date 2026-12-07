@@ -218,6 +218,7 @@ func (h *PluginHandler) CreateUISession(c *gin.Context) {
 		"url":               fmt.Sprintf("/api/v1/plugin-ui/%s/index.html#bridge_token=%s", assetToken, bridgeToken),
 		"bridge_token":      bridgeToken,
 		"ui_bridge_version": 1,
+		"bridge_protocol":   gin.H{"host": "sub2api-plugin-host", "client": "sub2api-plugin-ui", "ready": "sub2api.plugin.ready"},
 		"expires_at":        expires,
 	})
 }

@@ -20,3 +20,8 @@ backend/migrations/*.sql text eol=lf
 
 # Dockerfile
 Dockerfile text eol=lf
+
+# Approved prototypes are archived byte-for-byte, including original line endings.
+deploy/onebridge-site/landing-source.html -text -whitespace
+deploy/onebridge-site/console-source.html -text -whitespace
+deploy/onebridge-site/window/desktop-source.html -text -whitespace

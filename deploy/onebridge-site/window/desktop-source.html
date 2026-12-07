@@ -1,0 +1,415 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OneBridge Desktop — 独立桌面客户端交互原型</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+SC:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            heading: ['Noto Sans SC', 'PingFang SC', 'Inter', '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],
+            sans: ['Noto Sans SC', 'PingFang SC', 'Inter', '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],
+            mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'monospace']
+          },
+          colors: {
+            cream: { 50: '#FAF9F5', 100: '#F4F3EE', 200: '#EAE8E1', 300: '#DDDAD0' },
+            clay: { 50: '#FDF5F2', 100: '#F9E5DC', 200: '#F1C7B5', 500: '#D97757', 600: '#C46243', 700: '#A54E32' },
+            tealcta: { 500: '#0D9488', 600: '#0F766E', 700: '#115E59' },
+            charcoal: { 950: '#141413', 900: '#1F1E1D', 700: '#3D3D3A', 500: '#6E6D68', 400: '#8A8882' }
+          }
+        }
+      }
+    };
+  </script>
+  <style>:root{color-scheme:light}body{background:#EDEBE4;color:#141413;font-size:15px;line-height:1.7;-webkit-font-smoothing:antialiased}h1,h2,h3,h4{font-family:'Noto Sans SC','PingFang SC','Inter',-apple-system,BlinkMacSystemFont,sans-serif}.desktop-window{background:#FAF9F5;border:1px solid #D9D6CC;box-shadow:0 28px 72px -22px rgba(20,20,19,.24),0 8px 22px -10px rgba(20,20,19,.08)}.claude-card{background:#FFF;border:1px solid #E8E6DF;box-shadow:0 2px 12px rgba(20,20,19,.028);transition:transform .26s cubic-bezier(.22,1,.36,1),box-shadow .26s ease,border-color .24s ease}.lift-card:hover{transform:translateY(-4px);border-color:#D2CEC2;box-shadow:0 16px 32px -14px rgba(20,20,19,.11)}.claude-well{background:#F4F3EE;border:1px solid rgba(20,20,19,.05)}.claude-dark-card{background:radial-gradient(circle at 86% 18%,rgba(217,119,87,.22),transparent 52%),#191918;border:1px solid rgba(255,255,255,.09)}button:not(.no-scale){transition:transform .2s cubic-bezier(.22,1,.36,1),filter .2s ease,background-color .2s ease,border-color .2s ease,box-shadow .2s ease}button:not(.no-scale):hover{filter:brightness(1.06);transform:scale(1.02)}button:not(.no-scale):active{transform:scale(.99)}.btn-primary{background:linear-gradient(135deg,#0D9488 0%,#0F766E 100%);color:#FFF;box-shadow:0 6px 18px -6px rgba(15,118,110,.45)}.btn-primary:hover{background:linear-gradient(135deg,#14B8A6 0%,#0D9488 100%);box-shadow:0 10px 22px -6px rgba(15,118,110,.55)}.btn-outline{background:#FFF;color:#141413;border:1px solid #DDDAD0}.btn-outline:hover{background:#FFFDF9;border-color:#C7C3B7}.tabular-nums{font-variant-numeric:tabular-nums}.fade-in{animation:fadeIn .22s ease-out}@keyframes fadeIn{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}.lang-menu{position:absolute;right:0;top:calc(100% + 8px);min-width:148px;background:#FFF;border:1px solid #E8E6DF;border-radius:16px;padding:6px;box-shadow:0 16px 40px -12px rgba(20,20,19,.16),0 4px 12px -4px rgba(20,20,19,.06);z-index:60;transform-origin:top right;animation:fadeIn .16s ease-out}.lang-menu::before{content:'';position:absolute;top:-5px;right:18px;width:9px;height:9px;background:#FFF;border-left:1px solid #E8E6DF;border-top:1px solid #E8E6DF;transform:rotate(45deg)}</style>
+</head>
+<body class="min-h-screen flex items-center justify-center p-3 sm:p-6 font-sans selection:bg-clay-100 selection:text-clay-700">
+
+  <!-- Standalone macOS-style OneBridge Desktop Window -->
+  <div id="desktop-window" class="desktop-window w-full max-w-6xl rounded-[28px] overflow-hidden flex flex-col min-h-[680px]"></div>
+
+  <!-- Modal -->
+  <div id="modal-overlay" class="fixed inset-0 z-50 hidden bg-charcoal-950/45 backdrop-blur-sm flex items-center justify-center p-4">
+    <div id="modal-box" class="w-full max-w-md rounded-3xl bg-cream-50 border border-cream-300 shadow-2xl overflow-hidden fade-in max-h-[88vh] flex flex-col"></div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <script>
+    function buildLogoSvg(size) {
+      return `
+        <svg width="${size}" height="${size}" viewBox="-3.5 -1 105 105" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <path fill="#D97757" fill-rule="evenodd" d="M23 9H93V68H77V25H23Z"/>
+          <path fill="#141413" fill-rule="evenodd" d="M5 33H69V94H5ZM21 48.5V78H53V48.5Z"/>
+        </svg>
+      `;
+    }
+
+    const I18N = {
+      zh: {
+        simple: '简洁版',
+        pro: '专业版',
+        avail: '可用',
+        frozen: '冻结',
+        navTools: '我的 CLI 工具',
+        navProviders: '多供应商管理',
+        navMcp: 'MCP 与 Prompts',
+        navBilling: '余额、账单与价目',
+        navDevices: '设备与密钥',
+        vaultBadge: 'macOS Keychain 已加密托管',
+        openConsole: '打开网页控制台',
+        switchAccount: '登录 / 切换账号',
+        bannerTitle: '已自动检测到 Claude Code、Codex 与 WorkBuddy',
+        bannerSub: '一键以 0600 权限安全写入原生配置文件，退出桌面端后终端依然独立直连。',
+        enableAll: '一键接通全部工具',
+        enabledAll: '全部已接通',
+        connected: '已接通',
+        ready: '待接通',
+        cfgBtn: '查看写入配置',
+        claudeSub: '原生 /v1/messages · 粘性会话缓存已开启',
+        codexSub: '原生 /v1/responses · CLI 与桌面端共用（写入后重启一次生效）',
+        wbSub: 'OpenAI 兼容 / Responses · 腾讯 WorkBuddy 本地模型配置',
+        proTitle: '多供应商路由与本地快照',
+        proSub: '自由切换 OneBridge 直连或自备 Key，切换前自动归档本地配置快照。',
+        proSwitch: '热切换当前主线路',
+        proNode1: 'OneBridge 官方直连（主力）',
+        proNode2: '自备 Anthropic Official Key（备用）',
+        billingTitle: '账户余额与近期消费',
+        billingSub: '新账号自动赠体验金 · 人民币面值直充永不过期',
+        topupBtn: '微信 / 支付宝扫码充值',
+        devicesTitle: '本机设备绑定与密钥轮换',
+        devicesSub: '轮换后自动以 0600 权限重写本地配置并作废旧密钥，不影响其他电脑',
+        rotateBtn: '一键轮换本机 Key',
+        mcpTitle: 'MCP 服务与提示词模板',
+        mcpSub: '专业模式下统一管理本机 MCP 工具并同步到 Claude Code、Codex 与 WorkBuddy'
+      },
+      en: {
+        simple: 'Simple Mode',
+        pro: 'Pro Mode',
+        avail: 'Avail',
+        frozen: 'Frozen',
+        navTools: 'My CLI Tools',
+        navProviders: 'Providers',
+        navMcp: 'MCP & Prompts',
+        navBilling: 'Balance & Usage',
+        navDevices: 'Devices & Keys',
+        vaultBadge: 'Secured in macOS Keychain',
+        openConsole: 'Open Web Console',
+        switchAccount: 'Sign In / Account',
+        bannerTitle: 'Detected Claude Code, Codex & WorkBuddy',
+        bannerSub: 'Write 0600 native configs in 1 click. Terminal stays connected after quitting.',
+        enableAll: 'Enable All Tools',
+        enabledAll: 'All Connected',
+        connected: 'Connected',
+        ready: 'Ready',
+        cfgBtn: 'Inspect Config',
+        claudeSub: 'Native /v1/messages · Sticky cache ON',
+        codexSub: 'Native /v1/responses · CLI & Desktop shared (restart Codex to apply)',
+        wbSub: 'OpenAI-compatible / Responses · WorkBuddy local models',
+        proTitle: 'Multi-Provider Routing & Snapshots',
+        proSub: 'Switch between OneBridge Direct and BYOK providers with automatic snapshots.',
+        proSwitch: 'Switch Active Route',
+        proNode1: 'OneBridge Direct (Primary)',
+        proNode2: 'BYOK Anthropic Official (Fallback)',
+        billingTitle: 'Balance & Recent Requests',
+        billingSub: 'New accounts receive trial credit · Top-up credits never expire',
+        topupBtn: 'WeChat / Alipay QR Top-Up',
+        devicesTitle: 'Machine Binding & Key Rotation',
+        devicesSub: 'Rotating updates 0600 local configs and revokes the old key automatically',
+        rotateBtn: 'Rotate Machine Key',
+        mcpTitle: 'MCP Servers & Prompts',
+        mcpSub: 'Manage local MCP servers in Pro Mode across Claude Code, Codex & WorkBuddy'
+      }
+    };
+
+    const state = {
+      lang: 'zh',
+      mode: 'simple',
+      tab: 'tools',
+      toolsConnected: true,
+      proNode: 1,
+      balanceYuan: 128.40,
+      frozenYuan: 0.00,
+      keyPrefix: 'ob-live-9f2a',
+      topupMethod: 'wechat',
+      topupAmount: 50,
+      recent: [
+        { tool: 'Claude Code', model: 'claude-sonnet-4-6', tokens: '18.4K / 14.2K cache', cost: '¥0.1842', time: '17:42' },
+        { tool: 'Codex CLI', model: 'gpt-5.3-codex', tokens: '12.6K / 9.1K cache', cost: '¥0.1120', time: '17:35' },
+        { tool: 'Claude Code', model: 'claude-opus-4-6', tokens: '31.5K / 26.8K cache', cost: '¥0.8960', time: '16:58' }
+      ]
+    };
+
+    function showToast(msg) {
+      const container = document.getElementById('toast-container');
+      const el = document.createElement('div');
+      el.className = 'pointer-events-auto fade-in flex items-center gap-2.5 px-4 py-3 rounded-xl bg-charcoal-950 text-cream-50 text-xs font-medium shadow-xl border border-white/10';
+      el.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-clay-500 shrink-0"></span><span>${msg}</span>`;
+      container.appendChild(el);
+      setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity .25s ease'; setTimeout(() => el.remove(), 260); }, 2600);
+    }
+
+    function render() {
+      const d = I18N[state.lang];
+      const nav = state.mode === 'simple'
+        ? [
+            { id: 'tools', label: d.navTools, icon: 'terminal' },
+            { id: 'billing', label: d.navBilling, icon: 'wallet' },
+            { id: 'devices', label: d.navDevices, icon: 'key-round' }
+          ]
+        : [
+            { id: 'tools', label: d.navTools, icon: 'terminal' },
+            { id: 'providers', label: d.navProviders, icon: 'server' },
+            { id: 'mcp', label: d.navMcp, icon: 'blocks' },
+            { id: 'billing', label: d.navBilling, icon: 'wallet' },
+            { id: 'devices', label: d.navDevices, icon: 'key-round' }
+          ];
+      if (!nav.some(x => x.id === state.tab)) state.tab = 'tools';
+
+      let main = '';
+      if (state.tab === 'tools') {
+        main = `
+          <div class="space-y-6 fade-in">
+            <div class="rounded-2xl bg-clay-50/75 border border-clay-200/80 p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div class="space-y-1">
+                <div class="font-heading font-bold text-base text-charcoal-950">${d.bannerTitle}</div>
+                <div class="text-sm text-charcoal-500">${d.bannerSub}</div>
+              </div>
+              <button id="d-enable-all" type="button" class="shrink-0 px-5 py-2.5 rounded-xl btn-primary text-xs font-semibold">${state.toolsConnected ? d.enabledAll : d.enableAll}</button>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <article class="claude-card lift-card rounded-2xl p-5 flex flex-col justify-between gap-4">
+                <div class="flex items-start justify-between gap-2">
+                  <div><h3 class="font-heading font-bold text-base text-charcoal-950">Claude Code</h3><p class="text-xs text-charcoal-500 mt-1">${d.claudeSub}</p></div>
+                  <span class="shrink-0 whitespace-nowrap px-2.5 py-1 rounded-full text-[11px] font-semibold ${state.toolsConnected ? 'bg-teal-50 text-tealcta-700 border border-teal-200/70' : 'bg-cream-100 text-charcoal-500'}">${state.toolsConnected ? d.connected : d.ready}</span>
+                </div>
+                <div class="claude-well rounded-xl px-3 py-2 font-mono text-[11px] text-charcoal-700 flex items-center justify-between gap-2"><span class="truncate">~/.claude/settings.json</span><span class="shrink-0 text-[10px] text-charcoal-400">0600</span></div>
+                <div class="flex items-center justify-between pt-2 border-t border-cream-100">
+                  <button id="d-cfg-claude" type="button" class="text-xs font-medium text-charcoal-500 hover:text-charcoal-950">${d.cfgBtn}</button>
+                  <span class="text-[11px] font-medium text-charcoal-400">${state.lang === 'zh' ? '直连原生配置' : 'Native Config'}</span>
+                </div>
+              </article>
+              <article class="claude-card lift-card rounded-2xl p-5 flex flex-col justify-between gap-4">
+                <div class="flex items-start justify-between gap-2">
+                  <div><h3 class="font-heading font-bold text-base text-charcoal-950">Codex (CLI / Desktop)</h3><p class="text-xs text-charcoal-500 mt-1">${d.codexSub}</p></div>
+                  <span class="shrink-0 whitespace-nowrap px-2.5 py-1 rounded-full text-[11px] font-semibold ${state.toolsConnected ? 'bg-teal-50 text-tealcta-700 border border-teal-200/70' : 'bg-cream-100 text-charcoal-500'}">${state.toolsConnected ? d.connected : d.ready}</span>
+                </div>
+                <div class="claude-well rounded-xl px-3 py-2 font-mono text-[11px] text-charcoal-700 flex items-center justify-between gap-2"><span class="truncate">~/.codex/config.toml</span><span class="shrink-0 text-[10px] text-charcoal-400">0600</span></div>
+                <div class="flex items-center justify-between pt-2 border-t border-cream-100">
+                  <button id="d-cfg-codex" type="button" class="text-xs font-medium text-charcoal-500 hover:text-charcoal-950">${d.cfgBtn}</button>
+                  <span class="text-[11px] font-medium text-charcoal-400">${state.lang === 'zh' ? '直连原生配置' : 'Native Config'}</span>
+                </div>
+              </article>
+              <article class="claude-card lift-card rounded-2xl p-5 flex flex-col justify-between gap-4">
+                <div class="flex items-start justify-between gap-2">
+                  <div><h3 class="font-heading font-bold text-base text-charcoal-950">WorkBuddy</h3><p class="text-xs text-charcoal-500 mt-1">${d.wbSub}</p></div>
+                  <span class="shrink-0 whitespace-nowrap px-2.5 py-1 rounded-full text-[11px] font-semibold ${state.toolsConnected ? 'bg-teal-50 text-tealcta-700 border border-teal-200/70' : 'bg-cream-100 text-charcoal-500'}">${state.toolsConnected ? d.connected : d.ready}</span>
+                </div>
+                <div class="claude-well rounded-xl px-3 py-2 font-mono text-[11px] text-charcoal-700 flex items-center justify-between gap-2"><span class="truncate">~/.workbuddy/models.json</span><span class="shrink-0 text-[10px] text-charcoal-400">0600</span></div>
+                <div class="flex items-center justify-between pt-2 border-t border-cream-100">
+                  <button id="d-cfg-wb" type="button" class="text-xs font-medium text-charcoal-500 hover:text-charcoal-950">${d.cfgBtn}</button>
+                  <span class="text-[11px] font-medium text-charcoal-400">${state.lang === 'zh' ? '直连原生配置' : 'Native Config'}</span>
+                </div>
+              </article>
+            </div>
+          </div>`;
+      } else if (state.tab === 'providers') {
+        main = `
+          <div class="space-y-6 fade-in">
+            <div class="claude-dark-card rounded-2xl p-6 text-cream-50 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div><div class="font-heading font-bold text-base text-white">${d.proTitle}</div><div class="text-xs text-stone-300 mt-1">${d.proSub}</div></div>
+              <button id="d-pro-sw" type="button" class="shrink-0 px-4 py-2.5 rounded-xl btn-primary text-xs font-semibold">${d.proSwitch}</button>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+              <article class="claude-card rounded-2xl p-6 space-y-2.5 ${state.proNode === 1 ? 'ring-2 ring-tealcta-600' : ''}">
+                <div class="flex items-center justify-between"><span class="font-bold text-charcoal-950">${d.proNode1}</span><span class="w-2.5 h-2.5 rounded-full ${state.proNode === 1 ? 'bg-tealcta-500' : 'bg-cream-300'}"></span></div>
+                <div class="font-mono text-xs text-charcoal-500">https://api.onebridge.site</div>
+                <div class="text-xs font-medium text-tealcta-700">142 ms · Prompt Cache 84%</div>
+              </article>
+              <article class="claude-card rounded-2xl p-6 space-y-2.5 ${state.proNode === 2 ? 'ring-2 ring-tealcta-600' : ''}">
+                <div class="flex items-center justify-between"><span class="font-bold text-charcoal-950">${d.proNode2}</span><span class="w-2.5 h-2.5 rounded-full ${state.proNode === 2 ? 'bg-tealcta-500' : 'bg-cream-300'}"></span></div>
+                <div class="font-mono text-xs text-charcoal-500">https://api.anthropic.com</div>
+                <div class="text-xs font-medium text-charcoal-500">BYOK · Keychain</div>
+              </article>
+            </div>
+          </div>`;
+      } else if (state.tab === 'mcp') {
+        main = `
+          <div class="space-y-5 fade-in">
+            <div><h2 class="font-heading text-lg font-bold text-charcoal-950">${d.mcpTitle}</h2><p class="text-xs text-charcoal-500 mt-1">${d.mcpSub}</p></div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div class="claude-card rounded-2xl p-5 flex items-center justify-between"><div><div class="font-bold text-sm text-charcoal-950">filesystem-mcp</div><div class="text-xs text-charcoal-400 font-mono">stdio · Claude Code</div></div><span class="px-2.5 py-0.5 rounded-full bg-teal-50 text-tealcta-700 text-xs font-medium">ON</span></div>
+              <div class="claude-card rounded-2xl p-5 flex items-center justify-between"><div><div class="font-bold text-sm text-charcoal-950">github-mcp</div><div class="text-xs text-charcoal-400 font-mono">stdio · Claude Code & Codex</div></div><span class="px-2.5 py-0.5 rounded-full bg-teal-50 text-tealcta-700 text-xs font-medium">ON</span></div>
+            </div>
+          </div>`;
+      } else if (state.tab === 'billing') {
+        main = `
+          <div class="space-y-5 fade-in">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div><h2 class="font-heading text-lg font-bold text-charcoal-950">${d.billingTitle}</h2><p class="text-xs text-charcoal-500 mt-1">${d.billingSub}</p></div>
+              <button id="d-btn-topup" type="button" class="px-4 py-2.5 rounded-xl btn-primary text-xs font-semibold">${d.topupBtn}</button>
+            </div>
+            <div class="grid grid-cols-2 gap-4">
+              <div class="claude-well rounded-2xl p-5"><div class="text-xs text-charcoal-500">${d.avail}</div><div class="text-2xl font-extrabold font-mono text-charcoal-950 mt-1 tabular-nums">¥${state.balanceYuan.toFixed(2)}</div></div>
+              <div class="claude-well rounded-2xl p-5"><div class="text-xs text-charcoal-500">${d.frozen} (ε = 0)</div><div class="text-2xl font-extrabold font-mono text-charcoal-950 mt-1 tabular-nums">¥${state.frozenYuan.toFixed(2)}</div></div>
+            </div>
+            <div class="space-y-2.5">
+              ${state.recent.map(r => `<div class="claude-card rounded-xl px-4 py-3.5 flex items-center justify-between text-xs"><div><span class="font-bold text-charcoal-950">${r.tool}</span> <span class="font-mono text-charcoal-400 ml-1">${r.model}</span><span class="text-charcoal-400 ml-2">${r.tokens}</span></div><div class="font-mono font-bold text-charcoal-950 tabular-nums">${r.cost}</div></div>`).join('')}
+            </div>
+          </div>`;
+      } else if (state.tab === 'devices') {
+        main = `
+          <div class="space-y-5 fade-in">
+            <div><h2 class="font-heading text-lg font-bold text-charcoal-950">${d.devicesTitle}</h2><p class="text-xs text-charcoal-500 mt-1">${d.devicesSub}</p></div>
+            <div class="claude-card rounded-2xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div class="space-y-1"><div class="font-bold text-charcoal-950">OneBridge-MacBook-Pro</div><div class="font-mono text-xs text-charcoal-500">${state.keyPrefix}•••••••• · ${d.vaultBadge}</div></div>
+              <button id="d-rotate" type="button" class="px-4 py-2.5 rounded-xl btn-outline text-xs font-semibold">${d.rotateBtn}</button>
+            </div>
+          </div>`;
+      }
+
+      const win = document.getElementById('desktop-window');
+      win.innerHTML = `
+        <!-- Window Titlebar -->
+        <div class="px-5 py-3.5 bg-cream-100/95 border-b border-cream-200 flex flex-wrap items-center justify-between gap-3 select-none">
+          <div class="flex items-center gap-3">
+            <div class="flex items-center gap-1.5">
+              <span class="w-3 h-3 rounded-full bg-stone-300"></span>
+              <span class="w-3 h-3 rounded-full bg-stone-300"></span>
+              <span class="w-3 h-3 rounded-full bg-stone-300"></span>
+            </div>
+            <div class="flex items-center gap-2 pl-2 border-l border-cream-300">
+              ${buildLogoSvg(22)}
+              <span class="font-heading text-sm font-bold text-charcoal-950">OneBridge</span>
+            </div>
+          </div>
+
+          <div class="inline-flex items-center p-0.5 rounded-xl bg-white border border-cream-300/80">
+            <button id="d-mode-simple" type="button" class="no-scale px-3.5 py-1 rounded-lg text-xs font-semibold transition ${state.mode === 'simple' ? 'bg-charcoal-950 text-cream-50' : 'text-charcoal-500 hover:text-charcoal-950'}">${d.simple}</button>
+            <button id="d-mode-pro" type="button" class="no-scale px-3.5 py-1 rounded-lg text-xs font-semibold transition ${state.mode === 'pro' ? 'bg-charcoal-950 text-cream-50' : 'text-charcoal-500 hover:text-charcoal-950'}">${d.pro}</button>
+          </div>
+
+          <div class="flex items-center gap-2">
+            <div class="relative">
+              <button id="d-lang" type="button" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium text-charcoal-700 hover:bg-cream-200/70"><i data-lucide="globe" class="w-3.5 h-3.5"></i><span>${state.lang === 'zh' ? '简体中文' : 'English'}</span><i data-lucide="chevron-down" class="w-3 h-3 text-charcoal-400"></i></button>
+              <div id="d-lang-menu" class="lang-menu hidden">
+                <button data-set-lang="zh" type="button" class="no-scale w-full text-left px-3 py-2 rounded-xl text-xs flex items-center justify-between ${state.lang === 'zh' ? 'bg-cream-100 font-semibold text-charcoal-950' : 'text-charcoal-600 hover:bg-cream-50'}"><span>简体中文</span>${state.lang === 'zh' ? '<span class="w-1.5 h-1.5 rounded-full bg-tealcta-600"></span>' : ''}</button>
+                <button data-set-lang="en" type="button" class="no-scale w-full text-left px-3 py-2 rounded-xl text-xs flex items-center justify-between ${state.lang === 'en' ? 'bg-cream-100 font-semibold text-charcoal-950' : 'text-charcoal-600 hover:bg-cream-50'}"><span>English</span>${state.lang === 'en' ? '<span class="w-1.5 h-1.5 rounded-full bg-tealcta-600"></span>' : ''}</button>
+              </div>
+            </div>
+            <button id="d-topup-pill" type="button" class="px-3 py-1 rounded-full bg-white text-charcoal-700 border border-cream-200 text-xs font-mono font-semibold tabular-nums">${d.avail} ¥${state.balanceYuan.toFixed(2)} · ${d.frozen} ¥${state.frozenYuan.toFixed(2)}</button>
+          </div>
+        </div>
+
+        <!-- Body -->
+        <div class="flex-1 grid grid-cols-1 md:grid-cols-12 bg-white">
+          <aside class="md:col-span-3 border-b md:border-b-0 md:border-r border-cream-200/80 p-4 flex flex-col justify-between gap-4 bg-cream-50/75">
+            <nav class="space-y-1.5">
+              ${nav.map(item => `
+                <button data-tab="${item.id}" type="button" class="no-scale w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-[13.5px] font-semibold transition ${state.tab === item.id ? 'bg-cream-200/75 text-charcoal-950' : 'text-charcoal-500 hover:bg-cream-100 hover:text-charcoal-950'}">
+                  <i data-lucide="${item.icon}" class="w-4 h-4 ${state.tab === item.id ? 'text-tealcta-600' : ''}"></i><span>${item.label}</span>
+                </button>
+              `).join('')}
+            </nav>
+            <div class="space-y-2.5 pt-4 border-t border-cream-200">
+              <div class="flex items-center gap-1.5 text-[11px] text-charcoal-500 px-1"><i data-lucide="shield-check" class="w-3.5 h-3.5 text-tealcta-600 shrink-0"></i><span>${d.vaultBadge}</span></div>
+              <button id="d-open-web" type="button" class="w-full py-2 px-3 rounded-xl btn-outline text-xs font-semibold flex items-center justify-center gap-1.5"><i data-lucide="external-link" class="w-3.5 h-3.5"></i>${d.openConsole}</button>
+              <button id="d-open-auth" type="button" class="w-full py-1.5 text-xs font-medium text-charcoal-500 hover:text-charcoal-950">${d.switchAccount}</button>
+            </div>
+          </aside>
+          <main class="md:col-span-9 p-6 sm:p-8">${main}</main>
+        </div>`;
+
+      if (window.lucide) lucide.createIcons();
+
+      document.getElementById('d-mode-simple').addEventListener('click', () => { state.mode = 'simple'; render(); });
+      document.getElementById('d-mode-pro').addEventListener('click', () => { state.mode = 'pro'; render(); });
+      const dLangBtn = document.getElementById('d-lang');
+      const dLangMenu = document.getElementById('d-lang-menu');
+      dLangBtn.addEventListener('click', (e) => { e.stopPropagation(); dLangMenu.classList.toggle('hidden'); });
+      dLangMenu.querySelectorAll('[data-set-lang]').forEach(b => b.addEventListener('click', () => { state.lang = b.getAttribute('data-set-lang'); render(); }));
+      document.getElementById('d-topup-pill').addEventListener('click', () => openModal('topup'));
+      document.getElementById('d-open-web').addEventListener('click', () => showToast('https://api.onebridge.site/dashboard'));
+      document.getElementById('d-open-auth').addEventListener('click', () => openModal('auth'));
+      win.querySelectorAll('[data-tab]').forEach(b => b.addEventListener('click', () => { state.tab = b.getAttribute('data-tab'); render(); }));
+
+      const en = document.getElementById('d-enable-all'); if (en) en.addEventListener('click', () => { state.toolsConnected = true; render(); showToast(state.lang === 'zh' ? '已按 0600 权限写入原生配置' : 'Wrote 0600 native configs'); });
+      
+      const cc = document.getElementById('d-cfg-claude'); if (cc) cc.addEventListener('click', () => openModal('cfg-claude'));
+      const cx = document.getElementById('d-cfg-codex'); if (cx) cx.addEventListener('click', () => openModal('cfg-codex'));
+      const cw = document.getElementById('d-cfg-wb'); if (cw) cw.addEventListener('click', () => openModal('cfg-wb'));
+      const ps = document.getElementById('d-pro-sw'); if (ps) ps.addEventListener('click', () => { state.proNode = state.proNode === 1 ? 2 : 1; render(); showToast(state.lang === 'zh' ? '已热切换主线路' : 'Switched route'); });
+      const bt = document.getElementById('d-btn-topup'); if (bt) bt.addEventListener('click', () => openModal('topup'));
+      const rot = document.getElementById('d-rotate'); if (rot) rot.addEventListener('click', () => { state.keyPrefix = 'ob-live-' + Math.random().toString(16).slice(2, 6); render(); showToast('Rotated: ' + state.keyPrefix + '••••'); });
+    }
+
+    function openModal(type) {
+      const overlay = document.getElementById('modal-overlay');
+      const box = document.getElementById('modal-box');
+      let html = '';
+      if (type === 'topup') {
+        html = `
+          <div class="px-6 py-5 border-b border-cream-200 flex items-center justify-between"><div class="font-heading text-lg font-bold text-charcoal-950">${state.lang === 'zh' ? '微信 / 支付宝扫码充值' : 'WeChat / Alipay QR Top-Up'}</div><button id="m-close" type="button" class="p-1.5 rounded-lg text-charcoal-400 hover:bg-cream-100"><i data-lucide="x" class="w-4 h-4"></i></button></div>
+          <div class="p-6 space-y-5">
+            <div class="grid grid-cols-2 gap-3">
+              <button id="m-wx" type="button" class="py-2.5 rounded-xl text-xs font-semibold ${state.topupMethod === 'wechat' ? 'bg-charcoal-950 text-cream-50' : 'btn-outline'}">${state.lang === 'zh' ? '微信支付' : 'WeChat Pay'}</button>
+              <button id="m-ali" type="button" class="py-2.5 rounded-xl text-xs font-semibold ${state.topupMethod === 'alipay' ? 'bg-charcoal-950 text-cream-50' : 'btn-outline'}">${state.lang === 'zh' ? '支付宝' : 'Alipay'}</button>
+            </div>
+            <div class="grid grid-cols-4 gap-2">${[20, 50, 100, 200].map(a => `<button data-amt="${a}" type="button" class="py-2.5 rounded-xl font-mono text-xs font-bold ${state.topupAmount === a ? 'bg-clay-50 text-clay-700 border border-clay-500' : 'btn-outline'}">¥${a}</button>`).join('')}</div>
+            <button id="m-pay" type="button" class="w-full py-3 rounded-xl btn-primary text-sm font-semibold">${state.lang === 'zh' ? '生成扫码订单' : 'Generate QR Order'} · ¥${state.topupAmount}</button>
+          </div>`;
+      } else if (type === 'auth') {
+        html = `
+          <div class="px-6 py-5 border-b border-cream-200 flex items-center justify-between"><div class="font-heading text-lg font-bold text-charcoal-950">${state.lang === 'zh' ? '登录 OneBridge 账户' : 'Sign in to OneBridge'}</div><button id="m-close" type="button" class="p-1.5 rounded-lg text-charcoal-400 hover:bg-cream-100"><i data-lucide="x" class="w-4 h-4"></i></button></div>
+          <div class="p-6 space-y-4">
+            <p class="text-xs text-charcoal-500">${state.lang === 'zh' ? '新账号自动发放体验金，凭证加密托管于系统钥匙串。' : 'New accounts receive trial credit. Credentials stored in OS Keychain.'}</p>
+            <form id="m-auth-form" class="space-y-3">
+              <input type="email" required placeholder="you@company.com" class="w-full px-4 py-2.5 rounded-xl bg-white border border-cream-300 text-sm focus:outline-none focus:border-tealcta-600" />
+              <button type="submit" class="w-full py-3 rounded-xl btn-primary text-sm font-semibold">${state.lang === 'zh' ? '发送 6 位登录验证码' : 'Send 6-Digit OTP'}</button>
+            </form>
+            <div class="grid grid-cols-2 gap-3">
+              <button id="m-gh" type="button" class="py-2.5 rounded-xl btn-outline text-xs font-semibold">GitHub PKCE</button>
+              <button id="m-gg" type="button" class="py-2.5 rounded-xl btn-outline text-xs font-semibold">Google PKCE</button>
+            </div>
+          </div>`;
+      } else if (type === 'cfg-claude' || type === 'cfg-codex' || type === 'cfg-wb') {
+        const code = type === 'cfg-claude'
+          ? `{\n  "env": {\n    "ANTHROPIC_BASE_URL": "https://api.onebridge.site",\n    "ANTHROPIC_AUTH_TOKEN": "${state.keyPrefix}••••••••"\n  }\n}`
+          : type === 'cfg-codex'
+            ? `model_provider = "onebridge"\n\n[model_providers.onebridge]\nname = "OneBridge"\nbase_url = "https://api.onebridge.site/v1"\nwire_api = "responses"`
+            : `{\n  "models": [\n    {\n      "id": "claude-sonnet-4-6",\n      "provider": "onebridge",\n      "api": "openai-responses",\n      "url": "https://api.onebridge.site/v1",\n      "apiKey": "${state.keyPrefix}••••••••"\n    }\n  ]\n}`;
+        const fname = type === 'cfg-claude' ? '~/.claude/settings.json' : (type === 'cfg-codex' ? '~/.codex/config.toml' : '~/.workbuddy/models.json');
+        html = `
+          <div class="px-6 py-5 border-b border-cream-200 flex items-center justify-between"><div class="font-heading text-base font-bold text-charcoal-950">${fname}</div><button id="m-close" type="button" class="p-1.5 rounded-lg text-charcoal-400 hover:bg-cream-100"><i data-lucide="x" class="w-4 h-4"></i></button></div>
+          <div class="p-6"><pre class="p-4 rounded-2xl bg-charcoal-950 text-cream-50 font-mono text-xs overflow-x-auto leading-relaxed">${code}</pre></div>`;
+      }
+      box.innerHTML = html;
+      overlay.classList.remove('hidden');
+      if (window.lucide) lucide.createIcons();
+      const c = document.getElementById('m-close'); if (c) c.addEventListener('click', closeModal);
+      const wx = document.getElementById('m-wx'); if (wx) wx.addEventListener('click', () => { state.topupMethod = 'wechat'; openModal('topup'); });
+      const ali = document.getElementById('m-ali'); if (ali) ali.addEventListener('click', () => { state.topupMethod = 'alipay'; openModal('topup'); });
+      box.querySelectorAll('[data-amt]').forEach(b => b.addEventListener('click', () => { state.topupAmount = Number(b.getAttribute('data-amt')); openModal('topup'); }));
+      const pay = document.getElementById('m-pay'); if (pay) pay.addEventListener('click', () => { state.balanceYuan += state.topupAmount; closeModal(); render(); showToast(`+¥${state.topupAmount.toFixed(2)}`); });
+      const af = document.getElementById('m-auth-form'); if (af) af.addEventListener('submit', e => { e.preventDefault(); closeModal(); showToast('OTP sent (Demo)'); });
+      const gh = document.getElementById('m-gh'); if (gh) gh.addEventListener('click', () => { closeModal(); showToast('onebridge://auth/callback (GitHub)'); });
+      const gg = document.getElementById('m-gg'); if (gg) gg.addEventListener('click', () => { closeModal(); showToast('onebridge://auth/callback (Google)'); });
+    }
+
+    function closeModal() { document.getElementById('modal-overlay').classList.add('hidden'); }
+    document.getElementById('modal-overlay').addEventListener('click', e => { if (e.target === document.getElementById('modal-overlay')) closeModal(); });
+    document.addEventListener('click', () => { const m = document.getElementById('d-lang-menu'); if (m) m.classList.add('hidden'); });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeModal(); const m = document.getElementById('d-lang-menu'); if (m) m.classList.add('hidden'); } });
+
+    render();
+  </script>
+</body>
+</html>

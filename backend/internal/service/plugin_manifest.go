@@ -75,6 +75,9 @@ type PluginSignature struct {
 
 // PluginCompatibility 是管理页面展示和启用门禁共同使用的兼容性结论。
 type PluginCompatibility struct {
+	HostCurrent        string `json:"host_current"`
+	HostRequired       string `json:"host_required"`
+	HostRecommended    string `json:"host_recommended"`
 	Compatible         bool   `json:"compatible"`
 	Tested             bool   `json:"tested"`
 	Status             string `json:"status"`

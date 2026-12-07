@@ -1,5 +1,5 @@
 /**
- * Vue Router configuration for Sub2API frontend
+ * Vue Router configuration for OneBridge frontend
  * Defines all application routes with lazy loading and navigation guards
  */
 
@@ -197,7 +197,7 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/dashboard',
     name: 'Dashboard',
-    component: () => import('@/views/user/DashboardView.vue'),
+    component: () => import('@/views/user/OneBridgeConsole.vue'),
     meta: {
       requiresAuth: true,
       requiresAdmin: false,
@@ -431,7 +431,7 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/admin/dashboard',
     name: 'AdminDashboard',
-    component: () => import('@/views/admin/DashboardView.vue'),
+    component: () => import('@/views/user/OneBridgeConsole.vue'),
     meta: {
       requiresAuth: true,
       requiresAdmin: true,

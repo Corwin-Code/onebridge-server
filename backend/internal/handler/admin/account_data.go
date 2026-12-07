@@ -640,7 +640,7 @@ func parseIncludeProxies(c *gin.Context) (bool, error) {
 }
 
 func validateDataHeader(payload DataPayload) error {
-	if payload.Type != "" && payload.Type != dataType && payload.Type != legacyDataType {
+	if payload.Type != "" && payload.Type != dataType && payload.Type != legacyDataType && payload.Type != "onebridge-data" && payload.Type != "onebridge-bundle" {
 		return fmt.Errorf("unsupported data type: %s", payload.Type)
 	}
 	if payload.Version != 0 && payload.Version != dataVersion {
@@ -782,4 +782,9 @@ func normalizeProxyStatus(status string) string {
 	default:
 		return normalized
 	}
+}
+
+// DataFormats describes the import header versions this server accepts.
+func (h *AccountHandler) DataFormats(c *gin.Context) {
+	response.Success(c, gin.H{"types": []string{"onebridge-data", "onebridge-bundle", dataType, legacyDataType}, "version": 1})
 }

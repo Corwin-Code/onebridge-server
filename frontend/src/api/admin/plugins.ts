@@ -7,9 +7,6 @@ export interface PluginCapability {
 }
 
 export interface PluginRequirements {
-  sub2api: string
-  recommended_sub2api_version?: string
-  tested_sub2api_versions?: string[]
   plugin_protocol: number
   transport_api: number
   ui_bridge: number
@@ -32,9 +29,9 @@ export interface PluginCompatibility {
   tested: boolean
   status: 'compatible' | 'untested' | 'incompatible'
   message: string
-  current_sub2api_version: string
-  required_sub2api_version: string
-  recommended_sub2api_version: string
+  host_current: string
+  host_required: string
+  host_recommended: string
   plugin_protocol: number
   transport_api: number
   ui_bridge: number
@@ -85,6 +82,7 @@ export interface PluginStatusResult {
 }
 
 export interface PluginUISession {
+  bridge_protocol: { host:string; client:string; ready:string }
   url: string
   bridge_token: string
   ui_bridge_version: number

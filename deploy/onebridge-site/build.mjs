@@ -1,3 +1,4 @@
+import { buildWindow } from "./build-window.mjs";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { cp, mkdir, readFile, writeFile, copyFile } from "node:fs/promises";
@@ -31,6 +32,15 @@ async function asset(name, extension, bytes) {
 }
 
 await mkdir(assets, { recursive: true });
+await buildWindow(join(assets,"window"));
+const consoleDir=join(assets,"console");
+await mkdir(consoleDir,{recursive:true});
+for(const file of ["index.html","console.js"])await copyFile(join(here,"console",file),join(consoleDir,file));
+const consoleCss=execFileSync(process.execPath,[require.resolve("tailwindcss/lib/cli.js"),"-c",join(here,"tailwind.config.cjs"),"-i",join(here,"tailwind-input.css")],{cwd:here,env:{...process.env,ONEBRIDGE_SURFACE:"console-source.html",BROWSERSLIST_IGNORE_OLD_DATA:"true"}});
+await writeFile(join(consoleDir,"utilities.css"),new (require("clean-css"))({level:0,rebase:false}).minify(consoleCss.toString()).styles);
+const chart=join(dirname(require.resolve("chart.js")),"chart.umd.js");
+await writeFile(join(consoleDir,"chart.js"),(await readFile(chart,"utf8")).replace(/\/\/# sourceMappingURL=.*$/m,""));
+await copyFile(join(dirname(chart),"../LICENSE.md"),join(consoleDir,"chart-LICENSE.txt"));
 const compiled = execFileSync(process.execPath, [
   require.resolve("tailwindcss/lib/cli.js"), "-c", join(here, "tailwind.config.cjs"),
   "-i", join(here, "tailwind-input.css"),
@@ -48,10 +58,10 @@ await copyFile(require.resolve("lucide/LICENSE"), join(assets, "lucide-LICENSE.t
 await cp(join(here, "fonts"), join(assets, "fonts"), { recursive: true });
 
 function wireEntries(html) {
-  let page = replaceOnce(html, "          closeModal();\n          showToast(md.loginSent);",
+  let page = replaceOnce(html, "          state.isLoggedIn = true;\n          closeModal();\n          showToast(md.loginSent);",
     "          window.location.assign(type === 'signup' ? '" + api + "/register' : '" + api + "/login');");
   for (const [provider, label] of [["github", "GitHub"], ["google", "Google"]]) {
-    page = replaceOnce(page, "closeModal(); showToast('" + label + " OAuth PKCE (Demo)');",
+    page = replaceOnce(page, "closeModal(); state.isLoggedIn = true; showToast('" + label + " OAuth PKCE (Demo)');",
       "window.location.assign('" + api + "/api/v1/auth/oauth/" + provider + "/start');");
   }
   page = replaceOnce(page, "closeModal(); showToast(md.consoleToast);",
@@ -66,6 +76,32 @@ function wireEntries(html) {
         policy.addEventListener('click', visit);
         policy.addEventListener('keydown', (e) => { if (e.key === 'Enter') visit(); });
       }`);
+  page=page.replace(/(document\.getElementById\('btn-header-console'\)\.addEventListener\('click', \(\) => \{)[\s\S]*?\n    \}\);/, "$1 window.location.assign('"+api+"/dashboard'); });");
+  page=page.replace("experienceMode 仅控制","切换模式仅控制").replace("experienceMode only","The mode only");
+  page=page.replace(/showToast\(md\.dlStarted \+ 'OneBridge-[^']+'\)/g,"window.location.assign('https://github.com/Corwin-Code/onebridge-desktop/releases')");
+  page=page.replace("const landLangMenu = document.getElementById('landing-lang-menu');", `const languages=[{code:'zh',label:'简体中文'},{code:'en',label:'English'}];
+    const landLangMenu=document.getElementById('landing-lang-menu');
+    const template=landLangMenu.querySelector('button').cloneNode(false);
+    landLangMenu.replaceChildren(...languages.map(l=>{const b=template.cloneNode(false);b.dataset.landLang=l.code;b.textContent=l.label;return b;}));
+    document.addEventListener('keydown',e=>{if(e.key==='Escape')landLangMenu.classList.add('hidden');});`);
+  page=page.replace("const label = code === 'zh' ? '简体中文' : 'English';","const label=languages.find(l=>l.code===code).label;");
+  const start=page.indexOf('    function renderDesktopMockup() {'),end=page.indexOf('    function updateCalculator()',start);
+  if(start<0 || end<0)throw Error("Desktop preview not found");
+  page=page.slice(0,start)+`    let windowPort;
+    function renderDesktopMockup() {
+      const host=document.getElementById('desktop-mockup');if(!host)return;
+      for(const mode of ['simple','pro'])document.getElementById('mock-btn-'+mode)?.setAttribute('aria-pressed',String(state.mockMode===mode));
+      if(windowPort){windowPort.postMessage({lang:state.lang,mode:state.mockMode});return;}
+      if(host.firstElementChild)return;
+      const frame=document.createElement('iframe');frame.title='OneBridge Desktop';frame.className='block w-full border-0';frame.style.height='728px';
+      frame.onload=()=>{const channel=new MessageChannel();windowPort=channel.port1;
+        windowPort.onmessage=({data})=>{if(data.name==='height' && Number.isFinite(data.height)) frame.style.height=Math.min(5000,Math.max(400,data.height))+'px';
+          if(data.name==='preference' && data.fields.key==='mode')state.mockMode=data.fields.value;
+          if(data.name==='ready')windowPort.postMessage({mode:state.mockMode,lang:state.lang});};
+        frame.contentWindow.postMessage('onebridge-window',location.origin,[channel.port2]);};
+      frame.src='/site-assets/window/index.html?preview'; host.append(frame);
+    }
+`+page.slice(end);
   return page;
 }
 
@@ -155,7 +191,7 @@ for (const lang of [0, 1]) {
 }
 const logo = source.match(/function buildLogoSvg\(size\) \{\s*return `\s*(<svg[\s\S]*?<\/svg>)/);
 if (!logo) throw new Error("Missing original SVG logo");
-await writeFile(join(dest, "brand.svg"), logo[1].replaceAll("${size}", "36"));
+await copyFile(join(here,"brand.svg"),join(dest,"brand.svg"));
 await copyFile(join(here, "og-cover.png"), join(dest, "og-cover.png"));
 await writeFile(join(dest, "sitemap.xml"), (await readFile(join(here, "sitemap-source.xml"), "utf8")).replaceAll(api + "/", apex + "/"));
 await writeFile(join(dest, "robots.txt"), "User-agent: *\nAllow: /\nSitemap: " + apex + "/sitemap.xml\n");

@@ -1,5 +1,5 @@
 /**
- * API Client for Sub2API Backend
+ * API Client for OneBridge Backend
  * Central export point for all API modules
  */
 

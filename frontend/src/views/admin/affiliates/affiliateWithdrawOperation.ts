@@ -1,3 +1,4 @@
+import { readPendingAdminOperation } from '@/utils/adminOperationStorage'
 /** 一笔线下提现登记及标识它的幂等键。 */
 export interface AffiliateWithdrawOperation {
   userId: number
@@ -24,7 +25,7 @@ function currentAdminId(): number | null {
 
 function readStoredKey(storageKey: string): string | null {
   try {
-    return globalThis.sessionStorage?.getItem(storageKey) ?? null
+    return readPendingAdminOperation(globalThis.sessionStorage, storageKey)
   } catch {
     return null
   }
@@ -46,7 +47,7 @@ function storeKey(storageKey: string, key: string | null) {
 export function prepareAffiliateWithdrawOperation(userId: number, amount: number): AffiliateWithdrawOperation {
   const normalizedAmount = Math.round(amount * LEDGER_SCALE) / LEDGER_SCALE
   const adminId = currentAdminId()
-  const storageKey = adminId ? `sub2api:admin:affiliate-withdraw:${adminId}:${userId}:${normalizedAmount}` : null
+  const storageKey = adminId ? `onebridge:admin:affiliate-withdraw:${adminId}:${userId}:${normalizedAmount}` : null
   let key = storageKey ? pendingKeys.get(storageKey) ?? readStoredKey(storageKey) : null
   const outcomeUncertain = !!key
   if (!key) {
