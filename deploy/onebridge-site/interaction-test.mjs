@@ -47,6 +47,10 @@ try {
   await page.reload({waitUntil:"load"});await eqText("#lang-toggle-label","English");
   const preview = page.frameLocator("#desktop-mockup iframe");
   await press("#mock-btn-pro"); await preview.locator('[data-tab="providers"]').waitFor();
+  assert.ok(await page.locator("#mock-btn-pro").evaluate(b=>b.classList.contains("bg-charcoal-950")));
+  await preview.locator("#d-mode-simple").click();
+  await page.waitForFunction(()=>document.querySelector("#mock-btn-simple").getAttribute("aria-pressed")==="true");
+  assert.ok(await page.locator("#mock-btn-simple").evaluate(b=>b.classList.contains("bg-charcoal-950")));
   await press("#mock-btn-simple"); await preview.locator("#d-cfg-wb").click();
   assert.match(await preview.locator("pre").innerText(), /chat\/completions/);
   for (const [id,rate] of [["sonnet",21.6],["opus",108],["codex",18]]) {

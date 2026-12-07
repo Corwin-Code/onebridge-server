@@ -93,16 +93,24 @@ function wireEntries(html) {
   page=page.replace("const label = code === 'zh' ? '简体中文' : 'English';","const label=languages.find(l=>l.code===code).label;");
   const start=page.indexOf('    function renderDesktopMockup() {'),end=page.indexOf('    function updateCalculator()',start);
   if(start<0 || end<0)throw Error("Desktop preview not found");
+  const controlStart=page.indexOf("      const simpleBtn =",start);
+  const controlEnd=page.indexOf("      const container =",controlStart);
+  if(controlStart<start || controlEnd<controlStart || controlEnd>end)throw Error("Missing prototype mode styles");
+  const controlStyles=page.slice(controlStart,controlEnd);
   page=page.slice(0,start)+`    let windowPort;
+    function updatePreviewControls() {
+      ${controlStyles}
+      for(const mode of ['simple','pro'])document.getElementById('mock-btn-'+mode)?.setAttribute('aria-pressed',String(state.mockMode===mode));
+    }
     function renderDesktopMockup() {
       const host=document.getElementById('desktop-mockup');if(!host)return;
-      for(const mode of ['simple','pro'])document.getElementById('mock-btn-'+mode)?.setAttribute('aria-pressed',String(state.mockMode===mode));
+      updatePreviewControls();
       if(windowPort){windowPort.postMessage({lang:state.lang,mode:state.mockMode});return;}
       if(host.firstElementChild)return;
       const frame=document.createElement('iframe');frame.title='OneBridge Desktop';frame.className='block w-full border-0';frame.style.height='728px';
       frame.onload=()=>{const channel=new MessageChannel();windowPort=channel.port1;
         windowPort.onmessage=({data})=>{if(data.name==='height' && Number.isFinite(data.height)) frame.style.height=Math.min(5000,Math.max(400,data.height))+'px';
-          if(data.name==='preference' && data.fields.key==='mode')state.mockMode=data.fields.value;
+          if(data.name==='preference' && data.fields.key==='mode'){state.mockMode=data.fields.value;updatePreviewControls();}
           if(data.name==='ready')windowPort.postMessage({mode:state.mockMode,lang:state.lang});};
         frame.contentWindow.postMessage('onebridge-window',location.origin,[channel.port2]);};
       frame.src='/site-assets/window/index.html?preview'; host.append(frame);
