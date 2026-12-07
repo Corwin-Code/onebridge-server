@@ -182,7 +182,7 @@ func validateInputs(protocol string, obj map[string]json.RawMessage) (tools bool
 	return
 }
 func (s *Store) PrepareNative(ctx context.Context, d DeviceIdentity, protocol string, raw []byte) (out NativeRequest, err error) {
-	if (d.Tool == "claude_code" && protocol != "messages") || (d.Tool == "codex_cli" && protocol != "responses") {
+	if !validTool(d.Tool) || (d.Tool == "claude_code" && protocol != "messages") || (d.Tool != "claude_code" && protocol != "responses") {
 		return out, fault(403, "wrong_device_tool")
 	}
 	obj, e := decodeObject(raw)

@@ -1,5 +1,5 @@
 /**
- * Vue Router configuration for Sub2API frontend
+ * Vue Router configuration for OneBridge frontend
  * Defines all application routes with lazy loading and navigation guards
  */
 
@@ -197,7 +197,7 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/dashboard',
     name: 'Dashboard',
-    component: () => import('@/views/user/DashboardView.vue'),
+    component: () => import('@/views/user/OneBridgeConsole.vue'),
     meta: {
       requiresAuth: true,
       requiresAdmin: false,
@@ -431,7 +431,7 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/admin/dashboard',
     name: 'AdminDashboard',
-    component: () => import('@/views/admin/DashboardView.vue'),
+    component: () => import('@/views/user/OneBridgeConsole.vue'),
     meta: {
       requiresAuth: true,
       requiresAdmin: true,
@@ -831,7 +831,7 @@ router.beforeEach(async (to, _from, next) => {
   const requiresAuth = to.meta.requiresAuth !== false // Default to true
   const requiresAdmin = to.meta.requiresAdmin === true
 
-  const legacyMoneyPaths = ['/dashboard','/keys','/usage','/redeem','/affiliate','/available-channels','/subscriptions','/purchase','/orders','/payment/qrcode','/payment/stripe','/payment/airwallex','/payment/stripe-popup']
+  const legacyMoneyPaths = ['/keys','/usage','/redeem','/affiliate','/available-channels','/subscriptions','/purchase','/orders','/payment/qrcode','/payment/stripe','/payment/airwallex','/payment/stripe-popup']
   if (authStore.user?.onebridge_managed !== undefined && legacyMoneyPaths.includes(to.path)) {
     try {
       const {data}=await api.get<{managed:boolean}>('/client/wallet-status')

@@ -1,3 +1,4 @@
+import { readPendingAdminOperation } from '@/utils/adminOperationStorage'
 /**
  * Admin Channel Monitor API endpoints
  * Handles channel monitor (uptime/health) management for administrators
@@ -258,13 +259,13 @@ function duplicateOperationScope(id: number): DuplicateOperationScope | null {
 
   return {
     adminID,
-    key: `sub2api:admin:channel-monitor-duplicate:${adminID}:${id}`,
+    key: `onebridge:admin:channel-monitor-duplicate:${adminID}:${id}`,
   }
 }
 
 function getStoredDuplicateOperationKey(storageKey: string): string | null {
   try {
-    return globalThis.sessionStorage?.getItem(storageKey) ?? null
+    return readPendingAdminOperation(globalThis.sessionStorage, storageKey)
   } catch {
     return null
   }

@@ -17,6 +17,7 @@ vi.mock('@/stores/app', () => ({
 vi.mock('@/api/admin', () => ({
   adminAPI: {
     accounts: {
+      getImportFormats: vi.fn().mockResolvedValue(["onebridge-data", "sub2api-data", "sub2api-account-data"]),
       importData: vi.fn()
     }
   }

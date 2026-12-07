@@ -1,5 +1,5 @@
 /**
- * Core Type Definitions for Sub2API Frontend
+ * Core Type Definitions for OneBridge Frontend
  */
 
 // ==================== Common Types ====================
@@ -1094,7 +1094,7 @@ export interface TempUnschedulableStatus {
 }
 
 export interface UpstreamBillingData {
-  object: 'sub2api.key_billing'
+  object: 'onebridge.key_billing'
   schema_version: 1
   billing_scope: 'token'
   group_rate_multiplier: number

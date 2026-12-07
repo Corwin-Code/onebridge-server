@@ -1,3 +1,4 @@
+import { readPendingAdminOperation } from '@/utils/adminOperationStorage'
 import type { SubscriptionBulkActionRequest } from '@/api/admin/subscriptions'
 
 export interface BulkSubscriptionOperation {
@@ -21,7 +22,7 @@ function currentAdminId(): number | null {
 
 function readStoredKey(storageKey: string): string | null {
   try {
-    return globalThis.sessionStorage?.getItem(storageKey) ?? null
+    return readPendingAdminOperation(globalThis.sessionStorage, storageKey)
   } catch {
     return null
   }
@@ -50,7 +51,7 @@ export function prepareBulkSubscriptionOperation(input: SubscriptionBulkActionRe
     request.monthly = !!input.monthly
   }
   const adminId = currentAdminId()
-  const storageKey = adminId ? `sub2api:admin:subscription-bulk:${adminId}:${JSON.stringify(request)}` : null
+  const storageKey = adminId ? `onebridge:admin:subscription-bulk:${adminId}:${JSON.stringify(request)}` : null
   let key = storageKey ? pendingKeys.get(storageKey) ?? readStoredKey(storageKey) : null
   const outcomeUncertain = !!key
   if (!key) {

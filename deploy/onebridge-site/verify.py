@@ -20,7 +20,7 @@ MIMES = {
     "/brand.svg": "image/svg+xml",
     "/og-cover.png": "image/png",
 }
-BLOCKED = re.compile(r"sub2api|cc-switch|supergpt|\bkiro\b|\bccmax\b|3\.00", re.I)
+BLOCKED = re.compile(r"sub2api|cc-switch|supergpt|\bkiro\b|\bccmax\b|(?<![\d.])[35]\.00(?!\d)|免费连通探针|free live ping", re.I)
 
 
 def require(condition, message):
@@ -64,7 +64,7 @@ def inspect_html(body, path, lang):
     linked = re.search(r'<script type="application/ld\+json">(.*?)</script>', html, re.S)
     require(linked and json.loads(linked.group(1))["@type"] == "Person", f"{path} JSON-LD")
     if path in ("/", "/terms"):
-        require("¥5.00" in html, f"{path} trial amount")
+        require("体验金" in html and "¥5.00" not in html, f"{path} trial copy")
 
 
 def inspect_asset(body, path):
@@ -103,10 +103,29 @@ def verify_source(directory):
         return
     source = (source_dir / "landing-source.html").read_text()
     built = (directory / "index.html").read_text()
-    for pattern in (r"<body\b.*?(?=<script>)", r"<style>.*?</style>",
-                    r"const I18N = \{.*?\n    \};", r"function buildLogoSvg\(size\).*?\n    \}"):
+    public_copy = {
+        "experienceMode 仅控制": "切换模式仅控制",
+        "experienceMode only": "The mode only",
+        "99.98% 在线": "网关状态",
+        "99.98% Online": "Gateway status",
+        "生产边缘节点实时状态（示例数据）": "生产网关状态",
+        "Live Edge Node Status (Sample Data)": "Production gateway status",
+        "所有推理请求走独立隔离网关通道，实时透明结算。": "网关健康页提供当前服务状态。",
+        "All inference traffic runs on isolated gateway pools with real-time settlement.":
+            "The gateway health endpoint reports its current status.",
+    }
+    for label, pattern in (
+        ("body", r"<body\b.*?(?=<script>)"), ("styles", r"<style>.*?</style>"),
+        ("dictionary", r"const I18N = \{.*?\n    \};"),
+        ("logo", r"function buildLogoSvg\(size\).*?\n    \}"),
+    ):
         original = re.search(pattern, source, re.S)
-        require(original and original[0] in built, "approved markup, styles, dictionary or SVG changed")
+        require(original, f"missing {label} in approved source")
+        expected = original[0]
+        if label in ("body", "dictionary"):
+            for before, after in public_copy.items():
+                expected = expected.replace(before, after)
+        require(expected in built, f"approved {label} differs beyond documented public copy")
     sitemap = (source_dir / "sitemap-source.xml").read_text()
     require((directory / "sitemap.xml").read_text() == sitemap.replace("https://api.onebridge.site/", "https://onebridge.site/"), "sitemap source changed")
     fonts = directory / "site-assets" / "fonts"
@@ -160,7 +179,7 @@ def verify(directory, live):
         for path in ("/v1/messages", "/v1/responses", "/api/v1/settings/public"):
             require(fetch(APEX, path)[0] == 404, f"website isolation {path}")
         require(fetch(API, "/health")[0] == 200, "gateway health")
-    print("PASS | 6 localized pages, sitemap, robots, logo, cover, metadata, trial amount, brand scan" +
+    print("PASS | 6 localized pages, sitemap, robots, logo, cover, metadata, trial copy, brand scan" +
           (", HTTPS, origin parity, www redirects, gateway isolation and health" if live else ""))
 
 

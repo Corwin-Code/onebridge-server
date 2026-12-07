@@ -1,0 +1,3730 @@
+{
+  "openapi": "3.1.1",
+  "info": {
+    "title": "OneBridge V1 桌面控制面与原生模型网关",
+    "version": "0.1.0-draft.4",
+    "description": "PR 1 修订草案。existing 为当前服务投影，PR2/PR3 为计划实现。控制面使用用户会话。V1 诊断只访问 OneBridge 边缘，服务端脱敏诊断码上报安排在 V1.5。客户钱包统一用 CNY 元面值，每元 10^8 单位。零售价按不可变 tariff_version 发布。 draft.3 增补桌面无密码登录及系统浏览器 OAuth。登录能力在部署启用后由匿名 discovery 公布。UI 外观及批量接管属于客户端。 登录扩展按 methods.auth_contract_version 协商，设备与钱包 profile.contract_version 保持 draft.2。",
+    "x-prepaid-policy": {
+      "mode": "strict",
+      "epsilon_units": "0",
+      "hold_basis": "verified_full_request_retail_upper_bound",
+      "trial_or_low_balance": {
+        "account_concurrency": 1,
+        "preferred_cli_output_tokens": 4096,
+        "fallback_cli_output_tokens": 2048,
+        "description": "工具和思考模式按已验证的模型下限、调用方上限和余额取可用档。显式小额纯文本请求可以使用更小的原生上限。"
+      }
+    }
+  },
+  "servers": [
+    {
+      "url": "/",
+      "description": "部署方的 OneBridge 网关 origin。"
+    }
+  ],
+  "tags": [
+    {
+      "name": "现有登录"
+    },
+    {
+      "name": "桌面控制面"
+    },
+    {
+      "name": "原生模型数据面"
+    }
+  ],
+  "security": [
+    {
+      "UserSession": []
+    }
+  ],
+  "paths": {
+    "/api/v1/auth/login": {
+      "post": {
+        "operationId": "login",
+        "summary": "登录或进入二次验证",
+        "tags": [
+          "现有登录"
+        ],
+        "x-onebridge-stage": "existing",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SessionLogin"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功。",
+            "headers": {
+              "Cache-Control": {
+                "description": "凭据与资金响应使用 no-store。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "const": 0
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "oneOf": [
+                        {
+                          "$ref": "#/components/schemas/LoginTokens"
+                        },
+                        {
+                          "$ref": "#/components/schemas/LoginChallenge"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ControlFailure"
+          }
+        }
+      }
+    },
+    "/api/v1/auth/login/2fa": {
+      "post": {
+        "operationId": "completeLogin2fa",
+        "summary": "完成原生二次验证",
+        "tags": [
+          "现有登录"
+        ],
+        "x-onebridge-stage": "existing",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SecondFactor"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功。",
+            "headers": {
+              "Cache-Control": {
+                "description": "凭据与资金响应使用 no-store。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "const": 0
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/LoginTokens"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ControlFailure"
+          }
+        }
+      }
+    },
+    "/api/v1/auth/refresh": {
+      "post": {
+        "operationId": "refreshSession",
+        "summary": "轮换登录会话",
+        "tags": [
+          "现有登录"
+        ],
+        "x-onebridge-stage": "existing",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefreshRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功。",
+            "headers": {
+              "Cache-Control": {
+                "description": "凭据与资金响应使用 no-store。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "const": 0
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/Refreshed"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ControlFailure"
+          }
+        }
+      }
+    },
+    "/api/v1/client/devices": {
+      "get": {
+        "operationId": "listDevices",
+        "summary": "按当前登录用户列出设备与工具绑定",
+        "tags": [
+          "桌面控制面"
+        ],
+        "x-onebridge-stage": "PR2",
+        "security": [
+          {
+            "UserSession": []
+          }
+        ],
+        "description": "用户由会话确定。跨安装恢复可查看本人 active、expired 和 revoked 的代次，按标识选择、轮换或吊销。",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50
+            }
+          },
+          {
+            "in": "header",
+            "name": "OneBridge-Contract",
+            "schema": {
+              "type": "string",
+              "const": "0.1.0-draft.4"
+            },
+            "description": "Opt in to WorkBuddy routes and device listings. The default lists the two original tools."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "本人绑定的元数据，可以为空。",
+            "headers": {
+              "Cache-Control": {
+                "description": "private, no-store",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "const": 0
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/DeviceBindingPage"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/ControlFailure"
+          },
+          "default": {
+            "$ref": "#/components/responses/ControlFailure"
+          }
+        }
+      }
+    },
+    "/api/v1/client/devices/bind": {
+      "post": {
+        "operationId": "bindTool",
+        "summary": "为本设备的一个 CLI 签发网关 Key",
+        "tags": [
+          "桌面控制面"
+        ],
+        "x-onebridge-stage": "PR2",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Idempotency"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceBind"
+              }
+            }
+          }
+        },
+        "description": "唯一槽位为会话用户、installation_id、tool。默认创建，只有 active 绑定占用槽位。已有有效绑定返回 409 binding_exists，只有过期或已吊销记录时允许新建。rotate=true 仅当 expected_binding_id 为同槽位的有效代次时才在同一事务内撤销旧 Key 并签发新代次，否则返回 409 binding_changed。相同 Idempotency-Key 和载荷只操作一次，短时受保护回放只返回仍有效的同一代次。窗口过期、代次变化或载荷冲突时重新查本人列表，不能复活旧 Key。",
+        "responses": {
+          "200": {
+            "description": "同一操作短期内的受保护重放。",
+            "headers": {
+              "Cache-Control": {
+                "description": "凭据与资金响应使用 no-store。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "const": 0
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/BoundDevice"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "已创建或原子轮换，返回新代次。",
+            "headers": {
+              "Cache-Control": {
+                "description": "凭据与资金响应使用 no-store。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "const": 0
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/BoundDevice"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "绑定冲突、代次变化、回放期限已过或幂等键载荷不符。",
+            "headers": {
+              "Cache-Control": {
+                "description": "private, no-store",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BindConflict"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ControlFailure"
+          }
+        }
+      }
+    },
+    "/api/v1/client/devices/{binding_id}": {
+      "delete": {
+        "operationId": "revokeTool",
+        "summary": "按归属吊销该工具绑定",
+        "tags": [
+          "桌面控制面"
+        ],
+        "x-onebridge-stage": "PR2",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/BindingID"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "已吊销，无响应体。"
+          },
+          "404": {
+            "$ref": "#/components/responses/ControlFailure"
+          },
+          "default": {
+            "$ref": "#/components/responses/ControlFailure"
+          }
+        },
+        "description": "只吊销当前用户指定的特定代次。重复吊销已撤销代次仍成功，旧 ID 不会吊销新代次。"
+      }
+    },
+    "/api/v1/client/profile": {
+      "get": {
+        "operationId": "getClientProfile",
+        "summary": "读取已获准的能力、线路和充值商品",
+        "tags": [
+          "桌面控制面"
+        ],
+        "x-onebridge-stage": "PR2",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          },
+          {
+            "in": "header",
+            "name": "OneBridge-Contract",
+            "schema": {
+              "type": "string",
+              "const": "0.1.0-draft.4"
+            },
+            "description": "Opt in to WorkBuddy routes and device listings. The default lists the two original tools."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功。",
+            "headers": {
+              "ETag": {
+                "description": "账户与能力版本对应的验证器。",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "private, no-cache",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Vary": {
+                "description": "Authorization",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "const": 0
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/Profile"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "未变化，无响应体。",
+            "headers": {
+              "ETag": {
+                "description": "当前版本。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ControlFailure"
+          }
+        }
+      }
+    },
+    "/api/v1/client/billing/summary": {
+      "get": {
+        "operationId": "getBillingSummary",
+        "summary": "读取当前账户额度与最近消费",
+        "tags": [
+          "桌面控制面"
+        ],
+        "x-onebridge-stage": "PR2",
+        "responses": {
+          "200": {
+            "description": "成功。",
+            "headers": {
+              "Cache-Control": {
+                "description": "凭据与资金响应使用 no-store。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "const": 0
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/Summary"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ControlFailure"
+          }
+        }
+      }
+    },
+    "/api/v1/client/auth/trial": {
+      "post": {
+        "operationId": "claimTrial",
+        "summary": "按活动领取一次体验金",
+        "tags": [
+          "桌面控制面"
+        ],
+        "x-onebridge-stage": "PR3",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Idempotency"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Trial"
+              }
+            }
+          }
+        },
+        "description": "活动和用户组成独立业务唯一键。同一笔已获赠记录在重试时返回，活动预算以事务为准。",
+        "responses": {
+          "200": {
+            "description": "成功。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "const": 0
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/TrialGrant"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/ControlFailure"
+          },
+          "409": {
+            "$ref": "#/components/responses/ControlFailure"
+          },
+          "429": {
+            "$ref": "#/components/responses/ControlFailure"
+          },
+          "default": {
+            "$ref": "#/components/responses/ControlFailure"
+          }
+        }
+      }
+    },
+    "/api/v1/client/topups": {
+      "post": {
+        "operationId": "createTopup",
+        "summary": "创建原生扫码订单",
+        "tags": [
+          "桌面控制面"
+        ],
+        "x-onebridge-stage": "PR3",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Idempotency"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Topup"
+              }
+            }
+          }
+        },
+        "description": "新桌面 DTO 委托现有 PaymentService。服务商下单结果未知时 503，仍用同键查原单。过期或已完成订单可在 409 metadata.order_id 中取原单号。服务端核实商品及已开通的通道。",
+        "responses": {
+          "200": {
+            "description": "原订单仍可支付时重放同一结果。",
+            "headers": {
+              "Cache-Control": {
+                "description": "凭据与资金响应使用 no-store。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "const": 0
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/QrOrder"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "成功。",
+            "headers": {
+              "Cache-Control": {
+                "description": "凭据与资金响应使用 no-store。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "const": 0
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/QrOrder"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "$ref": "#/components/responses/ControlFailure"
+          },
+          "503": {
+            "$ref": "#/components/responses/ControlFailure"
+          },
+          "default": {
+            "$ref": "#/components/responses/ControlFailure"
+          }
+        }
+      }
+    },
+    "/api/v1/client/topups/{order_id}": {
+      "get": {
+        "operationId": "getTopup",
+        "summary": "查询当前用户订单与到账进度",
+        "tags": [
+          "桌面控制面"
+        ],
+        "x-onebridge-stage": "PR3",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrderID"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功。",
+            "headers": {
+              "Cache-Control": {
+                "description": "凭据与资金响应使用 no-store。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "const": 0
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/Order"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/ControlFailure"
+          },
+          "default": {
+            "$ref": "#/components/responses/ControlFailure"
+          }
+        }
+      }
+    },
+    "/api/v1/client/diagnostics/ping": {
+      "post": {
+        "operationId": "pingEdge",
+        "summary": "免费边缘体检，可另查绑定状态或验证本机设备 Key",
+        "tags": [
+          "桌面控制面"
+        ],
+        "x-onebridge-stage": "PR2",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SessionHeader"
+          },
+          {
+            "name": "x-api-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "format": "password"
+            },
+            "description": "可选的设备凭据证明。从本机 CLI 配置读取，用户 JWT 仍走 Authorization。此头须在日志中脱敏。"
+          }
+        ],
+        "description": "无设备输入时只回边缘状态。只传 binding_id 时查询本人状态，他人和不存在均返回 404。传 x-api-key 时按网关的吊销、过期和归属规则验实际 Key，同时传 binding_id 时还须匹配。无效、他人或不匹配的证明统一 403，不得退化为普通 ping。缺少有效用户会话返回 401。全程不上游、不冻结、不扣费，不记录完整凭据或模型用量。",
+        "responses": {
+          "200": {
+            "description": "成功。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "const": 0
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/Ping"
+                    }
+                  }
+                }
+              }
+            },
+            "headers": {
+              "Cache-Control": {
+                "description": "private, no-store",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "需要有效 UserSession，设备 Key 单独使用无效。",
+            "headers": {
+              "Cache-Control": {
+                "description": "private, no-store",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "device_check_failed，设备证明无效或与当前用户、绑定不符。",
+            "headers": {
+              "Cache-Control": {
+                "description": "private, no-store",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "在本人范围内找不到指定绑定。",
+            "headers": {
+              "Cache-Control": {
+                "description": "private, no-store",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlError"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ControlFailure"
+          }
+        },
+        "security": [
+          {
+            "UserSession": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PingRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/messages": {
+      "post": {
+        "operationId": "createMessage",
+        "tags": [
+          "原生模型数据面"
+        ],
+        "x-onebridge-stage": "existing-route / PR2 budget",
+        "summary": "Messages 原生文本 / SSE",
+        "description": "原生协议。按固定 tariff_version 拦截不能证明整笔零售上界的路线。试用或低余额账户跨设备、CLI 的并发为 1。",
+        "security": [
+          {
+            "DeviceXApiKey": []
+          },
+          {
+            "DeviceBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/AnthropicVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MessagesRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "普通 JSON 或流式事件，具体能力以已验收分组为准。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              },
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "402": {
+            "$ref": "#/components/responses/Budget"
+          },
+          "422": {
+            "description": "unsupported_budget_profile。调用方上限、思考配置或工具最低可用档与线路不兼容。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/Busy"
+          },
+          "503": {
+            "description": "route_budget_unverified。无法证实有效出站上界，尚未转发。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/NativeFailure"
+          }
+        }
+      }
+    },
+    "/v1/responses": {
+      "post": {
+        "operationId": "createResponse",
+        "tags": [
+          "原生模型数据面"
+        ],
+        "x-onebridge-stage": "existing-route / PR2 budget",
+        "summary": "Responses 原生文本 / SSE",
+        "description": "原生协议。按固定 tariff_version 拦截不能证明整笔零售上界的路线。试用或低余额账户跨设备、CLI 的并发为 1。",
+        "security": [
+          {
+            "DeviceBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SessionHeader"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResponsesRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "普通 JSON 或流式事件，具体能力以已验收分组为准。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResponseRecord"
+                }
+              },
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "402": {
+            "$ref": "#/components/responses/Budget"
+          },
+          "422": {
+            "description": "unsupported_budget_profile。调用方上限、思考配置或工具最低可用档与线路不兼容。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/Busy"
+          },
+          "503": {
+            "description": "route_budget_unverified。无法证实有效出站上界，尚未转发。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/NativeFailure"
+          }
+        }
+      }
+    },
+    "/api/v1/client/auth/methods": {
+      "get": {
+        "operationId": "getDesktopAuthMethods",
+        "tags": [
+          "桌面登录"
+        ],
+        "security": [],
+        "description": "返回本站可用方式，用于未登录页面。旧服务返回 404 时使用现有密码入口。",
+        "x-onebridge-stage": "PR2",
+        "responses": {
+          "200": {
+            "description": "返回本站可用方式，用于未登录页面。旧服务返回 404 时使用现有密码入口。",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "const": 0
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/DesktopAuthMethods"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ControlFailure"
+          }
+        }
+      }
+    },
+    "/api/v1/client/auth/email/send": {
+      "post": {
+        "operationId": "sendDesktopEmailCode",
+        "tags": [
+          "桌面登录"
+        ],
+        "security": [],
+        "description": "相同有效邮箱的对外响应与是否注册无关。按邮箱和 IP 原子限频，重发使前码失效。",
+        "x-onebridge-stage": "PR2",
+        "responses": {
+          "202": {
+            "description": "相同有效邮箱的对外响应与是否注册无关。按邮箱和 IP 原子限频，重发使前码失效。",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "const": 0
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/EmailCodeSent"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ControlFailure"
+          },
+          "429": {
+            "description": "限频。重试前等待指定秒数。",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              },
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlError"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/ControlFailure"
+          },
+          "default": {
+            "$ref": "#/components/responses/ControlFailure"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmailCodeSend"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/client/auth/email/verify": {
+      "post": {
+        "operationId": "verifyDesktopEmailCode",
+        "tags": [
+          "桌面登录"
+        ],
+        "security": [],
+        "description": "按用途、邮箱和 challenge_id 一次性消费。首次成功按站点注册政策开户，已启用 TOTP 者返回 LoginChallenge。",
+        "x-onebridge-stage": "PR2",
+        "responses": {
+          "200": {
+            "description": "按用途、邮箱和 challenge_id 一次性消费。首次成功按站点注册政策开户，已启用 TOTP 者返回 LoginChallenge。",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "const": 0
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "oneOf": [
+                        {
+                          "$ref": "#/components/schemas/LoginTokens"
+                        },
+                        {
+                          "$ref": "#/components/schemas/LoginChallenge"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ControlFailure"
+          },
+          "401": {
+            "$ref": "#/components/responses/ControlFailure"
+          },
+          "403": {
+            "$ref": "#/components/responses/ControlFailure"
+          },
+          "429": {
+            "description": "限频。重试前等待指定秒数。",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              },
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlError"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/ControlFailure"
+          },
+          "default": {
+            "$ref": "#/components/responses/ControlFailure"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmailCodeVerify"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/client/auth/oauth/start": {
+      "post": {
+        "operationId": "startDesktopOAuth",
+        "tags": [
+          "桌面登录"
+        ],
+        "security": [],
+        "description": "由原生进程生成 verifier 与独立 state，只提交 S256 challenge。authorize_path 相对已配置的 HTTPS 网关，仅通过系统浏览器打开。",
+        "x-onebridge-stage": "PR2",
+        "responses": {
+          "200": {
+            "description": "由原生进程生成 verifier 与独立 state，只提交 S256 challenge。authorize_path 相对已配置的 HTTPS 网关，仅通过系统浏览器打开。",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "const": 0
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/DesktopOAuthStarted"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ControlFailure"
+          },
+          "403": {
+            "$ref": "#/components/responses/ControlFailure"
+          },
+          "429": {
+            "description": "限频。重试前等待指定秒数。",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              },
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlError"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/ControlFailure"
+          },
+          "default": {
+            "$ref": "#/components/responses/ControlFailure"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DesktopOAuthStart"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/client/auth/oauth/exchange": {
+      "post": {
+        "operationId": "exchangeDesktopOAuth",
+        "tags": [
+          "桌面登录"
+        ],
+        "security": [],
+        "description": "按 provider、redirect_uri、state 和 S256 原子兑换一次性授权码。完成此步后按账户 TOTP 状态返回临时挑战或正式会话。",
+        "x-onebridge-stage": "PR2",
+        "responses": {
+          "200": {
+            "description": "按 provider、redirect_uri、state 和 S256 原子兑换一次性授权码。完成此步后按账户 TOTP 状态返回临时挑战或正式会话。",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "const": 0
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "oneOf": [
+                        {
+                          "$ref": "#/components/schemas/LoginTokens"
+                        },
+                        {
+                          "$ref": "#/components/schemas/LoginChallenge"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ControlFailure"
+          },
+          "401": {
+            "$ref": "#/components/responses/ControlFailure"
+          },
+          "403": {
+            "$ref": "#/components/responses/ControlFailure"
+          },
+          "429": {
+            "description": "限频。重试前等待指定秒数。",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              },
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlError"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/ControlFailure"
+          },
+          "default": {
+            "$ref": "#/components/responses/ControlFailure"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DesktopOAuthExchange"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/client/auth/oauth/authorize": {
+      "get": {
+        "operationId": "authorizeDesktopOAuthInBrowser",
+        "tags": [
+          "桌面登录"
+        ],
+        "security": [],
+        "x-onebridge-stage": "PR2",
+        "description": "系统浏览器消费一次性启动票据，绑定单独的浏览器 CSRF state 和 HttpOnly/Secure/SameSite=Lax cookie，跳转所选提供方。提供方返回已注册的网关 HTTPS callback。",
+        "parameters": [
+          {
+            "name": "ticket",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{43}$",
+              "minLength": 43,
+              "maxLength": 43,
+              "description": "32 个随机字节的无填充 base64url 编码。"
+            }
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "跳转到服务端为此提供方配置的 HTTPS 授权端点。",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              },
+              "Location": {
+                "required": true,
+                "schema": {
+                  "type": "string",
+                  "format": "uri",
+                  "pattern": "^https://"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ControlFailure"
+          },
+          "429": {
+            "$ref": "#/components/responses/ControlFailure"
+          },
+          "default": {
+            "$ref": "#/components/responses/ControlFailure"
+          }
+        }
+      }
+    },
+    "/api/v1/auth/oauth/{provider}/callback": {
+      "get": {
+        "operationId": "desktopIdentityProviderCallback",
+        "tags": [
+          "桌面登录"
+        ],
+        "security": [],
+        "x-onebridge-stage": "PR2",
+        "description": "GitHub 和 Google 回调先验证浏览器事务、state、provider 和已验证的身份。桌面事务成功后只将 OneBridge 一次性 code 与原客户端 state 放入深链；用户取消仅回传 error=access_denied 与原 state。缺少有效桌面事务时，拒绝其回调。普通 Web 登录沿用既有流程。",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "github",
+                "google"
+              ]
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "code",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "error",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "经校验的桌面事务返回固定深链。",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              },
+              "Location": {
+                "required": true,
+                "schema": {
+                  "type": "string",
+                  "pattern": "^onebridge://auth/callback[?](code=[A-Za-z0-9_-]{43}|error=access_denied)&state=[A-Za-z0-9_-]{43}$"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ControlFailure"
+          },
+          "default": {
+            "$ref": "#/components/responses/ControlFailure"
+          }
+        }
+      }
+    },
+    "/v1/chat/completions": {
+      "post": {
+        "operationId": "workBuddyChatCompletions",
+        "tags": [
+          "原生模型数据面"
+        ],
+        "x-onebridge-stage": "existing-route / PR2 budget",
+        "summary": "WorkBuddy native Chat Completions",
+        "description": "WorkBuddy device keys only. Chat Completions input is converted to Responses before tariff selection, reservation, cap verification and single physical dispatch. Native supplier receipts settle the wallet. The client receives Chat Completions JSON or SSE.",
+        "security": [
+          {
+            "DeviceBearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "model",
+                  "messages"
+                ],
+                "properties": {
+                  "model": {
+                    "type": "string"
+                  },
+                  "messages": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "object"
+                    }
+                  },
+                  "stream": {
+                    "type": "boolean"
+                  },
+                  "max_tokens": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "max_completion_tokens": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "n": {
+                    "const": 1
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Metered Chat Completions response or chunks ending in [DONE].",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "object": {
+                      "const": "chat.completion"
+                    }
+                  }
+                }
+              },
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "402": {
+            "$ref": "#/components/responses/Budget"
+          },
+          "422": {
+            "description": "unsupported_budget_profile。调用方上限、思考配置或工具最低可用档与线路不兼容。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/Busy"
+          },
+          "503": {
+            "description": "route_budget_unverified。无法证实有效出站上界，尚未转发。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/NativeFailure"
+          }
+        }
+      }
+    },
+    "/api/v1/client/billing/activity": {
+      "get": {
+        "operationId": "getConsoleActivity",
+        "summary": "Current user CNY activity, Shanghai calendar month.",
+        "security": [
+          {
+            "UserSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current user CNY activity, Shanghai calendar month.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "const": 0
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "spent_units": {
+                          "type": "string"
+                        },
+                        "savings_units": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "daily": {
+                          "type": "array",
+                          "items": {
+                            "type": "object"
+                          }
+                        },
+                        "cache_hit_percent": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "Monthly observed cached input tokens / total input tokens. Null when missing or the denominator is zero."
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Insufficient privileges"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/onebridge/operations": {
+      "get": {
+        "operationId": "getConsoleOperations",
+        "summary": "Administrator-only CNY ledger statistics, wallets and routes.",
+        "security": [
+          {
+            "UserSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Administrator-only CNY ledger statistics, wallets and routes.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "const": 0
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "revenue_units": {
+                          "type": "string"
+                        },
+                        "active_users": {
+                          "type": "integer"
+                        },
+                        "default_grant_units": {
+                          "type": "string"
+                        },
+                        "daily": {
+                          "type": "array",
+                          "items": {
+                            "type": "object"
+                          }
+                        },
+                        "channels": {
+                          "type": "array",
+                          "items": {
+                            "type": "object"
+                          }
+                        },
+                        "wallets": {
+                          "type": "array",
+                          "items": {
+                            "type": "object"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Insufficient privileges"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "UserSession": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "面板用户会话。"
+      },
+      "DeviceBearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "仅数据面的 OneBridge 设备 API Key。"
+      },
+      "DeviceXApiKey": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "x-api-key",
+        "description": "Messages 的 OneBridge 设备 API Key。"
+      }
+    },
+    "parameters": {
+      "Idempotency": {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "description": "同一账户、同一操作内唯一。",
+          "minLength": 16,
+          "maxLength": 128
+        },
+        "description": "同键同载荷重试去重，同键不同载荷返回 409。"
+      },
+      "OrderID": {
+        "name": "order_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "description": "不透明标识。",
+          "minLength": 1
+        }
+      },
+      "BindingID": {
+        "name": "binding_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "description": "不透明标识。",
+          "minLength": 1
+        }
+      },
+      "IfNoneMatch": {
+        "name": "If-None-Match",
+        "in": "header",
+        "required": false,
+        "schema": {
+          "type": "string"
+        }
+      },
+      "AnthropicVersion": {
+        "name": "anthropic-version",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "example": "2023-06-01"
+        }
+      },
+      "SessionHeader": {
+        "name": "session_id",
+        "in": "header",
+        "required": false,
+        "schema": {
+          "type": "string"
+        },
+        "description": "可选的合成会话标识。"
+      }
+    },
+    "responses": {
+      "ControlFailure": {
+        "description": "控制面请求失败，reason 如存在可作为稳定的机器判据。",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ControlError"
+            }
+          }
+        }
+      },
+      "NativeFailure": {
+        "description": "所选协议的原生错误。",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/GatewayError"
+            }
+          }
+        }
+      },
+      "Budget": {
+        "description": "insufficient_budget。可用额度不能覆盖最小可用请求的整笔冻结 H（输入、缓存、跨档和输出上限）。可在调整上下文或充值后重新入场。",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/GatewayError"
+            }
+          }
+        }
+      },
+      "Busy": {
+        "description": "账户并发或速率上限。",
+        "headers": {
+          "Retry-After": {
+            "description": "可重试时按秒返回。",
+            "schema": {
+              "type": "string"
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/GatewayError"
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "Tool": {
+        "type": "string",
+        "enum": [
+          "claude_code",
+          "codex_cli",
+          "workbuddy"
+        ]
+      },
+      "Rail": {
+        "type": "string",
+        "enum": [
+          "wechat_native",
+          "alipay_qr"
+        ]
+      },
+      "Units": {
+        "type": "string",
+        "description": "十进制非负整数字符串，跨 Go、Rust 和 JavaScript 精确传递。 服务端解析时还须校验有符号 BIGINT 上界。",
+        "pattern": "^(0|[1-9][0-9]*)$",
+        "maxLength": 19
+      },
+      "DateTime": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "SessionLogin": {
+        "type": "object",
+        "required": [
+          "email",
+          "password"
+        ],
+        "properties": {
+          "email": {
+            "type": "string",
+            "format": "email"
+          },
+          "password": {
+            "type": "string",
+            "format": "password",
+            "writeOnly": true
+          },
+          "turnstile_token": {
+            "type": "string"
+          },
+          "tencent_captcha_ticket": {
+            "type": "string"
+          },
+          "tencent_captcha_randstr": {
+            "type": "string"
+          }
+        }
+      },
+      "LoginTokens": {
+        "type": "object",
+        "description": "现有登录可回退到仅签发 access_token，此时到期重新登录。",
+        "required": [
+          "access_token",
+          "token_type",
+          "user"
+        ],
+        "properties": {
+          "access_token": {
+            "type": "string",
+            "minLength": 1
+          },
+          "refresh_token": {
+            "type": "string",
+            "minLength": 1
+          },
+          "expires_in": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "token_type": {
+            "type": "string",
+            "minLength": 1
+          },
+          "user": {
+            "type": "object"
+          }
+        }
+      },
+      "LoginChallenge": {
+        "type": "object",
+        "required": [
+          "requires_2fa",
+          "temp_token"
+        ],
+        "properties": {
+          "requires_2fa": {
+            "const": true
+          },
+          "temp_token": {
+            "type": "string",
+            "minLength": 1
+          },
+          "user_email_masked": {
+            "type": "string"
+          }
+        },
+        "examples": [
+          {
+            "requires_2fa": true,
+            "temp_token": "FIXTURE-TEMP"
+          }
+        ]
+      },
+      "SecondFactor": {
+        "type": "object",
+        "required": [
+          "temp_token",
+          "totp_code"
+        ],
+        "properties": {
+          "temp_token": {
+            "type": "string",
+            "minLength": 1
+          },
+          "totp_code": {
+            "type": "string",
+            "pattern": "^[0-9]{6}$"
+          }
+        }
+      },
+      "RefreshRequest": {
+        "type": "object",
+        "required": [
+          "refresh_token"
+        ],
+        "properties": {
+          "refresh_token": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "Refreshed": {
+        "type": "object",
+        "required": [
+          "access_token",
+          "refresh_token",
+          "expires_in",
+          "token_type"
+        ],
+        "properties": {
+          "access_token": {
+            "type": "string",
+            "minLength": 1
+          },
+          "refresh_token": {
+            "type": "string",
+            "minLength": 1
+          },
+          "expires_in": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "token_type": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "DeviceBind": {
+        "type": "object",
+        "required": [
+          "installation_id",
+          "tool"
+        ],
+        "properties": {
+          "installation_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "tool": {
+            "$ref": "#/components/schemas/Tool"
+          },
+          "label": {
+            "type": "string",
+            "description": "用户可见的设备名称。",
+            "maxLength": 80
+          },
+          "rotate": {
+            "type": "boolean",
+            "default": false,
+            "description": "显式轮换同一用户、安装、工具槽位。成功后得到新 binding_id 与新设备 Key。"
+          },
+          "expected_binding_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "本人列表中看到的当前代次，用于比较并替换，避免并发轮换覆盖新绑定。"
+          }
+        },
+        "additionalProperties": false,
+        "examples": [
+          {
+            "installation_id": "302f3125-4abb-45df-af51-2b7f99e05169",
+            "tool": "claude_code",
+            "label": "test machine"
+          },
+          {
+            "installation_id": "302f3125-4abb-45df-af51-2b7f99e05169",
+            "tool": "claude_code",
+            "label": "test machine",
+            "rotate": true,
+            "expected_binding_id": "binding_fixture_previous"
+          }
+        ],
+        "if": {
+          "required": [
+            "rotate"
+          ],
+          "properties": {
+            "rotate": {
+              "const": true
+            }
+          }
+        },
+        "then": {
+          "required": [
+            "expected_binding_id"
+          ]
+        },
+        "else": {
+          "not": {
+            "required": [
+              "expected_binding_id"
+            ]
+          }
+        }
+      },
+      "BoundDevice": {
+        "type": "object",
+        "required": [
+          "binding_id",
+          "tool",
+          "device_api_key",
+          "gateway_origin"
+        ],
+        "properties": {
+          "binding_id": {
+            "type": "string",
+            "description": "不透明标识。",
+            "minLength": 1
+          },
+          "tool": {
+            "$ref": "#/components/schemas/Tool"
+          },
+          "device_api_key": {
+            "type": "string",
+            "description": "可吊销的数据面秘密。仅经 TLS 交给该用户当前绑定操作。",
+            "minLength": 1
+          },
+          "gateway_origin": {
+            "type": "string",
+            "description": "OneBridge HTTPS origin，不带 /v1。",
+            "format": "uri",
+            "pattern": "^https://[^/?#]+$"
+          }
+        },
+        "examples": [
+          {
+            "binding_id": "binding_fixture",
+            "tool": "codex_cli",
+            "device_api_key": "FIXTURE-ONLY-NOT-A-CREDENTIAL",
+            "gateway_origin": "https://onebridge.invalid"
+          }
+        ]
+      },
+      "Product": {
+        "type": "object",
+        "required": [
+          "product_id",
+          "amount_cny_fen",
+          "grant_units",
+          "methods"
+        ],
+        "properties": {
+          "product_id": {
+            "type": "string",
+            "description": "不透明标识。",
+            "minLength": 1
+          },
+          "amount_cny_fen": {
+            "$ref": "#/components/schemas/Units"
+          },
+          "grant_units": {
+            "$ref": "#/components/schemas/Units"
+          },
+          "methods": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Rail"
+            }
+          }
+        },
+        "examples": [
+          {
+            "product_id": "cny100",
+            "amount_cny_fen": "10000",
+            "grant_units": "10000000000",
+            "methods": [
+              "wechat_native",
+              "alipay_qr"
+            ]
+          }
+        ]
+      },
+      "Route": {
+        "type": "object",
+        "required": [
+          "tool",
+          "protocol",
+          "model",
+          "tariff_version",
+          "trial_available",
+          "active_test_allowed"
+        ],
+        "properties": {
+          "tool": {
+            "$ref": "#/components/schemas/Tool"
+          },
+          "protocol": {
+            "type": "string",
+            "enum": [
+              "messages",
+              "responses"
+            ]
+          },
+          "model": {
+            "type": "string",
+            "minLength": 1
+          },
+          "tariff_version": {
+            "type": "string",
+            "minLength": 1,
+            "description": "请求入场时锁定的不可变零售价版本。上游来源与报价单位、固定换算、加价、长上下文和缓存 TTL 档位在服务端发布时固化。"
+          },
+          "trial_available": {
+            "type": "boolean"
+          },
+          "active_test_allowed": {
+            "type": "boolean"
+          },
+          "retail_token_bands": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "$ref": "#/components/schemas/RetailTokenBand"
+            },
+            "description": "同一 tariff_version 内按上下文上界升序公布的零售价格，末档为 null。适用的 token 路线提供。其他计量与未确认的价格可缺省。"
+          }
+        },
+        "examples": [
+          {
+            "tool": "codex_cli",
+            "protocol": "responses",
+            "model": "fixture-text",
+            "tariff_version": "fixture-tariff-1",
+            "trial_available": true,
+            "active_test_allowed": false,
+            "retail_token_bands": [
+              {
+                "max_context_tokens_inclusive": null,
+                "input_units_per_million": "1080000000",
+                "output_units_per_million": "3240000000",
+                "cache_read_units_per_million": "108000000"
+              }
+            ]
+          }
+        ]
+      },
+      "Profile": {
+        "type": "object",
+        "description": "按账户准入返回线路与商品。OneBridge V1 额度固定为 CNY 面值，credit_scale=8。老 V1 生产者省略 credit_currency 时仍按本契约解释。旧面板未标注币种的数据须先经迁移或适配。",
+        "required": [
+          "contract_version",
+          "capabilities",
+          "credit_scale",
+          "routes",
+          "topup_products"
+        ],
+        "properties": {
+          "contract_version": {
+            "type": "string",
+            "minLength": 1
+          },
+          "capabilities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "credit_scale": {
+            "type": "integer",
+            "const": 8
+          },
+          "routes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Route"
+            }
+          },
+          "topup_products": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Product"
+            }
+          },
+          "credit_currency": {
+            "$ref": "#/components/schemas/CreditCurrency",
+            "default": "CNY"
+          }
+        }
+      },
+      "UsageItem": {
+        "type": "object",
+        "description": "一次逻辑请求可关联的真实用量。可选观测的省略与 null 均表示未知，0 代表实测零。pending 未确定费用时省略 charged_units。",
+        "required": [
+          "request_id",
+          "model",
+          "state",
+          "occurred_at"
+        ],
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "description": "不透明标识。",
+            "minLength": 1
+          },
+          "tool": {
+            "$ref": "#/components/schemas/Tool"
+          },
+          "model": {
+            "type": "string",
+            "minLength": 1
+          },
+          "charged_units": {
+            "$ref": "#/components/schemas/Units"
+          },
+          "state": {
+            "type": "string",
+            "description": "settled、pending 或 released，未知状态保守显示。"
+          },
+          "occurred_at": {
+            "$ref": "#/components/schemas/DateTime"
+          },
+          "tariff_version": {
+            "type": "string",
+            "minLength": 1,
+            "description": "本次冻结时的零售价目版本。新结算记录提供，无法追溯的历史记录可省略。"
+          },
+          "input_tokens": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "归一后的总输入。包括可核实的缓存读取和创建，各只计一次。"
+          },
+          "output_tokens": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "供应商报告的总输出。已计入总量的推理 token 不再累加。"
+          },
+          "cache_read_tokens": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "总输入中由上游实际读取缓存的部分。"
+          },
+          "cache_creation_tokens": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "总输入中由上游实际写入缓存的部分。写入合计与各 TTL 分量只取一次。"
+          },
+          "ttft_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "新加坡网关接收逻辑请求到首个非空可见文本增量的毫秒数。非流式、只有工具或缺乏可比时间戳时未知。"
+          }
+        }
+      },
+      "Summary": {
+        "type": "object",
+        "required": [
+          "available_units",
+          "held_units",
+          "credit_scale",
+          "as_of",
+          "recent_usage"
+        ],
+        "properties": {
+          "available_units": {
+            "$ref": "#/components/schemas/Units"
+          },
+          "held_units": {
+            "$ref": "#/components/schemas/Units"
+          },
+          "credit_scale": {
+            "type": "integer",
+            "const": 8
+          },
+          "as_of": {
+            "$ref": "#/components/schemas/DateTime"
+          },
+          "recent_usage": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UsageItem"
+            }
+          },
+          "credit_currency": {
+            "$ref": "#/components/schemas/CreditCurrency",
+            "default": "CNY"
+          },
+          "today_spent_units": {
+            "description": "当日已结算模型消费（含赠额消费），关联冲正归回原消费日。排除充值、赠额发放、冻结和待核流水。",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Units"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cache_savings_units": {
+            "description": "同一自然日逐笔以原 tariff_version、原价格档比较全部未缓存的输入费用与真实缓存读写的零售输入费用。先合计再取 max(0,净差)。缺乏有效对照或完整用量时整个指标未知。",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Units"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "examples": [
+          {
+            "available_units": "297455520",
+            "held_units": "0",
+            "credit_scale": 8,
+            "credit_currency": "CNY",
+            "as_of": "2026-12-03T04:00:00Z",
+            "today_spent_units": "2544480",
+            "cache_savings_units": "194400",
+            "recent_usage": [
+              {
+                "request_id": "req_fixture",
+                "tool": "codex_cli",
+                "model": "fixture-text",
+                "state": "settled",
+                "charged_units": "2544480",
+                "tariff_version": "fixture-tariff-1",
+                "input_tokens": 1000,
+                "cache_read_tokens": 200,
+                "cache_creation_tokens": 0,
+                "output_tokens": 512,
+                "ttft_ms": 312,
+                "occurred_at": "2026-12-03T03:59:00Z"
+              }
+            ]
+          },
+          {
+            "available_units": "300000000",
+            "held_units": "0",
+            "credit_scale": 8,
+            "as_of": "2026-12-03T04:00:00Z",
+            "today_spent_units": null,
+            "cache_savings_units": null,
+            "recent_usage": []
+          }
+        ],
+        "description": "按 as_of 和 Asia/Singapore 自然日汇总，面值单位为 10^-8 元。可选统计缺省或 null 均表示未知，已确认的空日金额为字符串 0。"
+      },
+      "Trial": {
+        "type": "object",
+        "required": [
+          "campaign_id"
+        ],
+        "properties": {
+          "campaign_id": {
+            "type": "string",
+            "description": "不透明标识。",
+            "minLength": 1
+          }
+        },
+        "additionalProperties": false
+      },
+      "TrialGrant": {
+        "type": "object",
+        "required": [
+          "grant_id",
+          "granted_units"
+        ],
+        "properties": {
+          "grant_id": {
+            "type": "string",
+            "description": "不透明标识。",
+            "minLength": 1
+          },
+          "granted_units": {
+            "$ref": "#/components/schemas/Units"
+          }
+        },
+        "examples": [
+          {
+            "grant_id": "grant_fixture",
+            "granted_units": "300000000"
+          }
+        ]
+      },
+      "Topup": {
+        "type": "object",
+        "description": "服务端以当时的商品快照确定金额与发放量。",
+        "required": [
+          "product_id",
+          "method"
+        ],
+        "properties": {
+          "product_id": {
+            "type": "string",
+            "description": "不透明标识。",
+            "minLength": 1
+          },
+          "method": {
+            "$ref": "#/components/schemas/Rail"
+          }
+        },
+        "additionalProperties": false,
+        "examples": [
+          {
+            "product_id": "cny100",
+            "method": "wechat_native"
+          }
+        ]
+      },
+      "Order": {
+        "type": "object",
+        "required": [
+          "order_id",
+          "state",
+          "amount_cny_fen",
+          "grant_units",
+          "method",
+          "expires_at",
+          "updated_at"
+        ],
+        "properties": {
+          "order_id": {
+            "type": "string",
+            "description": "不透明标识。",
+            "minLength": 1
+          },
+          "state": {
+            "type": "string",
+            "description": "waiting_confirmation、paid_pending_credit、credited、expired、cancelled、review、refund_pending、partially_refunded、refunded。未知状态继续查单。"
+          },
+          "amount_cny_fen": {
+            "$ref": "#/components/schemas/Units"
+          },
+          "grant_units": {
+            "$ref": "#/components/schemas/Units"
+          },
+          "method": {
+            "$ref": "#/components/schemas/Rail"
+          },
+          "expires_at": {
+            "$ref": "#/components/schemas/DateTime"
+          },
+          "updated_at": {
+            "$ref": "#/components/schemas/DateTime"
+          }
+        },
+        "examples": [
+          {
+            "order_id": "ord_fixture_100",
+            "state": "waiting_confirmation",
+            "amount_cny_fen": "10000",
+            "grant_units": "10000000000",
+            "method": "wechat_native",
+            "expires_at": "2026-12-03T04:15:00Z",
+            "updated_at": "2026-12-03T04:00:00Z"
+          }
+        ]
+      },
+      "QrOrder": {
+        "type": "object",
+        "required": [
+          "order",
+          "qr_payload",
+          "qr_expires_at"
+        ],
+        "properties": {
+          "order": {
+            "$ref": "#/components/schemas/Order"
+          },
+          "qr_payload": {
+            "type": "string",
+            "description": "渠道发来的原生二维码内容，本地编码，不在日志或远程制码服务中展示。",
+            "minLength": 1
+          },
+          "qr_expires_at": {
+            "$ref": "#/components/schemas/DateTime"
+          }
+        },
+        "examples": [
+          {
+            "order": {
+              "order_id": "ord_fixture_100",
+              "state": "waiting_confirmation",
+              "amount_cny_fen": "10000",
+              "grant_units": "10000000000",
+              "method": "wechat_native",
+              "expires_at": "2026-12-03T04:15:00Z",
+              "updated_at": "2026-12-03T04:00:00Z"
+            },
+            "qr_payload": "fixture:synthetic-order",
+            "qr_expires_at": "2026-12-03T04:15:00Z"
+          }
+        ]
+      },
+      "Ping": {
+        "type": "object",
+        "required": [
+          "request_id",
+          "edge_reachable",
+          "session_header_seen",
+          "upstream_contacted"
+        ],
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "description": "不透明标识。",
+            "minLength": 1
+          },
+          "edge_reachable": {
+            "const": true
+          },
+          "session_header_seen": {
+            "type": "boolean"
+          },
+          "upstream_contacted": {
+            "const": false
+          },
+          "device_check": {
+            "$ref": "#/components/schemas/DeviceCheck",
+            "description": "未请求设备检查时省略。"
+          }
+        },
+        "examples": [
+          {
+            "request_id": "diag_fixture",
+            "edge_reachable": true,
+            "session_header_seen": true,
+            "upstream_contacted": false
+          },
+          {
+            "request_id": "diag_fixture",
+            "edge_reachable": true,
+            "session_header_seen": true,
+            "upstream_contacted": false,
+            "device_check": {
+              "method": "binding_lookup",
+              "state": "revoked",
+              "binding_id": "binding_fixture_previous"
+            }
+          },
+          {
+            "request_id": "diag_fixture",
+            "edge_reachable": true,
+            "session_header_seen": true,
+            "upstream_contacted": false,
+            "device_check": {
+              "method": "presented_key",
+              "state": "active",
+              "binding_id": "binding_fixture_current"
+            }
+          }
+        ]
+      },
+      "ControlError": {
+        "type": "object",
+        "required": [
+          "code",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer"
+          },
+          "message": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "metadata": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        },
+        "examples": [
+          {
+            "code": 409,
+            "message": "Operation conflicts with its original payload",
+            "reason": "idempotency_conflict"
+          }
+        ]
+      },
+      "GatewayError": {
+        "type": "object",
+        "description": "保留原生错误形状。预算不足使用 HTTP 402，限并发使用 429。",
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "type": {
+            "type": "string"
+          },
+          "error": {
+            "type": "object",
+            "required": [
+              "message"
+            ],
+            "properties": {
+              "type": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "code": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "reason": {
+                "type": "string",
+                "description": "例如 insufficient_budget 或 concurrency_limited。"
+              }
+            }
+          },
+          "request_id": {
+            "type": "string"
+          }
+        },
+        "examples": [
+          {
+            "type": "error",
+            "error": {
+              "type": "billing_error",
+              "message": "Available credit is below the minimum supported request budget",
+              "reason": "insufficient_budget"
+            }
+          }
+        ]
+      },
+      "MessagesRequest": {
+        "type": "object",
+        "description": "V1 文本与客户端工具的原生子集。其他兼容字段由所选线路声明。",
+        "required": [
+          "model",
+          "messages",
+          "max_tokens"
+        ],
+        "properties": {
+          "model": {
+            "type": "string",
+            "minLength": 1
+          },
+          "max_tokens": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "原生上限。小额 CLI 通常先试 4096，再试线路支持的 2048。按实际请求严格预留全部费用，尊重调用方显式上限。工具档位与纯文本原生参数分别校验。"
+          },
+          "messages": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "role",
+                "content"
+              ],
+              "properties": {
+                "role": {
+                  "type": "string",
+                  "enum": [
+                    "user",
+                    "assistant"
+                  ]
+                },
+                "content": {
+                  "oneOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "stream": {
+            "type": "boolean"
+          },
+          "system": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              }
+            ]
+          },
+          "tools": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "thinking": {
+            "description": "按模型及已获准模式校验。手动非交错模式要求 budget_tokens 小于有效 max_tokens。交错模式与自适应模式按对应模型规则。",
+            "oneOf": [
+              {
+                "type": "object",
+                "required": [
+                  "type",
+                  "budget_tokens"
+                ],
+                "properties": {
+                  "type": {
+                    "const": "enabled"
+                  },
+                  "budget_tokens": {
+                    "type": "integer",
+                    "minimum": 1024
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "enum": [
+                      "disabled",
+                      "adaptive"
+                    ]
+                  }
+                },
+                "not": {
+                  "required": [
+                    "budget_tokens"
+                  ]
+                }
+              }
+            ]
+          }
+        },
+        "examples": [
+          {
+            "model": "MODEL_FROM_CONFIG",
+            "max_tokens": 64,
+            "stream": true,
+            "messages": [
+              {
+                "role": "user",
+                "content": "Reply with the word bridge."
+              }
+            ]
+          },
+          {
+            "model": "FIXTURE_MANUAL_THINKING_MODEL",
+            "max_tokens": 4096,
+            "thinking": {
+              "type": "enabled",
+              "budget_tokens": 1024
+            },
+            "messages": [
+              {
+                "role": "user",
+                "content": "Reply with the word bridge."
+              }
+            ],
+            "stream": true
+          }
+        ]
+      },
+      "Message": {
+        "type": "object",
+        "required": [
+          "type",
+          "id",
+          "model",
+          "content",
+          "usage"
+        ],
+        "properties": {
+          "type": {
+            "const": "message"
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "model": {
+            "type": "string",
+            "minLength": 1
+          },
+          "content": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "stop_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "usage": {
+            "type": "object",
+            "required": [
+              "input_tokens",
+              "output_tokens"
+            ],
+            "properties": {
+              "input_tokens": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "output_tokens": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "cache_creation_input_tokens": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "cache_read_input_tokens": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        }
+      },
+      "ResponsesRequest": {
+        "type": "object",
+        "description": "V1 文本与客户端工具的原生子集。客户端可省略上限，PR 2 严格预付路由下发可验证的有效上限。",
+        "required": [
+          "model",
+          "input"
+        ],
+        "properties": {
+          "model": {
+            "type": "string",
+            "minLength": 1
+          },
+          "input": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              }
+            ]
+          },
+          "instructions": {
+            "type": "string"
+          },
+          "max_output_tokens": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "原生上限。小额 CLI 通常先试 4096，再试线路支持的 2048。按实际请求严格预留全部费用，尊重调用方显式上限。工具档位与纯文本原生参数分别校验。"
+          },
+          "stream": {
+            "type": "boolean"
+          },
+          "previous_response_id": {
+            "type": "string"
+          },
+          "tools": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          }
+        },
+        "examples": [
+          {
+            "model": "MODEL_FROM_CONFIG",
+            "input": "Reply with the word bridge.",
+            "max_output_tokens": 64,
+            "stream": true
+          }
+        ]
+      },
+      "ResponseRecord": {
+        "type": "object",
+        "required": [
+          "id",
+          "object",
+          "status",
+          "model",
+          "output"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "object": {
+            "const": "response"
+          },
+          "status": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string",
+            "minLength": 1
+          },
+          "output": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "usage": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "input_tokens": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "output_tokens": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "input_tokens_details": {
+                "type": "object"
+              },
+              "output_tokens_details": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      },
+      "DeviceBindingMetadata": {
+        "type": "object",
+        "required": [
+          "binding_id",
+          "installation_id",
+          "tool",
+          "status"
+        ],
+        "properties": {
+          "binding_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "installation_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "tool": {
+            "$ref": "#/components/schemas/Tool"
+          },
+          "status": {
+            "enum": [
+              "active",
+              "expired",
+              "revoked"
+            ]
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "expires_at": {
+            "$ref": "#/components/schemas/DateTime"
+          },
+          "last_used_at": {
+            "$ref": "#/components/schemas/DateTime"
+          }
+        },
+        "description": "本用户的绑定元数据。采用字段白名单，列表不返回凭据或回放材料。",
+        "additionalProperties": false
+      },
+      "DeviceBindingPage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeviceBindingMetadata"
+            }
+          },
+          "next_cursor": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "description": "按稳定的创建时间与 binding_id 分页，末页省略 next_cursor。",
+        "additionalProperties": false,
+        "examples": [
+          {
+            "items": [
+              {
+                "binding_id": "binding_fixture_previous",
+                "installation_id": "302f3125-4abb-45df-af51-2b7f99e05169",
+                "tool": "claude_code",
+                "label": "test machine",
+                "status": "active"
+              }
+            ]
+          },
+          {
+            "items": []
+          }
+        ]
+      },
+      "BindConflict": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ControlError"
+          },
+          {
+            "type": "object",
+            "required": [
+              "reason"
+            ],
+            "properties": {
+              "code": {
+                "const": 409
+              },
+              "reason": {
+                "enum": [
+                  "binding_exists",
+                  "binding_changed",
+                  "binding_result_expired",
+                  "idempotency_conflict"
+                ]
+              }
+            }
+          },
+          {
+            "if": {
+              "required": [
+                "reason"
+              ],
+              "properties": {
+                "reason": {
+                  "const": "binding_exists"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "metadata"
+              ],
+              "properties": {
+                "metadata": {
+                  "type": "object",
+                  "required": [
+                    "binding_id"
+                  ],
+                  "properties": {
+                    "binding_id": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                }
+              }
+            }
+          }
+        ],
+        "description": "binding_exists 返回本人的当前 binding_id。binding_changed 时重读列表。幂等载荷冲突不签发新 Key。",
+        "examples": [
+          {
+            "code": 409,
+            "message": "Binding exists",
+            "reason": "binding_exists",
+            "metadata": {
+              "binding_id": "binding_fixture_previous"
+            }
+          }
+        ]
+      },
+      "PingRequest": {
+        "type": "object",
+        "required": [
+          "binding_id"
+        ],
+        "properties": {
+          "binding_id": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "description": "可选 JSON 请求体，指定要核对的绑定。仅验实际设备 Key 时可以省略请求体。",
+        "additionalProperties": false
+      },
+      "DeviceCheck": {
+        "type": "object",
+        "required": [
+          "method",
+          "state",
+          "binding_id"
+        ],
+        "properties": {
+          "method": {
+            "enum": [
+              "binding_lookup",
+              "presented_key"
+            ]
+          },
+          "state": {
+            "enum": [
+              "active",
+              "expired",
+              "revoked"
+            ]
+          },
+          "binding_id": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "description": "binding_lookup 表示查询本人绑定状态。presented_key 表示核实了请求携带的实际设备 Key。",
+        "additionalProperties": false,
+        "if": {
+          "required": [
+            "method"
+          ],
+          "properties": {
+            "method": {
+              "const": "presented_key"
+            }
+          }
+        },
+        "then": {
+          "properties": {
+            "state": {
+              "const": "active"
+            }
+          }
+        }
+      },
+      "CreditCurrency": {
+        "type": "string",
+        "const": "CNY",
+        "description": "客户服务额度的人民币元面值，客户端标注 ¥（服务额度）。实际支付金额单独使用 amount_cny_fen。"
+      },
+      "RetailTokenBand": {
+        "type": "object",
+        "description": "该版本、服务等级和时段适用的客户零售档。每百万 token 的价格以 10^-8 元面值整数表示。",
+        "required": [
+          "max_context_tokens_inclusive",
+          "input_units_per_million",
+          "output_units_per_million"
+        ],
+        "properties": {
+          "max_context_tokens_inclusive": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "description": "含上界，null 为无上界的末档。"
+          },
+          "input_units_per_million": {
+            "$ref": "#/components/schemas/Units"
+          },
+          "output_units_per_million": {
+            "$ref": "#/components/schemas/Units"
+          },
+          "cache_read_units_per_million": {
+            "$ref": "#/components/schemas/Units"
+          },
+          "cache_write_units_per_million_by_ttl": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Units"
+            },
+            "description": "按生效的 TTL 名称或 default 列出写入零售价。缺项不推断为免费。"
+          }
+        }
+      },
+      "DesktopAuthMethods": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "email_code": {
+            "type": "boolean"
+          },
+          "oauth_providers": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "enum": [
+                "github",
+                "google"
+              ]
+            }
+          },
+          "password": {
+            "type": "boolean",
+            "const": true
+          },
+          "auth_contract_version": {
+            "type": "string",
+            "const": "0.1.0-draft.3"
+          },
+          "invitation_required_for_registration": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "email_code",
+          "oauth_providers",
+          "password",
+          "auth_contract_version"
+        ]
+      },
+      "EmailCodeSend": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "email": {
+            "type": "string",
+            "format": "email",
+            "maxLength": 254
+          }
+        },
+        "required": [
+          "email"
+        ]
+      },
+      "EmailCodeSent": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "challenge_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{43}$",
+            "minLength": 43,
+            "maxLength": 43,
+            "description": "32 个随机字节的无填充 base64url 编码。"
+          },
+          "resend_after_seconds": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "expires_in": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "challenge_id",
+          "resend_after_seconds",
+          "expires_in"
+        ]
+      },
+      "EmailCodeVerify": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "challenge_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{43}$",
+            "minLength": 43,
+            "maxLength": 43,
+            "description": "32 个随机字节的无填充 base64url 编码。"
+          },
+          "email": {
+            "type": "string",
+            "format": "email",
+            "maxLength": 254
+          },
+          "code": {
+            "type": "string",
+            "pattern": "^[0-9]{6}$",
+            "minLength": 6,
+            "maxLength": 6
+          },
+          "invitation_code": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "challenge_id",
+          "email",
+          "code"
+        ]
+      },
+      "DesktopOAuthStart": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "provider": {
+            "type": "string",
+            "enum": [
+              "github",
+              "google"
+            ]
+          },
+          "redirect_uri": {
+            "type": "string",
+            "const": "onebridge://auth/callback"
+          },
+          "state": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{43}$",
+            "minLength": 43,
+            "maxLength": 43,
+            "description": "32 个随机字节的无填充 base64url 编码。"
+          },
+          "code_challenge": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{43}$",
+            "minLength": 43,
+            "maxLength": 43
+          },
+          "code_challenge_method": {
+            "type": "string",
+            "const": "S256"
+          }
+        },
+        "required": [
+          "provider",
+          "redirect_uri",
+          "state",
+          "code_challenge",
+          "code_challenge_method"
+        ]
+      },
+      "DesktopOAuthStarted": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "authorize_path": {
+            "type": "string",
+            "pattern": "^/api/v1/client/auth/oauth/authorize[?]ticket=[A-Za-z0-9_-]{43}$"
+          },
+          "expires_in": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "authorize_path",
+          "expires_in"
+        ]
+      },
+      "DesktopOAuthExchange": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "provider": {
+            "type": "string",
+            "enum": [
+              "github",
+              "google"
+            ]
+          },
+          "redirect_uri": {
+            "type": "string",
+            "const": "onebridge://auth/callback"
+          },
+          "state": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{43}$",
+            "minLength": 43,
+            "maxLength": 43,
+            "description": "32 个随机字节的无填充 base64url 编码。"
+          },
+          "code": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{43}$",
+            "minLength": 43,
+            "maxLength": 43,
+            "description": "32 个随机字节的无填充 base64url 编码。"
+          },
+          "code_verifier": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._~-]{43,128}$",
+            "minLength": 43,
+            "maxLength": 128
+          },
+          "invitation_code": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "provider",
+          "redirect_uri",
+          "state",
+          "code",
+          "code_verifier"
+        ]
+      }
+    }
+  }
+}

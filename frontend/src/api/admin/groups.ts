@@ -1,3 +1,4 @@
+import { readPendingAdminOperation } from '@/utils/adminOperationStorage'
 /**
  * Admin Groups API endpoints
  * Handles API key group management for administrators
@@ -86,7 +87,7 @@ export async function getByPlatform(platform: GroupPlatform): Promise<AdminGroup
   return getAll(platform)
 }
 
-/** 获取当前 Sub2API 服务端的 Live 运行环境能力。 */
+/** 获取当前 OneBridge 服务端的 Live 运行环境能力。 */
 export async function getLiveCapability(): Promise<LiveCapability> {
   const { data } = await apiClient.get<LiveCapability>('/admin/groups/live-capability')
   return data
@@ -163,13 +164,13 @@ function duplicateOperationScope(id: number): DuplicateOperationScope | null {
 
   return {
     adminID,
-    key: `sub2api:admin:group-duplicate:${adminID}:${id}`
+    key: `onebridge:admin:group-duplicate:${adminID}:${id}`
   }
 }
 
 function getStoredDuplicateOperationKey(storageKey: string): string | null {
   try {
-    return globalThis.sessionStorage?.getItem(storageKey) ?? null
+    return readPendingAdminOperation(globalThis.sessionStorage, storageKey)
   } catch {
     return null
   }

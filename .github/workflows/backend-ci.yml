@@ -67,6 +67,8 @@ jobs:
           npm ci --prefix deploy/onebridge-site --ignore-scripts --no-audit
           node deploy/onebridge-site/build.mjs
           python3 -B deploy/onebridge-site/verify.py --dir deploy/onebridge-site/dist
+          pnpm --dir frontend exec vite build
+          python3 -B deploy/onebridge-site/scan-product.py deploy/onebridge-site/dist backend/internal/web/dist
 
   golangci-lint:
     runs-on: ubuntu-latest

@@ -133,7 +133,7 @@ func TestPostgresBindingRotationAndCrossToolTrial(t *testing.T) {
 	if err != nil || created || first != replay {
 		t.Fatal("bind retry", err)
 	}
-	page, err := s.Devices(ctx, 1, "", 50)
+	page, err := s.Devices(ctx, 1, "", 50, true)
 	if err != nil || len(page.Items) != 1 || page.Items[0].ID != first.ID {
 		t.Fatal("list", err)
 	}

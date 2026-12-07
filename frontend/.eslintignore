@@ -12,3 +12,6 @@ dist/
 # 忽略缓存
 .cache/
 .vite/
+
+# Byte-for-byte verified against the offline site build, including vendor bundles.
+public/site-assets/

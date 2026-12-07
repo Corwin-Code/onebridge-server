@@ -20,3 +20,18 @@ backend/migrations/*.sql text eol=lf
 
 # Dockerfile
 Dockerfile text eol=lf
+
+# Copy these public assets identically when building on Windows or macOS.
+deploy/onebridge-site/window/index.html text eol=lf
+deploy/onebridge-site/brand.svg text eol=lf
+deploy/onebridge-site/fonts/*.css text eol=lf
+deploy/onebridge-site/fonts/*.txt text eol=lf
+deploy/onebridge-site/fonts/*.woff2 -text
+
+# Approved prototypes are archived byte-for-byte, including original line endings.
+deploy/onebridge-site/landing-source.html -text -whitespace
+deploy/onebridge-site/console-source.html -text -whitespace
+deploy/onebridge-site/window/desktop-source.html -text -whitespace
+
+# Checked against the offline site build, including vendor license bytes.
+frontend/public/site-assets/** -text -whitespace

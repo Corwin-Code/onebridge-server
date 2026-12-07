@@ -4,9 +4,9 @@
 
 OneBridge 的网关、Web 控制台和共享契约在此仓库维护。桌面端独立构建、测试和发版。服务端使用 Go、Gin、Ent、PostgreSQL、Redis 和 Vue 3。[V1 架构决策](onebridge_v1_architecture.md) · [桌面端交接](https://github.com/Corwin-Code/onebridge-desktop/blob/main/docs/onebridge/README.md)
 
-官网、OAuth 域名、静态页构建与网关回归的交接见[官网发布手册](public-site.md)。
+当前官网与 API 网关部署在加州。官网、用户和管理员控制台的最新原型、双域名部署和回归入口见[官网发布手册](public-site.md)。WorkBuddy 使用专属设备绑定，经 Chat Completions 转换到严格计费的 Responses 线路。[三工具契约](../../contracts/onebridge/v1/draft.4/openapi.json)
 
-## 当前交付状态
+## 初始 V1 阶段验收记录
 
 | 阶段 | 已有证据 | 下一项验收 |
 | --- | --- | --- |

@@ -33,17 +33,18 @@ func TestManagedGatewayFinalSend(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	_, e = db.Exec(`INSERT INTO ob_wallets(user_id) VALUES(1),(2);
- INSERT INTO ob_wallet_entries(user_id,operation_id,kind,available_grant_delta) VALUES(1,'fixture','trial',300000000),(2,'fixture','trial',300000000);
+	_, e = db.Exec(`INSERT INTO ob_wallets(user_id) VALUES(1),(2),(3);
+ INSERT INTO ob_wallet_entries(user_id,operation_id,kind,available_grant_delta) VALUES(1,'fixture','trial',300000000),(2,'fixture','trial',300000000),(3,'fixture','trial',300000000);
  INSERT INTO ob_tariff_versions SELECT 'live-'||version,group_id,tool,protocol,'native',purchase_unit,source_quote,exchange_rate,multiplier,
  '[{"max_context_tokens_inclusive":null,"input_units_per_million":"1000000","output_units_per_million":"2000000","cache_read_units_per_million":"100000"}]',
  '{"maximum_output_tokens":16384,"minimum_tool_output_tokens":2048,"supports_2048":true,"verified_origin":"https://supplier.invalid","verified_account_id":9,"input_overhead_tokens":100,"input_tokens_per_wire_byte":2,"max_input_tokens":100000,"cache_disabled":true}',now()
  FROM ob_tariff_versions;
- INSERT INTO ob_routes(tariff_version,enabled,trial_available) VALUES('live-v1',true,true),('live-c1',true,true)`)
+ INSERT INTO ob_tariff_versions SELECT 'live-w1',group_id,'workbuddy','responses',model,purchase_unit,source_quote,exchange_rate,multiplier,retail_bands,rules,effective_at FROM ob_tariff_versions WHERE version='live-c1';
+ INSERT INTO ob_routes(tariff_version,enabled,trial_available) VALUES('live-v1',true,true),('live-c1',true,true),('live-w1',true,true)`)
 	if e != nil {
 		t.Fatal(e)
 	}
-	for i, tool := range []string{"claude_code", "codex_cli"} {
+	for i, tool := range []string{"claude_code", "codex_cli", "workbuddy"} {
 		t.Run(tool, func(t *testing.T) {
 			user := int64(i + 1)
 			d, _, err := store.Bind(ctx, user, uuid.NewString(), clientbridge.DeviceBind{Installation: uuid.NewString(), Tool: tool})
@@ -64,6 +65,11 @@ func TestManagedGatewayFinalSend(t *testing.T) {
 				capField = "max_output_tokens"
 				payload = `{"model":"native","input":"hi","max_output_tokens":12000}`
 				reply = `{"id":"r1","object":"response","model":"native","status":"completed","usage":{"input_tokens":10,"input_tokens_details":{"cached_tokens":0},"output_tokens":5}}`
+			}
+			publicPath := path
+			if tool == "workbuddy" {
+				publicPath = "/v1/chat/completions"
+				payload = `{"model":"native","messages":[{"role":"user","content":"hello"}],"max_tokens":12000}`
 			}
 			h := &ClientBridgeHandler{store: store, maxBody: 1 << 20, selectAccount: func(context.Context, string, *int64, string, string, int64) (*service.AccountSelectionResult, error) {
 				return &service.AccountSelectionResult{Account: &service.Account{ID: 9, Type: service.AccountTypeAPIKey, Credentials: map[string]any{"base_url": "https://supplier.invalid", "api_key": "supplier-test"}}, Acquired: true}, nil
@@ -97,10 +103,10 @@ func TestManagedGatewayFinalSend(t *testing.T) {
 				return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {media}}, Body: io.NopCloser(strings.NewReader(b))}, nil
 			}}
 			r := gin.New()
-			r.POST(path, h.ManagedGateway, func(c *gin.Context) { c.Status(418) })
+			r.POST(publicPath, h.ManagedGateway, func(c *gin.Context) { c.Status(418) })
 			if tool == "codex_cli" {
 				w := httptest.NewRecorder()
-				req := httptest.NewRequest("POST", path, strings.NewReader(payload))
+				req := httptest.NewRequest("POST", publicPath, strings.NewReader(payload))
 				req.Header.Set("x-api-key", d.Key)
 				r.ServeHTTP(w, req)
 				var body struct {
@@ -113,13 +119,13 @@ func TestManagedGatewayFinalSend(t *testing.T) {
 			}
 			run := func(raw, key string) *httptest.ResponseRecorder {
 				w := httptest.NewRecorder()
-				req := httptest.NewRequest("POST", path, strings.NewReader(raw))
+				req := httptest.NewRequest("POST", publicPath, strings.NewReader(raw))
 				req.Header.Set("authorization", "Bearer "+key)
 				req.Header.Set("anthropic-version", "2023-06-01")
 				r.ServeHTTP(w, req)
 				return w
 			}
-			if w := run(payload, d.Key); w.Code != 200 {
+			if w := run(payload, d.Key); w.Code != 200 || (tool == "workbuddy" && !strings.Contains(w.Body.String(), `"object":"chat.completion"`)) {
 				t.Fatalf("%d %s", w.Code, w.Body.String())
 			}
 			summary, err := store.Summary(ctx, user)
@@ -130,7 +136,11 @@ func TestManagedGatewayFinalSend(t *testing.T) {
 				t.Fatal(w.Code)
 			}
 			missing = true
-			if w := run(payload, d.Key); w.Code != 200 {
+			expected := 200
+			if tool == "workbuddy" {
+				expected = 503
+			}
+			if w := run(payload, d.Key); w.Code != expected {
 				t.Fatal(w.Code)
 			}
 			summary, err = store.Summary(ctx, user)
@@ -158,6 +168,12 @@ func TestManagedGatewayFinalSend(t *testing.T) {
 						t.Fatal("unexpected reservation state", err)
 					}
 				}
+			}
+			if _, e := store.ConsoleActivity(ctx, user); e != nil {
+				t.Fatal(e)
+			}
+			if _, e := store.ConsoleOperations(ctx); e != nil {
+				t.Fatal(e)
 			}
 			if err := store.Revoke(ctx, user, d.ID); err != nil {
 				t.Fatal(err)

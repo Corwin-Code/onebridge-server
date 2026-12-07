@@ -46,7 +46,9 @@ type DeviceCheck struct {
 	State  string `json:"state"`
 }
 
-func validTool(tool string) bool { return tool == "claude_code" || tool == "codex_cli" }
+func validTool(tool string) bool {
+	return tool == "claude_code" || tool == "codex_cli" || tool == "workbuddy"
+}
 func validUUID(v string) bool {
 	u, e := uuid.Parse(v)
 	return e == nil && len(v) == 36 && u.String() == strings.ToLower(v)
@@ -140,14 +142,14 @@ func (s *Store) Bind(ctx context.Context, user int64, op string, in DeviceBind) 
 	}
 	return
 }
-func (s *Store) Devices(ctx context.Context, user int64, cursor string, limit int) (DevicesPage, error) {
+func (s *Store) Devices(ctx context.Context, user int64, cursor string, limit int, includeWorkBuddy bool) (DevicesPage, error) {
 	page := DevicesPage{Items: []Binding{}}
 	if limit < 1 || limit > 100 || (cursor != "" && !validUUID(cursor)) {
 		return page, fault(400, "invalid_pagination")
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT id,installation_id,tool,CASE WHEN state='active' AND expires_at<=now() THEN 'expired' ELSE state END,
-      label,expires_at,last_used_at FROM ob_device_bindings WHERE user_id=$1 AND (NULLIF($2,'')::uuid IS NULL OR id>NULLIF($2,'')::uuid)
-      ORDER BY id LIMIT $3`, user, cursor, limit+1)
+      label,expires_at,last_used_at FROM ob_device_bindings WHERE user_id=$1 AND ($4 OR tool <> 'workbuddy') AND (NULLIF($2,'')::uuid IS NULL OR id>NULLIF($2,'')::uuid)
+      ORDER BY id LIMIT $3`, user, cursor, limit+1, includeWorkBuddy)
 	if err != nil {
 		return page, err
 	}

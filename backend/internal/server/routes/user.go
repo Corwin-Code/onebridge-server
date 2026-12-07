@@ -30,6 +30,7 @@ func RegisterUserRoutes(
 		client.POST("/devices/bind", b.Bind)
 		client.DELETE("/devices/:binding_id", b.Revoke)
 		client.GET("/profile", b.Profile)
+		client.GET("/billing/activity", b.ConsoleActivity)
 		client.GET("/billing/summary", b.Summary)
 		client.GET("/wallet-status", b.WalletStatus)
 		client.GET("/billing/usage.csv", b.ExportUsage)

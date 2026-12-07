@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/clientbridge"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/apicompat"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
 )
@@ -86,7 +87,7 @@ func (h *ClientBridgeHandler) ManagedGateway(c *gin.Context) {
 	switch path {
 	case "/v1/messages":
 		protocol = "messages"
-	case "/v1/responses", "/responses", "/backend-api/codex/responses":
+	case "/v1/chat/completions", "/v1/responses", "/responses", "/backend-api/codex/responses":
 		protocol = "responses"
 	}
 	if c.Request.Method != "POST" || protocol == "" || c.Request.URL.RawQuery != "" {
@@ -104,10 +105,26 @@ func (h *ClientBridgeHandler) ManagedGateway(c *gin.Context) {
 		bridgeNativeError(c, err)
 		return
 	}
+	chat := path == "/v1/chat/completions"
+	if chat != (identity.Tool == "workbuddy") {
+		bridgeNativeError(c, &clientbridge.Fault{Status: 403, Reason: "wrong_device_tool"})
+		return
+	}
 	raw, err := readBounded(c.Request.Body, h.maxBody)
 	if err != nil {
 		bridgeNativeError(c, &clientbridge.Fault{Status: 413, Reason: "request_too_large"})
 		return
+	}
+	var stream *apicompat.ResponsesEventToChatState
+	if chat {
+		var includeUsage bool
+		raw, includeUsage, err = clientbridge.WorkBuddyRequest(raw)
+		if err != nil {
+			bridgeNativeError(c, err)
+			return
+		}
+		stream = apicompat.NewResponsesEventToChatState()
+		stream.IncludeUsage = includeUsage
 	}
 	prepared, err := h.store.PrepareNative(ctx, identity, protocol, raw)
 	if err != nil {
@@ -255,7 +272,7 @@ func (h *ClientBridgeHandler) ManagedGateway(c *gin.Context) {
 		c.Header("Content-Type", "text/event-stream")
 		c.Header("X-Accel-Buffering", "no")
 		c.Header("Cache-Control", "no-store")
-		err = copyNativeEvents(c.Writer, reply.Body, meter)
+		err = copyNativeEvents(c.Writer, reply.Body, meter, stream)
 	} else {
 		if media != "application/json" {
 			bridgeNativeError(c, errors.New("wrong media"))
@@ -265,6 +282,15 @@ func (h *ClientBridgeHandler) ManagedGateway(c *gin.Context) {
 		body, err = readBounded(reply.Body, 8<<20)
 		if err == nil {
 			err = meter.JSON(body)
+		}
+		if err == nil && chat {
+			var response apicompat.ResponsesResponse
+			if _, err = meter.Receipt(); err == nil {
+				err = json.Unmarshal(body, &response)
+			}
+			if err == nil {
+				body, err = json.Marshal(apicompat.ResponsesToChatCompletions(&response, prepared.Model))
+			}
 		}
 		if err == nil {
 			c.Data(200, "application/json", body)
@@ -284,7 +310,7 @@ func (h *ClientBridgeHandler) ManagedGateway(c *gin.Context) {
 	defer cancel()
 	settled = h.store.Settle(job, prepared.ID, receipt) == nil
 }
-func copyNativeEvents(w gin.ResponseWriter, body io.Reader, meter *clientbridge.Meter) error {
+func copyNativeEvents(w gin.ResponseWriter, body io.Reader, meter *clientbridge.Meter, chat *apicompat.ResponsesEventToChatState) error {
 	scanner := bufio.NewScanner(body)
 	scanner.Buffer(make([]byte, 4096), 1<<20)
 	var lines, data []string
@@ -307,7 +333,27 @@ func copyNativeEvents(w gin.ResponseWriter, body io.Reader, meter *clientbridge.
 				return err
 			}
 		}
-		if len(lines) > 0 {
+		if chat != nil && len(data) > 0 && strings.Join(data, "\n") != "[DONE]" {
+			var event apicompat.ResponsesStreamEvent
+			if err := json.Unmarshal([]byte(strings.Join(data, "\n")), &event); err != nil {
+				return err
+			}
+			if event.Type == "response.completed" || event.Type == "response.incomplete" || event.Type == "response.done" {
+				if _, err := meter.Receipt(); err != nil {
+					return err
+				}
+			}
+			for _, chunk := range apicompat.ResponsesEventToChatChunks(&event, chat) {
+				msg, err := apicompat.ChatChunkToSSE(chunk)
+				if err != nil {
+					return err
+				}
+				if _, err = io.WriteString(w, msg); err != nil {
+					return err
+				}
+				w.Flush()
+			}
+		} else if chat == nil && len(lines) > 0 {
 			if _, err := io.WriteString(w, strings.Join(lines, "\n")+"\n\n"); err != nil {
 				return err
 			}
@@ -320,5 +366,20 @@ func copyNativeEvents(w gin.ResponseWriter, body io.Reader, meter *clientbridge.
 	if len(lines) > 0 {
 		return io.ErrUnexpectedEOF
 	}
-	return scanner.Err()
+	if err := scanner.Err(); err != nil {
+		return err
+	}
+	if chat != nil {
+		if !chat.Finalized {
+			return io.ErrUnexpectedEOF
+		}
+		if _, err := meter.Receipt(); err != nil {
+			return err
+		}
+		if _, err := io.WriteString(w, "data: [DONE]\n\n"); err != nil {
+			return err
+		}
+		w.Flush()
+	}
+	return nil
 }

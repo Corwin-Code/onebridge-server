@@ -10,6 +10,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -99,6 +100,13 @@ func decodeBridge(c *gin.Context, to any, optional bool) bool {
 	}
 	return true
 }
+
+const workBuddyContract = "0.1.0-draft.4"
+
+func supportsWorkBuddy(c *gin.Context) bool {
+	return c.GetHeader("OneBridge-Contract") == workBuddyContract
+}
+
 func (h *ClientBridgeHandler) List(c *gin.Context) {
 	user, ok := bridgeUser(c)
 	if !ok {
@@ -109,7 +117,7 @@ func (h *ClientBridgeHandler) List(c *gin.Context) {
 		bridgeFailure(c, &clientbridge.Fault{Status: 400, Reason: "invalid_pagination"})
 		return
 	}
-	page, err := h.store.Devices(c.Request.Context(), user, c.Query("cursor"), limit)
+	page, err := h.store.Devices(c.Request.Context(), user, c.Query("cursor"), limit, supportsWorkBuddy(c))
 	if err != nil {
 		bridgeFailure(c, err)
 		return
@@ -221,7 +229,13 @@ func (h *ClientBridgeHandler) Profile(c *gin.Context) {
 	if len(products) > 0 {
 		caps = append(caps, "topups")
 	}
-	data := gin.H{"contract_version": "0.1.0-draft.2", "credit_currency": "CNY", "credit_scale": 8, "routes": routes, "topup_products": products, "capabilities": caps}
+	version := "0.1.0-draft.2"
+	if supportsWorkBuddy(c) {
+		version = workBuddyContract
+	} else {
+		routes = slices.DeleteFunc(routes, func(r clientbridge.Route) bool { return r.Tool == "workbuddy" })
+	}
+	data := gin.H{"contract_version": version, "credit_currency": "CNY", "credit_scale": 8, "routes": routes, "topup_products": products, "capabilities": caps}
 	raw, err := json.Marshal(data)
 	if err != nil {
 		bridgeFailure(c, err)
@@ -231,7 +245,7 @@ func (h *ClientBridgeHandler) Profile(c *gin.Context) {
 	etag := "\"" + hex.EncodeToString(sum[:]) + "\""
 	c.Header("Cache-Control", "private, no-cache")
 	c.Header("ETag", etag)
-	c.Header("Vary", "Authorization")
+	c.Header("Vary", "Authorization, OneBridge-Contract")
 	for _, candidate := range strings.Split(c.GetHeader("If-None-Match"), ",") {
 		tag := strings.TrimSpace(candidate)
 		if tag == "*" || strings.TrimPrefix(tag, "W/") == etag {
@@ -240,4 +254,26 @@ func (h *ClientBridgeHandler) Profile(c *gin.Context) {
 		}
 	}
 	response.Success(c, data)
+}
+
+func (h *ClientBridgeHandler) ConsoleActivity(c *gin.Context) {
+	user, ok := bridgeUser(c)
+	if !ok {
+		return
+	}
+	v, e := h.store.ConsoleActivity(c.Request.Context(), user)
+	if e != nil {
+		bridgeFailure(c, e)
+		return
+	}
+	response.Success(c, v)
+}
+
+func (h *ClientBridgeHandler) ConsoleOperations(c *gin.Context) {
+	v, e := h.store.ConsoleOperations(c.Request.Context())
+	if e != nil {
+		bridgeFailure(c, e)
+		return
+	}
+	response.Success(c, v)
 }

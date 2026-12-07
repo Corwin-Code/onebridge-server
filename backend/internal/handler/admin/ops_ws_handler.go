@@ -50,7 +50,7 @@ var upgrader = websocket.Upgrader{
 	// Subprotocol negotiation:
 	// - The frontend passes ["sub2api-admin", "jwt.<token>"].
 	// - We always select "sub2api-admin" so the token is never echoed back in the handshake response.
-	Subprotocols: []string{"sub2api-admin"},
+	Subprotocols: []string{"onebridge-admin", "sub2api-admin"},
 }
 
 const (
