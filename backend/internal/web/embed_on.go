@@ -93,6 +93,9 @@ func (s *FrontendServer) Middleware() gin.HandlerFunc {
 			c.Next()
 			return
 		}
+		if serveConsoleFrame(c, s.distFS) {
+			return
+		}
 
 		cleanPath := strings.TrimPrefix(path, "/")
 		if cleanPath == "" {
@@ -123,6 +126,31 @@ func (s *FrontendServer) fileExists(path string) bool {
 		return false
 	}
 	_ = file.Close()
+	return true
+}
+
+// The bundled console is embedded by the same-origin authenticated Vue shell.
+// Serve its document directly so FileServer does not redirect index.html to a directory.
+func serveConsoleFrame(c *gin.Context, dist fs.FS) bool {
+	const frame = "site-assets/console/index.html"
+	if c.Request.URL.Path != "/"+frame {
+		return false
+	}
+	if c.Request.Method != http.MethodGet && c.Request.Method != http.MethodHead {
+		c.Header("Allow", "GET, HEAD")
+		c.AbortWithStatus(http.StatusMethodNotAllowed)
+		return true
+	}
+	body, err := fs.ReadFile(dist, frame)
+	if err != nil {
+		c.AbortWithStatus(http.StatusNotFound)
+		return true
+	}
+	c.Header("X-Frame-Options", "SAMEORIGIN")
+	c.Header("Content-Security-Policy", "default-src 'none'; frame-ancestors 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; base-uri 'none'; form-action 'none'")
+	applyHTMLNoCacheHeaders(c.Writer.Header())
+	http.ServeContent(c.Writer, c.Request, frame, time.Time{}, bytes.NewReader(body))
+	c.Abort()
 	return true
 }
 
@@ -320,6 +348,9 @@ func ServeEmbeddedFrontend() gin.HandlerFunc {
 
 		if shouldBypassEmbeddedFrontend(path) {
 			c.Next()
+			return
+		}
+		if serveConsoleFrame(c, distFS) {
 			return
 		}
 

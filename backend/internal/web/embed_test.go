@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/gin-gonic/gin"
@@ -21,6 +22,30 @@ import (
 
 func init() {
 	gin.SetMode(gin.TestMode)
+}
+
+func TestStandaloneConsoleFrame(t *testing.T) {
+	const frame = "site-assets/console/index.html"
+	dist := fstest.MapFS{frame: {Data: []byte("<!doctype html><title>OneBridge</title>")}}
+	router := gin.New()
+	router.Use(func(c *gin.Context) {
+		c.Header("X-Frame-Options", "DENY")
+		if !serveConsoleFrame(c, dist) {
+			c.AbortWithStatus(http.StatusNotFound)
+		}
+	})
+	for _, method := range []string{http.MethodGet, http.MethodHead} {
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, httptest.NewRequest(method, "/"+frame, nil))
+		require.Equal(t, http.StatusOK, rec.Code)
+		assert.Empty(t, rec.Header().Get("Location"))
+		assert.Equal(t, "SAMEORIGIN", rec.Header().Get("X-Frame-Options"))
+		assert.Contains(t, rec.Header().Get("Content-Security-Policy"), "frame-ancestors 'self'")
+		assert.Equal(t, method == http.MethodGet, strings.Contains(rec.Body.String(), "OneBridge"))
+	}
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/dashboard", nil))
+	assert.Equal(t, "DENY", rec.Header().Get("X-Frame-Options"))
 }
 
 func TestInjectSiteTitle(t *testing.T) {
