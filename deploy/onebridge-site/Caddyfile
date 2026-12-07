@@ -55,6 +55,19 @@
 	handle @pricing {
 		import localized_page pricing
 	}
+	@installer_manifest path /installers/manifest.json
+	handle @installer_manifest {
+		root * /srv/onebridge
+		header Content-Type "application/json; charset=utf-8"
+		header Cache-Control "no-cache"
+		@published_manifest file /installers/manifest.json
+		handle @published_manifest {
+			file_server
+		}
+		handle {
+			respond "{}"
+		}
+	}
 	@installer path /installers/OneBridge-macOS-universal.dmg /installers/OneBridge-windows-x64.msi
 	handle @installer {
 		root * /srv/onebridge

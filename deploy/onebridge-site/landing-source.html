@@ -288,13 +288,13 @@
               </div>
               <h3 class="font-heading text-2xl font-bold text-charcoal-950 leading-snug" data-i18n="why.c3Title">粘性会话，稳守 Prompt Cache</h3>
               <p class="prose-measure text-charcoal-500" data-i18n-html="why.c3Desc">
-                智能锚定上游节点，长代码库多轮重构时缓存命中率高达 <span class="font-semibold text-clay-600">70%–90%</span>，同等任务账单大幅下降。
+                多轮任务优先复用同一条线路。可在透明账单查看每次实际返回的缓存读取量和节省金额。
               </p>
             </div>
             <div class="claude-well rounded-2xl p-5 flex items-center justify-between">
               <div>
-                <div class="text-xs font-medium text-charcoal-500" data-i18n="why.c3StatLabel">缓存命中读取折扣</div>
-                <div class="text-2xl font-bold text-clay-600 tabular-nums mt-1">-90%</div>
+                <div class="text-xs font-medium text-charcoal-500" data-i18n="why.c3StatLabel">查看缓存读取</div>
+                <div class="text-2xl font-bold text-clay-600 tabular-nums mt-1">Cache Read</div>
               </div>
               <span class="skill-tag px-3 py-1 rounded-full bg-clay-50 text-clay-700 border border-clay-100 text-xs font-medium" data-i18n="why.c3Tag">长上下文利器</span>
             </div>
@@ -599,8 +599,8 @@
         'why.c2Row2': '严格冻结中 (ε = 0)',
         'why.c2Row3': '计价版本锁定',
         'why.c3Title': '粘性会话，稳守 Prompt Cache',
-        'why.c3Desc': '智能锚定上游节点，长代码库多轮重构时缓存命中率高达 <span class="font-semibold text-clay-600">70%–90%</span>，同等任务账单大幅下降。',
-        'why.c3StatLabel': '缓存命中读取折扣',
+        'why.c3Desc': '多轮任务优先复用同一条线路。可在透明账单查看每次实际返回的缓存读取量和节省金额。',
+        'why.c3StatLabel': '查看缓存读取',
         'why.c3Tag': '长上下文利器',
         'why.c4Title': '直写原生配置，退出桌面端不断连',
         'why.c4Desc': '以 <strong class="font-semibold text-charcoal-950">0600 权限</strong>将专属设备 Key 直写原生配置文件，无需常驻后台代理，关掉桌面端后终端依然独立直连。',
@@ -782,7 +782,7 @@
         'why.c2Row2': 'Strict Freeze (ε = 0)',
         'why.c2Row3': 'Locked Tariff Version',
         'why.c3Title': 'Sticky sessions protect Prompt Cache',
-        'why.c3Desc': 'Gateway routing pins your session_id to the same upstream node, maintaining <span class="font-semibold text-clay-600">70%–90%</span> cache hit rates across long refactors.',
+        'why.c3Desc': 'Multi-turn tasks prefer the same route. Open the usage ledger to see the cache reads reported for each request and the corresponding savings.',
         'why.c3StatLabel': 'Cache-Read Discount',
         'why.c3Tag': 'Long-Context Ready',
         'why.c4Title': 'Direct config write, works even when closed',
@@ -966,14 +966,24 @@
       window.addEventListener('pageshow',check);
     }
     observeSession();
-    document.querySelectorAll('[data-package]').forEach(async link=>{
+    async function showAvailableInstallers() {
+      const links=document.querySelectorAll('[data-package]');
+      if(!links.length)return;
       try{
-        const response=await fetch(link.dataset.package,{method:'HEAD',redirect:'error',credentials:'omit',cache:'no-store'});
-        if(response.ok && response.headers.get('Content-Disposition')==='attachment' && Number(response.headers.get('Content-Length'))>0){
-          link.href=link.dataset.package;link.hidden=false;link.previousElementSibling.hidden=true;
+        const response=await fetch('/installers/manifest.json',{cache:'no-store',credentials:'omit',redirect:'error'});
+        if(!response.ok)return;
+        const published=await response.json();
+        for(const link of links){
+          const release=published[link.dataset.package];
+          if(!release || !/^[a-f0-9]{64}$/.test(release.sha256) || !Number.isSafeInteger(release.bytes) || release.bytes<=0)continue;
+          const file=await fetch(link.dataset.package,{method:'HEAD',redirect:'error',credentials:'omit',cache:'no-store'});
+          if(file.ok && file.headers.get('Content-Disposition')==='attachment' && Number(file.headers.get('Content-Length'))===release.bytes){
+            link.href=link.dataset.package;link.hidden=false;link.previousElementSibling.hidden=true;
+          }
         }
       }catch{}
-    });
+    }
+    void showAvailableInstallers();
 
     function showToast(msg) {
       const container = document.getElementById('toast-container');

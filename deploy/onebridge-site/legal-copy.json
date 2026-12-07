@@ -164,8 +164,8 @@
     "Reference prices use twice the latest available procurement quote. Your console shows the models and billing rates enabled for your account."
   ],
   "pricingLimits": [
-    "横线表示缺少独立报价。Gemini 和 Grok 仅展示目录示例，尚未开放。缓存折扣仅适用于实际回报的读取量。",
-    "A dash means no separate quote. Gemini and Grok are catalogue examples pending availability. Cache discounts apply only to reported reads."
+    "横线表示缺少独立报价。Gemini 和 Grok 仅展示目录示例，尚未开放。所列 Gemini 线路仅供非编程场景。缓存折扣仅适用于实际回报的读取量。",
+    "A dash means no separate quote. Gemini and Grok are catalogue examples pending availability. The listed Gemini route is for non-coding use. Cache discounts apply only to reported reads."
   ],
   "guideAccount": [
     "注册与登录",
