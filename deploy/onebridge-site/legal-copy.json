@@ -228,8 +228,36 @@
     "Download installer"
   ],
   "claudeTool": [
-    "Claude Code",
-    "Claude Code"
+    "Claude Code 命令行",
+    "Claude Code CLI"
+  ],
+  "claudeDesktop": [
+    "Claude 桌面端",
+    "Claude Desktop"
+  ],
+  "macUniversal": [
+    "macOS（通用）",
+    "macOS (Universal)"
+  ],
+  "winX64": [
+    "Windows x64",
+    "Windows x64"
+  ],
+  "winArm64": [
+    "Windows ARM64",
+    "Windows ARM64"
+  ],
+  "microsoftStore": [
+    "Microsoft Store",
+    "Microsoft Store"
+  ],
+  "claudeDownloads": [
+    "所有系统与安装帮助",
+    "All platforms and installation help"
+  ],
+  "macHomebrew": [
+    "macOS 通过 Homebrew 安装",
+    "Install with Homebrew on macOS"
   ],
   "codexTool": [
     "Codex",
