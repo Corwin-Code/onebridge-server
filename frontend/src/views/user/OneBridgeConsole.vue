@@ -4,7 +4,9 @@ import { useRoute, useRouter } from 'vue-router'
 import QRCode from 'qrcode'
 import api from '@/api/client'
 import { getCurrentUser } from '@/api/auth'
+import { useAuthStore } from '@/stores/auth'
 
+const auth = useAuthStore()
 const frame = ref<HTMLIFrameElement>()
 const router = useRouter(), route = useRoute()
 let channel: MessagePort | undefined, timer: ReturnType<typeof setTimeout> | undefined
@@ -22,15 +24,19 @@ async function load() {
   account=me.id;admin=me.role==='admin'
   const role=route.name==='AdminDashboard'?'admin':'user'
   if(role==='admin' && !admin){await router.replace('/dashboard');return}
-  const snapshot:Record<string,unknown>={role,isAdmin:admin}
+  const snapshot:Record<string,unknown>={role,isAdmin:admin,person:{
+    email:me.email, username:me.username, status:me.status, created:me.created_at,
+    balanceAlerts:me.balance_notify_enabled
+  }}
   if(role==='admin'){
     const [ops,tickets]=await Promise.all([get('/admin/onebridge/operations'),get('/admin/onebridge/refund-requests')])
     if(version!==revision)return
     Object.assign(snapshot,{ops,tickets});products=[]
   }else{
-    const [profile,summary,activity,devices,referral]=await Promise.all([get('/client/profile'),get('/client/billing/summary'),get('/client/billing/activity'),get('/client/devices'),get('/user/aff').catch(()=>undefined)])
+    const [profile,summary,activity,devices,referral,orders,denominations]=await Promise.all([get('/client/profile'),get('/client/billing/summary'),get('/client/billing/activity'),get('/client/devices'),get('/user/aff').catch(()=>undefined),get('/client/billing/orders'),get('/client/billing/denominations')])
+    const commission=await get('/client/referrals/balance')
     if(version!==revision)return
-    Object.assign(snapshot,{profile,summary,activity,devices,referral:referral && {aff_count:referral.aff_count,aff_code:referral.aff_code}})
+    Object.assign(snapshot,{profile,summary,activity,devices,orders,denominations,commission,referral:referral && {aff_count:referral.aff_count,aff_code:referral.aff_code}})
     products=profile.topup_products || []
   }
   if(version===revision)channel?.postMessage({snapshot})
@@ -73,10 +79,35 @@ function loaded(){
         case 'ready': await load();if(pending()?.id)await poll(pending()!.id!);break
         case 'user': await router.push('/dashboard');break
         case 'admin': if(admin)await router.push('/admin/dashboard');break
+        case 'profile': await router.push('/profile');break
+        case 'logout': await auth.logout();await router.replace('/login');break
+        case 'referralTransfer': {
+          if (!account) return
+          const key='onebridge:referral:'+account
+          const operation=localStorage.getItem(key) || crypto.randomUUID()
+          localStorage.setItem(key,operation)
+          await api.post('/client/referrals/transfer',{}, {headers:{'Idempotency-Key':operation}})
+          localStorage.removeItem(key)
+          await load();notice(words('返佣已转入可用余额。','Commission transferred to your available balance.'));break
+        }
+        case 'invoice': {
+          const id=encodeURIComponent(String(data.fields.id))
+          await api.post('/client/topups/'+id+'/invoice')
+          await load();break
+        }
+        case 'invoiceFile': {
+          const id=encodeURIComponent(String(data.fields.id))
+          const {data:pdf}=await api.get('/client/topups/'+id+'/invoice/document',{responseType:'blob'})
+          const url=URL.createObjectURL(pdf)
+          if(data.fields.download){const link=document.createElement('a');link.href=url;link.download='OneBridge-invoice.pdf';link.click()}
+          else channel?.postMessage({invoicePdf:url})
+          setTimeout(()=>URL.revokeObjectURL(url),120000)
+          break
+        }
         case 'orders': await router.push('/onebridge');break
         case 'channels': if(admin)await router.push('/admin/accounts');break
         case 'review': if(admin)await router.push('/admin/onebridge');break
-        case 'download': location.assign('https://github.com/Corwin-Code/onebridge-desktop/releases');break
+        case 'download': location.assign('https://onebridge.site/downloads');break
         case 'site': location.assign('https://onebridge.site/');break
         case 'deviceHelp':notice(words('请在 OneBridge 桌面客户端中绑定或轮换设备。','Bind or rotate your device in OneBridge Desktop.'));break
         case 'export': {

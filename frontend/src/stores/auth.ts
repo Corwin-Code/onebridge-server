@@ -507,6 +507,7 @@ export const useAuthStore = defineStore('auth', () => {
     login2FA,
     register,
     setToken,
+    setAuthFromResponse,
     logout,
     checkAuth,
     refreshUser,

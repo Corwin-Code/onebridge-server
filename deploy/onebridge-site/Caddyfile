@@ -24,7 +24,7 @@
 }
 
 (public_site) {
-	@public path / /privacy /privacy/ /terms /terms/ /brand.svg /og-cover.png /robots.txt /sitemap.xml /site-assets/*
+	@public path / /downloads /downloads/ /guide /guide/ /pricing /pricing/ /privacy /privacy/ /terms /terms/ /brand.svg /og-cover.png /robots.txt /sitemap.xml /site-assets/*
 	encode @public zstd gzip
 
 	@home path /
@@ -38,6 +38,42 @@
 	@terms path /terms /terms/
 	handle @terms {
 		import localized_page terms
+	}
+	@old_home path /home /home/
+	handle @old_home {
+		redir https://onebridge.site/ 301
+	}
+	@downloads path /downloads /downloads/
+	handle @downloads {
+		import localized_page downloads
+	}
+	@guide path /guide /guide/
+	handle @guide {
+		import localized_page guide
+	}
+	@pricing path /pricing /pricing/
+	handle @pricing {
+		import localized_page pricing
+	}
+	@installer_manifest path /installers/manifest.json
+	handle @installer_manifest {
+		root * /srv/onebridge
+		header Content-Type "application/json; charset=utf-8"
+		header Cache-Control "no-cache"
+		@published_manifest file /installers/manifest.json
+		handle @published_manifest {
+			file_server
+		}
+		handle {
+			respond "{}"
+		}
+	}
+	@installer path /installers/OneBridge-macOS-universal.dmg /installers/OneBridge-windows-x64.msi
+	handle @installer {
+		root * /srv/onebridge
+		header Content-Disposition attachment
+		header Cache-Control "no-cache"
+		file_server
 	}
 	@assets path /brand.svg /og-cover.png /robots.txt /sitemap.xml /site-assets/*
 	handle @assets {
@@ -67,6 +103,13 @@ api.onebridge.site {
 	import public_site
 	header @public X-Content-Type-Options nosniff
 	header @public Referrer-Policy strict-origin-when-cross-origin
+	@session_status path /session-status.html
+	header @session_status {
+		-X-Frame-Options
+		Content-Security-Policy "default-src 'none'; frame-ancestors https://onebridge.site 'self'; script-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'"
+		Cache-Control "no-store"
+		defer
+	}
 	handle {
 		reverse_proxy app:8080 {
 			flush_interval -1

@@ -1,3 +1,4 @@
+import { renderResource } from "./resource-pages.mjs";
 import { buildWindow } from "./build-window.mjs";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -13,6 +14,7 @@ const assets = join(dest, "site-assets");
 const apex = "https://onebridge.site";
 const api = "https://api.onebridge.site";
 const source = await readFile(join(here, "landing-source.html"), "utf8");
+const prices = JSON.parse(await readFile(join(here,"reference-prices.json"),"utf8"));
 const legal = JSON.parse(await readFile(join(here, "legal-copy.json"), "utf8"));
 const escape = (value) => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 
@@ -58,14 +60,7 @@ await copyFile(require.resolve("lucide/LICENSE"), join(assets, "lucide-LICENSE.t
 await cp(join(here, "fonts"), join(assets, "fonts"), { recursive: true });
 
 function wireEntries(html) {
-  let page = replaceOnce(html, "          state.isLoggedIn = true;\n          closeModal();\n          showToast(md.loginSent);",
-    "          window.location.assign(type === 'signup' ? '" + api + "/register' : '" + api + "/login');");
-  for (const [provider, label] of [["github", "GitHub"], ["google", "Google"]]) {
-    page = replaceOnce(page, "closeModal(); state.isLoggedIn = true; showToast('" + label + " OAuth PKCE (Demo)');",
-      "window.location.assign('" + api + "/api/v1/auth/oauth/" + provider + "/start');");
-  }
-  page = replaceOnce(page, "closeModal(); showToast(md.consoleToast);",
-    "window.location.assign('" + api + "/dashboard');");
+  let page = replaceOnce(html,"/* published reference rates */ []",JSON.stringify(prices.models));
   // Keep the summary modal and its copy. Its existing title also links to the full policy.
   page = replaceOnce(page, '<div class="font-heading text-lg font-bold text-charcoal-950">${title}</div>',
     '<div class="font-heading text-lg font-bold text-charcoal-950" role="link" tabindex="0" data-policy-link="/${type}">${title}</div>');
@@ -76,7 +71,6 @@ function wireEntries(html) {
         policy.addEventListener('click', visit);
         policy.addEventListener('keydown', (e) => { if (e.key === 'Enter') visit(); });
       }`);
-  page=page.replace(/(document\.getElementById\('btn-header-console'\)\.addEventListener\('click', \(\) => \{)[\s\S]*?\n    \}\);/, "$1 window.location.assign('"+api+"/dashboard'); });");
   page=page.replaceAll("99.98% 在线","网关状态").replaceAll("99.98% Online","Gateway status")
     .replace("生产边缘节点实时状态（示例数据）","生产网关状态").replace("Live Edge Node Status (Sample Data)","Production gateway status")
     .replace("所有推理请求走独立隔离网关通道，实时透明结算。","网关健康页提供当前服务状态。")
@@ -84,38 +78,12 @@ function wireEntries(html) {
     .replace("[md.statusR1, md.statusR2, md.statusR3].map(row", "[md.statusR1].map(row")
     .replace('${md.statusOk}', '<a href="https://api.onebridge.site/health" target="_blank" rel="noopener">${state.lang==="zh"?"查看状态":"View status"}</a>');
   page=page.replace("experienceMode 仅控制","切换模式仅控制").replace("experienceMode only","The mode only");
-  page=page.replace(/showToast\(md\.dlStarted \+ 'OneBridge-[^']+'\)/g,"window.location.assign('https://github.com/Corwin-Code/onebridge-desktop/releases')");
   page=page.replace("const landLangMenu = document.getElementById('landing-lang-menu');", `const languages=[{code:'zh',label:'简体中文'},{code:'en',label:'English'}];
     const landLangMenu=document.getElementById('landing-lang-menu');
     const template=landLangMenu.querySelector('button').cloneNode(false);
     landLangMenu.replaceChildren(...languages.map(l=>{const b=template.cloneNode(false);b.dataset.landLang=l.code;b.textContent=l.label;return b;}));
     document.addEventListener('keydown',e=>{if(e.key==='Escape')landLangMenu.classList.add('hidden');});`);
   page=page.replace("const label = code === 'zh' ? '简体中文' : 'English';","const label=languages.find(l=>l.code===code).label;");
-  const start=page.indexOf('    function renderDesktopMockup() {'),end=page.indexOf('    function updateCalculator()',start);
-  if(start<0 || end<0)throw Error("Desktop preview not found");
-  const controlStart=page.indexOf("      const simpleBtn =",start);
-  const controlEnd=page.indexOf("      const container =",controlStart);
-  if(controlStart<start || controlEnd<controlStart || controlEnd>end)throw Error("Missing prototype mode styles");
-  const controlStyles=page.slice(controlStart,controlEnd);
-  page=page.slice(0,start)+`    let windowPort;
-    function updatePreviewControls() {
-      ${controlStyles}
-      for(const mode of ['simple','pro'])document.getElementById('mock-btn-'+mode)?.setAttribute('aria-pressed',String(state.mockMode===mode));
-    }
-    function renderDesktopMockup() {
-      const host=document.getElementById('desktop-mockup');if(!host)return;
-      updatePreviewControls();
-      if(windowPort){windowPort.postMessage({lang:state.lang,mode:state.mockMode});return;}
-      if(host.firstElementChild)return;
-      const frame=document.createElement('iframe');frame.title='OneBridge Desktop';frame.className='block w-full border-0';frame.style.height='728px';
-      frame.onload=()=>{const channel=new MessageChannel();windowPort=channel.port1;
-        windowPort.onmessage=({data})=>{if(data.name==='height' && Number.isFinite(data.height)) frame.style.height=Math.min(5000,Math.max(400,data.height))+'px';
-          if(data.name==='preference' && data.fields.key==='mode'){state.mockMode=data.fields.value;updatePreviewControls();}
-          if(data.name==='ready')windowPort.postMessage({mode:state.mockMode,lang:state.lang});};
-        frame.contentWindow.postMessage('onebridge-window',location.origin,[channel.port2]);};
-      frame.src='/site-assets/window/index.html?preview'; host.append(frame);
-    }
-`+page.slice(end);
   return page;
 }
 
@@ -148,6 +116,7 @@ layout = replaceOnce(layout, "      try { localStorage.setItem('ob_landing_lang'
   "\n      const url = new URL(location.href); if (url.searchParams.has('lang')) { url.searchParams.set('lang', state.lang); history.replaceState(null, '', url); }");
 
 function legalMain(kind, lang) {
+  if (["guide","downloads","pricing"].includes(kind)) return renderResource(kind,lang,prices,legal);
   const words = (key) => '<span data-i18n="legal.' + key + '">' + escape(legal[key][lang]) + '</span>';
   const groups = kind === "privacy"
     ? [["pv1", "pv1b"], ["pv2", "pv2b", "pv2c"], ["pv3", "pv3b"], ["pv4", "pv4b"], ["pv5", "pv5b"]]
@@ -193,7 +162,7 @@ function legalPage(kind, lang) {
 
 for (const lang of [0, 1]) {
   const suffix = lang ? ".en.html" : ".html";
-  for (const page of ["index", "privacy", "terms"]) {
+  for (const page of ["index", "privacy", "terms","downloads","guide","pricing"]) {
     let html = page === "index" ? layout : legalPage(page, lang);
     const canonical = apex + "/" + (page === "index" ? "" : page);
     const alternates = [["zh-CN", "?lang=zh"], ["en", "?lang=en"], ["x-default", ""]]

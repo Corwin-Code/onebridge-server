@@ -23,7 +23,7 @@ func (s *AuthService) SendDesktopLoginEmail(ctx context.Context, email, code str
 }
 
 // ResolveDesktopEmail is called only after consuming an independent mailbox proof.
-func (s *AuthService) ResolveDesktopEmail(ctx context.Context, email, invitation string, allowNew bool) (*User, error) {
+func (s *AuthService) ResolveDesktopEmail(ctx context.Context, email, invitation, affiliate string, allowNew bool) (*User, error) {
 	user, err := s.userRepo.GetByEmail(ctx, email)
 	if err == nil {
 		if !strings.EqualFold(strings.TrimSpace(user.Email), email) {
@@ -44,7 +44,7 @@ func (s *AuthService) ResolveDesktopEmail(ctx context.Context, email, invitation
 	if err != nil {
 		return nil, ErrServiceUnavailable
 	}
-	user, err = s.registerEmailUser(ctx, email, password, "", "", invitation, "", true)
+	user, err = s.registerEmailUser(ctx, email, password, "", "", invitation, affiliate, true)
 	if errors.Is(err, ErrEmailExists) {
 		existing, loadErr := s.userRepo.GetByEmail(ctx, email)
 		if loadErr == nil && strings.EqualFold(strings.TrimSpace(existing.Email), email) {

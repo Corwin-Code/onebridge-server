@@ -103,6 +103,7 @@ export default defineConfig(({ mode }) => {
     outDir: '../backend/internal/web/dist',
     emptyOutDir: true,
     rollupOptions: {
+      input: { app: resolve(__dirname, "index.html"), session: resolve(__dirname, "session-status.html") },
       output: {
         /**
          * 手动分包配置

@@ -32,9 +32,13 @@ function applicationReply(path, role) {
   if(path.endsWith("/client/wallet-status"))return {managed:true};
   if(path.endsWith("/settings/public"))return {site_name:"OneBridge",registration_enabled:true,backend_mode_enabled:false};
   if(path.endsWith("/setup/status"))return {needs_setup:false};
+  if(path.endsWith("/client/auth/methods"))return {email_code:true,invitation_required_for_registration:false,oauth_providers:[]};
   if(path.endsWith("/client/profile"))return {routes:[],topup_products:[],capabilities:[]};
   if(path.endsWith("/billing/summary"))return {available_units:"123456789",held_units:"10000000",recent_usage:[]};
   if(path.endsWith("/billing/activity"))return {daily:[],spent_units:"1000000",savings_units:null};
+  if(path.endsWith("/billing/orders"))return [];
+  if(path.endsWith("/billing/denominations"))return ["50000","100000"];
+  if(path.endsWith("/referrals/balance"))return {available_units:"0",currency_review_required:false};
   if(path.endsWith("/client/devices"))return {items:[]};
   if(path.endsWith("/user/aff"))return {aff_code:"fixture",aff_count:0};
   if(path.endsWith("/admin/onebridge/operations"))return {revenue_units:"200000000",active_users:1,daily:[],wallets:[],channels:[],default_grant_units:"500000000"};
@@ -91,10 +95,19 @@ try {
       if(role==="guest"){
         await p.waitForURL(u=>u.pathname==="/login");
         report.checks.push([width,"guest routed to login"]);
+        await p.goto(base+"/register");
+        await p.locator('input[type="email"]').first().waitFor();
+        assert.equal(await p.locator('input[type="password"]:visible').count(),0);
+        report.checks.push([width,"registration opens on email verification without a password"]);
+
       }else{
         const frame=p.frameLocator(role==="native"?'iframe[title="OneBridge Desktop"]':'iframe[title="OneBridge"]');
-        const tabs=role==="native"?["tools","billing","devices"]:role==="admin"?["profit","pool","routing","users","sync","tickets"]:["overview","ledger","keys","tariffs","referral"];
+        const tabs=role==="native"?["tools","billing","devices"]:role==="admin"?["profit","pool","routing","users","sync","tickets"]:["overview","ledger","keys","tariffs","referral","account"];
         const attr=role==="native"?"data-tab":role==="admin"?"data-a-tab":"data-u-tab";
+        if(role!=="native"){
+          if(role==="admin")await frame.locator('#role-switch').waitFor({state:'visible'});
+          else assert.equal(await frame.locator('#role-switch').isVisible(),false);
+        }
         for(const tab of tabs){
           await frame.locator('['+attr+'="'+tab+'"]').click();
           const f=p.frames().find(f=>/\/(window|console)\/index\.html/.test(f.url()));
