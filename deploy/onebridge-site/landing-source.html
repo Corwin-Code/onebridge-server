@@ -171,7 +171,7 @@
             </button>
             <button id="btn-hero-trial" type="button" class="px-7 py-3.5 rounded-xl btn-outline text-[15px] font-medium flex items-center gap-2">
               <i data-lucide="sparkles" class="w-4 h-4 text-clay-500"></i>
-              <span data-i18n="hero.ctaTrial">注册领取体验金</span>
+              <span data-i18n="nav.console">控制台</span>
             </button>
           </div>
 
@@ -933,7 +933,7 @@
       proActiveNode: 1,
       openFaq: 0,
       activeModel: 'claude-fable-5-2',
-      isLoggedIn: false
+      isLoggedIn: null
     };
 
     try {
@@ -956,10 +956,9 @@
       frame.hidden=true;frame.title='OneBridge';frame.setAttribute('aria-hidden','true');
       const origin='https://api.onebridge.site';
       const check=()=>frame.contentWindow?.postMessage('onebridge-session-check',origin);
-      let timeout=setTimeout(()=>showSession(false),4500);
       window.addEventListener('message',e=>{
         if(e.origin!==origin || e.source!==frame.contentWindow || e.data?.type!=='onebridge-session' || typeof e.data.authenticated!=='boolean')return;
-        clearTimeout(timeout);showSession(e.data.authenticated);
+        showSession(e.data.authenticated);
       });
       frame.onload=check;frame.src=origin+'/session-status.html';document.body.append(frame);
       document.addEventListener('visibilitychange',()=>{if(!document.hidden)check()});
@@ -1236,7 +1235,7 @@
     document.getElementById('btn-header-console').addEventListener('click', () => location.assign(apiOrigin + '/dashboard'));
     document.getElementById('btn-header-login').addEventListener('click', () => location.assign(apiOrigin + '/login'));
     document.getElementById('btn-header-signup').addEventListener('click', () => location.assign(apiOrigin + '/register'));
-    document.getElementById('btn-hero-trial').addEventListener('click', () => location.assign(apiOrigin + (state.isLoggedIn ? '/dashboard' : '/register')));
+    document.getElementById('btn-hero-trial').addEventListener('click', () => location.assign(apiOrigin + (state.isLoggedIn === false ? '/register' : '/dashboard')));
     document.getElementById('btn-hero-dl').addEventListener('click', () => location.assign('/downloads'));
     document.getElementById('btn-cta-dl').addEventListener('click', () => location.assign('/downloads'));
     document.getElementById('btn-cta-support').addEventListener('click', () => openModal('support'));

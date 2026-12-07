@@ -63,6 +63,12 @@ def inspect_html(body, path, lang):
     require(not re.search(r"cdn\.tailwindcss\.com|unpkg\.com|fonts\.(?:googleapis|gstatic)\.com", html), "external runtime dependency")
     linked = re.search(r'<script type="application/ld\+json">(.*?)</script>', html, re.S)
     require(linked and json.loads(linked.group(1))["@type"] == "Person", f"{path} JSON-LD")
+    if path == "/":
+        for control in ("btn-header-login", "btn-header-signup"):
+            buttons = doc.attributes("button", id=control)
+            require(len(buttons) == 1 and "hidden" in buttons[0], f"initial visibility of {control}")
+        hero = re.search(r'<button\b[^>]*\bid="btn-hero-trial"[^>]*>(.*?)</button>', html, re.S)
+        require(hero and 'data-i18n="nav.console"' in hero[1], "initial console entry")
     if path in ("/", "/terms"):
         require("体验金" in html and "¥5.00" not in html, f"{path} trial copy")
 

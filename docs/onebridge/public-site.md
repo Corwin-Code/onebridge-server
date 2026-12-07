@@ -6,7 +6,7 @@
 
 | 构建输入 | SHA-256 |
 | --- | --- |
-| [完整 HTML 原稿](../../deploy/onebridge-site/landing-source.html) | `4a2e6eaa8acc776e3d9bd0195e93fe83c0543c44b010bcfacb0f383fae3fb797` |
+| [完整 HTML 原稿](../../deploy/onebridge-site/landing-source.html) | `583c0aa0b3149a9ab63190148114503d71da4cde8cb2ae7c37172897f44e4fde` |
 | [站点地图原稿](../../deploy/onebridge-site/sitemap-source.xml) | `7e4e2d2d60da1d8e09dbb80f4d60968caf32c703053a3de29c29ed7a62ca14a5` |
 
 首页直接由完整 HTML 原稿生成。构建从原稿提取 Tailwind 配置，用 3.4.17 CLI 扫描原稿，用保留颜色值的压缩器处理输出。默认颜色优化可能把带透明度的 RGB 转成有舍入误差的 HSL。原稿的样式表和编译样式的层叠顺序影响实际颜色。Lucide 0.460.0、Inter、Noto Sans SC 和 JetBrains Mono 从同源的 `/site-assets/` 加载。字体按原来字重与 Unicode 范围分片，许可证随包发布。核准时浏览器收到的原始字体 CSS 摘要是 `324daa32c5f3ed2176d450a259bf3f7e5665f4f8e76061688df0c9e6295a2fbe`。
@@ -19,9 +19,9 @@ node deploy/onebridge-site/build.mjs deploy/onebridge-site/dist
 python3 -B deploy/onebridge-site/verify.py --dir deploy/onebridge-site/dist
 ```
 
-构建复用原稿的布局、自定义样式、双语词典和 SVG。下载链接指向 OneBridge 桌面发行页，网关状态链接指向公开健康端点。嵌入预览和桌面包使用相同的窗口与配置预览。控制台、登录、注册分别位于 API 域名的 `/dashboard`、`/login`、`/register`。页脚合规摘要的标题可打开独立政策页。站点地图的条目和更新时间取自原稿，构建时统一域名。
+构建复用原稿的布局、自定义样式、双语词典和 SVG。下载链接指向官网的下载中心，网关状态链接指向公开健康端点。首页用固定场景演示桌面操作。控制台、登录、注册分别位于 API 域名的 `/dashboard`、`/login`、`/register`。页脚合规摘要的标题可打开独立政策页。站点地图的条目和更新时间取自原稿，构建时统一域名。
 
-在 390 px 宽度下，原稿按断点收起状态和控制台按钮。1440 px 宽度下五个入口同排。真实发信、OAuth 授权、下载发行与商业可用性各自有独立的验收依据。新增合资格活动的默认赠额为 ¥5.00，等于 500,000,000 个赠额单位，仅用于站内技术验证、不可提现。[邀请试点运行手册](invitation-runbook.md)
+在 390 px 宽度下收起状态按钮，控制台入口保持可见。1440 px 宽度下访客的五个入口同排。真实发信、OAuth 授权、下载发行与商业可用性各自有独立的验收依据。新增合资格活动的默认赠额为 ¥5.00，等于 500,000,000 个赠额单位，仅用于站内技术验证、不可提现。[邀请试点运行手册](invitation-runbook.md)
 
 ## 浏览器验收
 
@@ -47,7 +47,7 @@ python3 -B deploy/onebridge-site/verify.py --live --dir deploy/onebridge-site/di
 
 | 界面 | 唯一 HTML 设计真源 | SHA-256 |
 | --- | --- | --- |
-| 官网 | `deploy/onebridge-site/landing-source.html` | `4a2e6eaa8acc776e3d9bd0195e93fe83c0543c44b010bcfacb0f383fae3fb797` |
+| 官网 | `deploy/onebridge-site/landing-source.html` | `583c0aa0b3149a9ab63190148114503d71da4cde8cb2ae7c37172897f44e4fde` |
 | 用户控制台与管理控制台 | `deploy/onebridge-site/console-source.html` | `fd31b74c1dac930b0e5126f58fe576aeecc432062f4545053ae66d7f4c9bc720` |
 | 桌面窗口 | `deploy/onebridge-site/window/desktop-source.html` | `6fc9fa992c4b345ff87a0cb757919f267f7a608432c540628b977f0f6442a018` |
 
@@ -72,7 +72,7 @@ node deploy/onebridge-site/compare-surfaces.cjs --site "$SITE_DIST" --desktop "$
 ## 账户、价格与下载
 
 - 官网和 API 域名的首页与合规页均应直接返回 200。旧入口 `/home` 永久跳转至官网。官网的 `/guide`、`/pricing`、`/downloads` 提供双语内容。
-- 官网向 API 域名的专属会话页面询问登录状态。仅该页面允许官网嵌入，仅向来源匹配的父窗口返回布尔值。账户详情、设备密钥和会话令牌始终留在 API 域名。
+- 官网向 API 域名的专属会话页面询问登录状态。仅该页面允许官网嵌入，仅向来源匹配的父窗口返回布尔值。账户详情、设备密钥和会话令牌始终留在 API 域名。首屏及等待登录状态时，主按钮进入控制台。收到访客状态后才显示登录与注册入口。
 - 注册首先读取服务端支持的登录方式。邮箱验证、注册开放策略、邀请码、频率限制与已开启的 TOTP 共同生效。账号资料和安全偏好沿用已登录控制台的个人设置页。
 - `reference-prices.json` 保存按采购目录两倍换算的人民币参考报价。运维私有记录保存获价时间、计价单位和分组限制。可用模型、真实结算与逐笔账单使用实际开通线路的不可变价目。只有报价而缺少用量回执的线路须继续暂停。
 - 签名 DMG 和签名 MSI 经对应系统安装、签名、公证（macOS）与 SHA-256 复核后，原子放入站点卷的 `installers/OneBridge-macOS-universal.dmg` 或 `installers/OneBridge-windows-x64.msi`。在同目录最后原子替换 `manifest.json`，以完整下载路径为键记录已签名文件的 `sha256` 和字节数 `bytes`。页面核对文件存在、字节数和下载响应头才开放该系统入口。对应文件就绪前下载页显示待发布。工具安装入口来自各工具官方文档与包管理器。
