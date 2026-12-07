@@ -338,7 +338,7 @@ func copyNativeEvents(w gin.ResponseWriter, body io.Reader, meter *clientbridge.
 			if err := json.Unmarshal([]byte(strings.Join(data, "\n")), &event); err != nil {
 				return err
 			}
-			if event.Type == "response.completed" || event.Type == "response.incomplete" {
+			if event.Type == "response.completed" || event.Type == "response.incomplete" || event.Type == "response.done" {
 				if _, err := meter.Receipt(); err != nil {
 					return err
 				}
@@ -372,6 +372,9 @@ func copyNativeEvents(w gin.ResponseWriter, body io.Reader, meter *clientbridge.
 	if chat != nil {
 		if !chat.Finalized {
 			return io.ErrUnexpectedEOF
+		}
+		if _, err := meter.Receipt(); err != nil {
+			return err
 		}
 		if _, err := io.WriteString(w, "data: [DONE]\n\n"); err != nil {
 			return err

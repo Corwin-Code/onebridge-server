@@ -142,35 +142,35 @@
               </div>
               <button id="d-enable-all" type="button" class="shrink-0 px-5 py-2.5 rounded-xl btn-primary text-xs font-semibold">${Object.keys(toolNames).every(isManaged) ? d.enabledAll : d.enableAll}</button>
             </div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <article class="claude-card lift-card rounded-2xl p-5 flex flex-col justify-between gap-4">
-                <div class="flex items-start justify-between gap-2">
+            <div class="grid grid-cols-2 gap-2 sm:gap-4">
+              <article class="claude-card lift-card min-w-0 rounded-2xl p-3 sm:p-5 flex flex-col justify-between gap-4">
+                <div class="flex flex-wrap lg:flex-nowrap items-start justify-between gap-2">
                   <div><h3 class="font-heading font-bold text-base text-charcoal-950">Claude Code</h3><p class="text-xs text-charcoal-500 mt-1">${d.claudeSub}</p></div>
                   <span class="shrink-0 whitespace-nowrap px-2.5 py-1 rounded-full text-[11px] font-semibold ${isManaged('claude_code') ? 'bg-teal-50 text-tealcta-700 border border-teal-200/70' : 'bg-cream-100 text-charcoal-500'}">${isManaged('claude_code') ? d.connected : d.ready}</span>
                 </div>
-                <div class="claude-well rounded-xl px-3 py-2 font-mono text-[11px] text-charcoal-700 flex items-center justify-between gap-2"><span class="truncate">~/.claude/settings.json</span><span class="shrink-0 text-[10px] text-charcoal-400">0600</span></div>
+                <div class="claude-well rounded-xl px-3 py-2 min-w-0 break-all font-mono text-[11px] text-charcoal-700 flex flex-wrap lg:flex-nowrap items-center justify-between gap-2"><span class="truncate">~/.claude/settings.json</span><span class="shrink-0 text-[10px] text-charcoal-400">0600</span></div>
                 <div class="flex items-center justify-between pt-2 border-t border-cream-100">
                   <button id="d-cfg-claude" type="button" class="text-xs font-medium text-charcoal-500 hover:text-charcoal-950">${d.cfgBtn}</button>
                   <span class="text-[11px] font-medium text-charcoal-400">${state.lang === 'zh' ? '直连原生配置' : 'Native Config'}</span>
                 </div>
               </article>
-              <article class="claude-card lift-card rounded-2xl p-5 flex flex-col justify-between gap-4">
-                <div class="flex items-start justify-between gap-2">
+              <article class="claude-card lift-card min-w-0 rounded-2xl p-3 sm:p-5 flex flex-col justify-between gap-4">
+                <div class="flex flex-wrap lg:flex-nowrap items-start justify-between gap-2">
                   <div><h3 class="font-heading font-bold text-base text-charcoal-950">Codex (CLI / Desktop)</h3><p class="text-xs text-charcoal-500 mt-1">${d.codexSub}</p></div>
                   <span class="shrink-0 whitespace-nowrap px-2.5 py-1 rounded-full text-[11px] font-semibold ${isManaged('codex_cli') ? 'bg-teal-50 text-tealcta-700 border border-teal-200/70' : 'bg-cream-100 text-charcoal-500'}">${isManaged('codex_cli') ? d.connected : d.ready}</span>
                 </div>
-                <div class="claude-well rounded-xl px-3 py-2 font-mono text-[11px] text-charcoal-700 flex items-center justify-between gap-2"><span class="truncate">~/.codex/config.toml</span><span class="shrink-0 text-[10px] text-charcoal-400">0600</span></div>
+                <div class="claude-well rounded-xl px-3 py-2 min-w-0 break-all font-mono text-[11px] text-charcoal-700 flex flex-wrap lg:flex-nowrap items-center justify-between gap-2"><span class="truncate">~/.codex/config.toml</span><span class="shrink-0 text-[10px] text-charcoal-400">0600</span></div>
                 <div class="flex items-center justify-between pt-2 border-t border-cream-100">
                   <button id="d-cfg-codex" type="button" class="text-xs font-medium text-charcoal-500 hover:text-charcoal-950">${d.cfgBtn}</button>
                   <span class="text-[11px] font-medium text-charcoal-400">${state.lang === 'zh' ? '直连原生配置' : 'Native Config'}</span>
                 </div>
               </article>
-              <article class="claude-card lift-card rounded-2xl p-5 flex flex-col justify-between gap-4">
-                <div class="flex items-start justify-between gap-2">
+              <article class="claude-card lift-card min-w-0 rounded-2xl p-3 sm:p-5 flex flex-col justify-between gap-4">
+                <div class="flex flex-wrap lg:flex-nowrap items-start justify-between gap-2">
                   <div><h3 class="font-heading font-bold text-base text-charcoal-950">WorkBuddy</h3><p class="text-xs text-charcoal-500 mt-1">${d.wbSub}</p></div>
                   <span class="shrink-0 whitespace-nowrap px-2.5 py-1 rounded-full text-[11px] font-semibold ${isManaged('workbuddy') ? 'bg-teal-50 text-tealcta-700 border border-teal-200/70' : 'bg-cream-100 text-charcoal-500'}">${isManaged('workbuddy') ? d.connected : d.ready}</span>
                 </div>
-                <div class="claude-well rounded-xl px-3 py-2 font-mono text-[11px] text-charcoal-700 flex items-center justify-between gap-2"><span class="truncate">~/.workbuddy/models.json</span><span class="shrink-0 text-[10px] text-charcoal-400">0600</span></div>
+                <div class="claude-well rounded-xl px-3 py-2 min-w-0 break-all font-mono text-[11px] text-charcoal-700 flex flex-wrap lg:flex-nowrap items-center justify-between gap-2"><span class="truncate">~/.workbuddy/models.json</span><span class="shrink-0 text-[10px] text-charcoal-400">0600</span></div>
                 <div class="flex items-center justify-between pt-2 border-t border-cream-100">
                   <button id="d-cfg-wb" type="button" class="text-xs font-medium text-charcoal-500 hover:text-charcoal-950">${d.cfgBtn}</button>
                   <span class="text-[11px] font-medium text-charcoal-400">${state.lang === 'zh' ? '直连原生配置' : 'Native Config'}</span>
