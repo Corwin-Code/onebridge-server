@@ -15,6 +15,15 @@ import api from '@/api/client'
 import { resolveCompletedSetupRedirectPath } from './setupRedirect'
 import { resolveRouteDocumentTitle } from './title'
 
+// The public product uses the same CNY table as the website estimator.
+function publicPrices() {
+  if (window.location.hostname === 'api.onebridge.site') {
+    const language = new URLSearchParams(window.location.search).get('lang')
+    window.location.replace('/pricing' + (language === 'en' || language === 'zh' ? '?lang=' + language : ''))
+    return false
+  }
+}
+
 /**
  * Route definitions with lazy loading
  */
@@ -51,7 +60,7 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/login',
     name: 'Login',
-    component: () => import('@/views/auth/LoginView.vue'),
+    component: () => import('@/views/auth/WebRegisterView.vue'),
     meta: {
       requiresAuth: false,
       title: 'Login',
@@ -187,6 +196,7 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/model-plaza',
     name: 'ModelPlaza',
+    beforeEnter: publicPrices,
     component: () => import('@/views/ModelPlazaView.vue'),
     meta: {
       requiresAuth: false,
@@ -276,6 +286,7 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/available-channels',
     name: 'UserAvailableChannels',
+    beforeEnter: publicPrices,
     component: () => import('@/views/user/AvailableChannelsView.vue'),
     meta: {
       requiresAuth: true,

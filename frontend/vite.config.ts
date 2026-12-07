@@ -1,5 +1,6 @@
 import { defineConfig, loadEnv, Plugin } from 'vite'
 import vue from '@vitejs/plugin-vue'
+import { publicLocaleLabels } from './publicLocaleLabels'
 import checker from 'vite-plugin-checker'
 import { resolve } from 'path'
 
@@ -86,6 +87,7 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [
       vue(),
+      publicLocaleLabels(),
       checker({
         vueTsc: true
       }),
@@ -110,6 +112,10 @@ export default defineConfig(({ mode }) => {
          * 分离第三方库并按功能合并应用代码，避免循环依赖
          */
         manualChunks(id: string) {
+          const privateLocale = id.match(/\/src\/i18n\/locales\/(en|zh)\/(?:admin\/|adminAccessKeys\.)/)
+          if (privateLocale) return 'admin-locale-' + privateLocale[1]
+          if (id.includes('/docs/onebridge/admin-compliance.')) return 'admin-compliance-document'
+
           if (id.includes('node_modules')) {
             // Vue 核心库
             if (

@@ -43,6 +43,7 @@ class Metadata(HTMLParser):
 def inspect_html(body, path, lang):
     html = body.decode("utf-8")
     require(not BLOCKED.search(html), f"{path} contains an excluded term")
+    require(not re.search(r'>\s*undefined\s*<', html), f"{path} {lang} has a missing translation")
     doc = Metadata()
     doc.feed(html)
     url = "https://" + APEX + path
@@ -64,7 +65,7 @@ def inspect_html(body, path, lang):
     linked = re.search(r'<script type="application/ld\+json">(.*?)</script>', html, re.S)
     require(linked and json.loads(linked.group(1))["@type"] == "Person", f"{path} JSON-LD")
     if path == "/":
-        for control in ("btn-header-login", "btn-header-signup"):
+        for control in ("btn-header-login", "btn-header-signup", "btn-header-console"):
             buttons = doc.attributes("button", id=control)
             require(len(buttons) == 1 and "hidden" in buttons[0], f"initial visibility of {control}")
         hero = re.search(r'<button\b[^>]*\bid="btn-hero-trial"[^>]*>(.*?)</button>', html, re.S)

@@ -10,10 +10,6 @@
           {{ codeMode ? words('输入邮箱验证码即可登录。首次验证通过后自动注册。', 'Sign in with a code. Your first verification creates an account when registration is open.') : t('auth.signInToAccount') }}
         </p>
       </div>
-      <div v-if="emailAvailable" class="flex gap-2" aria-label="Login method">
-        <button type="button" class="btn flex-1" :aria-pressed="codeMode" :class="codeMode ? 'btn-primary' : 'btn-secondary'" @click="codeMode = true">{{ words('邮箱验证码','Email code') }}</button>
-        <button type="button" class="btn flex-1" :aria-pressed="!codeMode" :class="codeMode ? 'btn-secondary' : 'btn-primary'" @click="codeMode = false">{{ words('账号密码','Password') }}</button>
-      </div>
       <EmailCodeForm v-if="codeMode" :disabled="authActionDisabled" :invitation-required="invitationRequired" @authenticated="completeEmailLogin" />
       <!-- Login Form -->
       <form @submit.prevent="handleLogin" class="space-y-5">
@@ -239,7 +235,6 @@ import OidcOAuthSection from '@/components/auth/OidcOAuthSection.vue'
 import WechatOAuthSection from '@/components/auth/WechatOAuthSection.vue'
 import EmailOAuthButtons from '@/components/auth/EmailOAuthButtons.vue'
 import EmailCodeForm from '@/components/auth/EmailCodeForm.vue'
-import api from '@/api/client'
 import type { LoginResponse } from '@/api/auth'
 import LoginAgreementPrompt from '@/components/auth/LoginAgreementPrompt.vue'
 import TotpLoginModal from '@/components/auth/TotpLoginModal.vue'
@@ -265,9 +260,8 @@ import { clearAllAffiliateReferralCodes } from '@/utils/oauthAffiliate'
 const { t, locale } = useI18n()
 const words = (zh: string, en: string) => locale.value.startsWith('zh') ? zh : en
 const props=defineProps<{ emailEntry?: { invitation: boolean } }>()
-const emailAvailable = ref(!!props.emailEntry)
-const codeMode = ref(!!props.emailEntry)
-const invitationRequired = ref(props.emailEntry?.invitation ?? false)
+const codeMode = computed(() => !!props.emailEntry)
+const invitationRequired = computed(() => props.emailEntry?.invitation ?? false)
 async function completeEmailLogin(result: LoginResponse) {
   if (isTotp2FARequired(result)) {
     totpTempToken.value = result.temp_token || ''
@@ -399,11 +393,6 @@ watch(validationToastMessage, (value, previousValue) => {
 // ==================== Lifecycle ====================
 
 onMounted(async () => {
-  if (!props.emailEntry) void api.get('/client/auth/methods').then(({data}) => {
-    emailAvailable.value = data.email_code === true
-    invitationRequired.value = data.invitation_required_for_registration === true
-    codeMode.value = emailAvailable.value
-  }).catch(() => { /* Existing password and external login remain available. */ })
   const expiredFlag = sessionStorage.getItem('auth_expired')
   if (expiredFlag) {
     sessionStorage.removeItem('auth_expired')

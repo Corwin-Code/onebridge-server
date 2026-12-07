@@ -26,12 +26,12 @@ try {
   const slowFrame = route => route.fulfill({contentType:"text/html",body:"<title>Waiting for session</title>"});
   await page.route(sessionUrl, slowFrame);
   await open("/");
-  await eqText("#btn-hero-trial","控制台");
+  await eqText("#btn-hero-trial","进入控制台");
   // A slow identity check used to switch the page to guest after 4.5 seconds.
   await page.waitForFunction(() => performance.now() > 5000);
   assert.ok(await page.locator("#btn-header-signup").isHidden());
   assert.ok(await page.locator("#btn-header-login").isHidden());
-  await eqText("#btn-hero-trial","控制台");
+  await eqText("#btn-hero-trial","进入控制台");
   const dashboard = api + "/dashboard";
   await page.route(dashboard, r => r.fulfill({contentType:"text/html",body:"<title>Console</title>"}));
   await Promise.all([page.waitForURL(dashboard),press("#btn-hero-trial")]);
@@ -41,7 +41,8 @@ try {
   await page.locator("#btn-header-login").waitFor({state:"visible"});
   await eqText("#btn-hero-trial","注册领取体验金");
   checked.push("pending session opens the console and confirmed guests see signup");
-  const controls=["#btn-status","#btn-lang-toggle","#btn-header-console","#btn-header-login","#btn-header-signup"];
+  const controls=["#btn-lang-toggle","#btn-header-login","#btn-header-signup"];
+  assert.ok(await page.locator("#btn-header-console").isHidden());
   const boxes=await Promise.all(controls.map(s=>page.locator(s).boundingBox()));
   assert.ok(boxes.every((b,i)=>b && (!i || b.x >= boxes[i-1].x+boxes[i-1].width-1)));
   assert.ok(Math.max(...boxes.map(b=>b.y+b.height/2))-Math.min(...boxes.map(b=>b.y+b.height/2))<2);
@@ -65,9 +66,11 @@ try {
   assert.equal(await page.locator("html").getAttribute("lang"),"en");
   await page.reload({waitUntil:"load"});await eqText("#lang-toggle-label","English");
   const preview=page.locator('#desktop-mockup');
-  assert.equal(await preview.locator('iframe').count(),0);
-  await press('#mock-btn-pro');await preview.locator('[data-scenario="pro"]').first().waitFor();
-  await press('#mock-btn-simple');await preview.locator('[data-scenario="simple"]').first().waitFor();
+  const windowView=preview.frameLocator('iframe');
+  await press('#mock-btn-pro');
+  await windowView.locator('[data-request]').getByText('¥0.00854400',{exact:true}).waitFor();
+  await press('#mock-btn-simple');
+  await windowView.getByRole('heading',{name:'WorkBuddy'}).waitFor();
   for (const [id,rate,read] of [["claude-fable-5-2",20,.5],["claude-opus-5-5",10,.5],["gpt-6.2-astra",3.2,.16],["gemini-4-neon",3.9,.195],["grok-4.7",1.08,.27]]) {
     await press('[data-model="'+id+'"]');
     for(const key of ["Home","End"]){
@@ -87,7 +90,7 @@ try {
   for (const id of ["btn-status","btn-cta-support","btn-open-privacy","btn-open-terms"]) {
     await press("#"+id);assert.ok(!await folded());await page.keyboard.press("Escape");assert.ok(await folded());
   }
-  for(const [id,destination] of [['btn-header-login',api+'/login'],['btn-header-signup',api+'/register'],['btn-header-console',api+'/dashboard'],['btn-hero-dl',root+'/downloads']]){
+  for(const [id,destination] of [['btn-header-login',api+'/login'],['btn-header-signup',api+'/register'],['btn-hero-dl',root+'/downloads']]){
     await open('/');
     await page.route(destination,r=>r.fulfill({contentType:'text/html',body:'<title>Destination</title>'}));
     await Promise.all([page.waitForURL(destination),press('#'+id)]);
@@ -108,7 +111,7 @@ try {
   }
   await page.setViewportSize({width:390,height:844});
   await open("/?lang=zh");
-  assert.ok(await page.locator("#btn-status").isHidden());assert.ok(await page.locator("#btn-header-console").isVisible());
+  assert.equal(await page.locator("footer #btn-status").count(),1);assert.ok(await page.locator("#btn-header-console").isHidden());
   assert.ok(await page.locator("#btn-header-signup").isVisible());
   await press("#btn-lang-toggle");await press('[data-land-lang="en"]');await eqText("#lang-toggle-label","English");
   await press("#mock-btn-pro");await press('[data-model="gpt-6.2-astra"]');await press('[data-faq-idx="1"]');

@@ -8,8 +8,8 @@ const LOCALE_KEY = 'onebridge_locale'
 const DEFAULT_LOCALE: LocaleCode = 'en'
 
 const localeLoaders: Record<LocaleCode, () => Promise<{ default: LocaleMessages }>> = {
-  en: () => import('./locales/en'),
-  zh: () => import('./locales/zh')
+  en: () => import('./locales/en/public'),
+  zh: () => import('./locales/zh/public')
 }
 
 function isLocaleCode(value: string): value is LocaleCode {
@@ -40,17 +40,22 @@ export const i18n = createI18n({
   warnHtmlMessage: false
 })
 
-const loadedLocales = new Set<LocaleCode>()
+const loadedLocales = new Map<LocaleCode, boolean>()
+let includeAdmin = false
+const adminLoaders = {en: () => import('./locales/en'), zh: () => import('./locales/zh')}
 
 export async function loadLocaleMessages(locale: LocaleCode): Promise<void> {
-  if (loadedLocales.has(locale)) {
-    return
-  }
-
-  const loader = localeLoaders[locale]
-  const module = await loader()
+  const admin = includeAdmin
+  if (loadedLocales.get(locale) === admin) return
+  const module = await (admin ? adminLoaders[locale] : localeLoaders[locale])()
+  if (admin !== includeAdmin) return
   i18n.global.setLocaleMessage(locale, module.default)
-  loadedLocales.add(locale)
+  loadedLocales.set(locale, admin)
+}
+
+export function setAdministrativeLocale(enabled: boolean) {
+  includeAdmin = enabled
+  return loadLocaleMessages(getLocale())
 }
 
 export async function initI18n(): Promise<void> {
