@@ -160,11 +160,11 @@
     "CNY per million tokens. Input, output, cache reads and writes are priced separately."
   ],
   "pricingNote": [
-    "以下为每百万 Token 的人民币单价。可估算的型号已核对模型目录与单价；标有「规划参考」的型号尚未开放。",
+    "以下为每百万 Token 的人民币单价。可估算的型号已核对模型目录与单价。标有「规划参考」的型号尚未开放。",
     "Prices are in CNY per million tokens. The estimator includes models with verified listings and rates. Models marked Planned are not available."
   ],
   "pricingLimits": [
-    "账号可用型号与实际生效价格请在控制台查看。缓存读取按实际用量计费；没有单独报价的项目显示为「—」。",
+    "账号可用型号与实际生效价格请在控制台查看。缓存读取按实际用量计费。没有单独报价的项目显示为「—」。",
     "See your console for the models and rates enabled on your account. Cache reads are priced on reported usage. A dash means no separate price is listed."
   ],
   "guideAccount": [
@@ -404,16 +404,16 @@
     "You can also choose GitHub or Google and finish signing in through your browser. If you enabled two-step verification, enter the code from your authenticator when prompted."
   ],
   "toolsClaude": [
-    "Claude Code：在 ~/.claude/settings.json 的 env 中，将 ANTHROPIC_BASE_URL 设为 https://api.onebridge.site，ANTHROPIC_AUTH_TOKEN 填入 Claude Code 的设备密钥。模型填账号可用的模型 ID。",
-    "Claude Code: in the env section of ~/.claude/settings.json, set ANTHROPIC_BASE_URL to https://api.onebridge.site and ANTHROPIC_AUTH_TOKEN to your Claude Code device key. Use a model ID enabled for your account."
+    "在 Claude Code 的 ~/.claude/settings.json 的 env 中，将 ANTHROPIC_BASE_URL 设为 https://api.onebridge.site，ANTHROPIC_AUTH_TOKEN 填入 Claude Code 的设备密钥。模型填账号可用的模型 ID。",
+    "For Claude Code, in the env section of ~/.claude/settings.json, set ANTHROPIC_BASE_URL to https://api.onebridge.site and ANTHROPIC_AUTH_TOKEN to your Claude Code device key. Use a model ID enabled for your account."
   ],
   "toolsCodex": [
-    "Codex CLI 和桌面端共用 ~/.codex/config.toml。在 [model_providers.onebridge] 中将 base_url 设为 https://api.onebridge.site/v1、wire_api 设为 responses，用 experimental_bearer_token 填入专用设备密钥。顶层 model_provider 选 onebridge，model 填可用模型 ID。保存后退出并重启 Codex，保留已有登录文件。",
-    "Codex CLI and desktop share ~/.codex/config.toml. In [model_providers.onebridge], set base_url to https://api.onebridge.site/v1, wire_api to responses and experimental_bearer_token to the Codex device key. At the top level, set model_provider to onebridge and model to an enabled model ID. Save, then quit and restart Codex. Keep your existing sign-in file."
+    "Codex CLI 和桌面端共用 ~/.codex/config.toml。在 [model_providers.onebridge] 下，name 填 \"OneBridge\"，base_url 填 \"https://api.onebridge.site/v1\"，wire_api 填 \"responses\"，experimental_bearer_token 填该设备密钥。将 requires_openai_auth 和 supports_websockets 都设为 false。文件顶层的 model_provider 填 \"onebridge\"，model 填账号可用的模型 ID。保留原登录文件，保存配置后退出并重启 Codex。",
+    "Codex CLI and desktop share ~/.codex/config.toml. Under [model_providers.onebridge], set name to \"OneBridge\", base_url to \"https://api.onebridge.site/v1\", wire_api to \"responses\" and experimental_bearer_token to your Codex device key. Set both requires_openai_auth and supports_websockets to false. At the top level, set model_provider to \"onebridge\" and model to an enabled model ID. Keep your sign-in file. Save, then quit and restart Codex."
   ],
   "toolsBuddy": [
-    "WorkBuddy：在自定义模型中选择 OpenAI 兼容格式，填入账号可用的模型 ID、该工具的设备密钥和 https://api.onebridge.site/v1/chat/completions。配置保存在 ~/.workbuddy/models.json。保存后重启 WorkBuddy。",
-    "WorkBuddy: add a custom OpenAI-compatible model with an enabled model ID, the WorkBuddy device key and https://api.onebridge.site/v1/chat/completions. The settings are saved in ~/.workbuddy/models.json. Restart WorkBuddy after saving."
+    "在 WorkBuddy 的自定义模型中选择 OpenAI 兼容格式，填入账号可用的模型 ID、该工具的设备密钥和 https://api.onebridge.site/v1/chat/completions。配置保存在 ~/.workbuddy/models.json。保存后重启 WorkBuddy。",
+    "In WorkBuddy, add a custom OpenAI-compatible model with an enabled model ID, the WorkBuddy device key and https://api.onebridge.site/v1/chat/completions. The settings are saved in ~/.workbuddy/models.json. Restart WorkBuddy after saving."
   ],
   "toolsPermissions": [
     "仅允许自己的系统账号读取这些文件。使用 OneBridge 桌面端时，也可在工具卡片中预览配置，再确认接通。",
