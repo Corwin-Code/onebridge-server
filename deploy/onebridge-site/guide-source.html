@@ -149,6 +149,7 @@
           },
           {
             id: 'claude-desktop', title: '5. 进阶：接入 Claude 桌面端（Developer Mode）',
+            claudeDownloadLabel: '下载 Claude 桌面端',
             body: 'Claude 桌面端（Claude Desktop 1.2581.0+）不读取 Claude Code CLI 的 ~/.claude/settings.json，也不会沿用 ANTHROPIC_BASE_URL 环境变量。如需在 Claude 桌面端中使用 OneBridge，请通过应用内置的 Developer Mode 手动配置第三方推理网关：',
             steps: [
               '打开 Claude 桌面端菜单栏，依次进入 Help → Troubleshooting → Enable Developer Mode。',
@@ -194,6 +195,7 @@
           },
           {
             id: 'claude-desktop', title: '5. Advanced: Claude Desktop (Developer Mode)',
+            claudeDownloadLabel: 'Download Claude Desktop',
             body: 'Claude Desktop (1.2581.0+) does not read ~/.claude/settings.json or ANTHROPIC_BASE_URL from Claude Code CLI. To connect Claude Desktop to OneBridge, configure its built-in Third-Party Inference gateway via Developer Mode:',
             steps: [
               'Open the Claude Desktop menu and select Help → Troubleshooting → Enable Developer Mode.',
@@ -234,6 +236,7 @@
         <article id="${sec.id}" class="claude-card rounded-[24px] p-7 sm:p-9 space-y-5 scroll-mt-24">
           <h2 class="font-heading text-xl sm:text-2xl font-bold text-charcoal-950">${sec.title}</h2>
           <p class="doc-prose text-charcoal-500">${sec.body}</p>
+          ${sec.claudeDownloadLabel ? `<a href="https://claude.com/download" target="_blank" rel="noopener noreferrer" class="inline-block text-xs font-medium text-tealcta-700 hover:underline">${sec.claudeDownloadLabel}</a>` : ''}
           ${sec.steps ? `
             <ol class="space-y-3 pt-1">
               ${sec.steps.map((st, idx) => `
