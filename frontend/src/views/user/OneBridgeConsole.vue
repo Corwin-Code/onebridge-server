@@ -5,9 +5,11 @@ import QRCode from 'qrcode'
 import api from '@/api/client'
 import { getCurrentUser } from '@/api/auth'
 import { useAuthStore } from '@/stores/auth'
+import ClaudeDesktopKeyDialog from '@/components/keys/ClaudeDesktopKeyDialog.vue'
 
 const auth = useAuthStore()
 const frame = ref<HTMLIFrameElement>()
+const issuingFor = ref<number | null>(null)
 const router = useRouter(), route = useRoute()
 let channel: MessagePort | undefined, timer: ReturnType<typeof setTimeout> | undefined
 let account = 0, admin = false, revision = 0, paying = false
@@ -109,6 +111,9 @@ function loaded(){
         case 'review': if(admin)await router.push('/admin/onebridge');break
         case 'download': location.assign('https://onebridge.site/downloads');break
         case 'site': location.assign('https://onebridge.site/');break
+        case 'createClaudeKey':
+          if (route.name === 'Dashboard' && account > 0 && account === auth.user?.id) issuingFor.value = account
+          break
         case 'deviceHelp':notice(words('请在 OneBridge 桌面客户端中绑定或轮换设备。','Bind or rotate your device in OneBridge Desktop.'));break
         case 'export': {
           const {data:csv}=await api.get('/client/billing/usage.csv',{responseType:'blob'})
@@ -125,6 +130,16 @@ function loaded(){
   port1.start();frame.value?.contentWindow?.postMessage('onebridge-console',location.origin,[port2])
 }
 watch(()=>route.name,()=>{clearTimeout(timer);void load().catch(()=>notice(words('加载失败','Unable to load')))})
+watch([()=>route.fullPath,()=>auth.user?.id],()=>{issuingFor.value=null})
 onBeforeUnmount(()=>{revision++;clearTimeout(timer);channel?.close()})
 </script>
-<template><iframe ref="frame" class="block h-screen w-full border-0" title="OneBridge" src="/site-assets/console/index.html" @load="loaded" /></template>
+<template>
+  <iframe ref="frame" class="block h-screen w-full border-0" title="OneBridge" src="/site-assets/console/index.html" @load="loaded" />
+  <ClaudeDesktopKeyDialog
+    v-if="issuingFor !== null && issuingFor === auth.user?.id"
+    :owner="issuingFor"
+    :english="english()"
+    @close="issuingFor = null"
+    @created="load().catch(() => notice(words('请刷新设备列表。','Please refresh the device list.')))"
+  />
+</template>

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import http from "node:http";
+import {randomUUID} from "node:crypto";
 import {readFile, mkdir, writeFile} from "node:fs/promises";
 import {extname, join, resolve, sep} from "node:path";
 import {parseArgs} from "node:util";
@@ -53,11 +54,21 @@ try {
     for(const role of ["guest","user","admin","native"]){
       const ctx=await browser.newContext({viewport:{width,height},colorScheme:"light",locale:"zh-CN",reducedMotion:"reduce",deviceScaleFactor:1});
       const requested=[];
+      const bindings=[];
       await ctx.route("**/*",async r=>{
         const u=new URL(r.request().url());
         if(u.origin!==base){await r.abort();return;}
         if(u.pathname.startsWith("/api/")||u.pathname==="/setup/status"){
           requested.push(u.pathname);
+          if(u.pathname.endsWith("/devices/bind")){
+            const {installation_id,tool,label}=r.request().postDataJSON();
+            assert.equal(tool,"claude_code");
+            assert.equal(label,"Claude Desktop");
+            const binding_id=randomUUID();
+            bindings.push({binding_id,installation_id,tool,label,status:"active"});
+            return r.fulfill({status:201,json:{code:0,data:{binding_id,tool,device_api_key:randomUUID()}}});
+          }
+          if(u.pathname.endsWith("/client/devices"))return r.fulfill({json:{code:0,data:{items:bindings}}});
           return r.fulfill({json:{code:0,message:"ok",data:applicationReply(u.pathname,role)}});
         }
         if(u.pathname==="/favicon.ico")return r.fulfill({status:204});
@@ -82,6 +93,7 @@ try {
           };
           window.__TAURI_EVENT_PLUGIN_INTERNALS__={unregisterListener(){}};
         } else if(role!=="guest"){
+          Object.defineProperty(navigator,"clipboard",{configurable:true,value:{writeText:async()=>{}}});
           localStorage.setItem("auth_token","local-browser-fixture");
           localStorage.setItem("auth_user",JSON.stringify({id:4,email:"person@example.invalid",role,onebridge_managed:true}));
         }
@@ -124,6 +136,22 @@ try {
           await frame.locator('#u-btn-newkey-2').waitFor();
           assert.ok(!requested.some(path => path.endsWith('/devices/bind')));
           report.checks.push([width,"member opens devices and keys directly"]);
+          if (width === 390) {
+            await frame.locator('#btn-lang-toggle').click();
+            await frame.locator('[data-web-lang="en"]').click();
+          }
+          await frame.locator('#u-btn-newkey-2').click();
+          const dialog = p.getByRole('dialog');
+          assert.equal(bindings.length,0);
+          await dialog.getByRole('button',{name:width===390?'Create key':'创建密钥',exact:true}).click();
+          await dialog.getByRole('button',{name:width===390?'Copy key':'复制密钥',exact:true}).click();
+          await dialog.getByRole('status').waitFor();
+          assert.equal(await dialog.locator('input').count(),0);
+          await dialog.getByRole('button',{name:width===390?'Close':'关闭',exact:true}).click();
+          await frame.getByText('Claude Desktop',{exact:true}).waitFor();
+          assert.equal(bindings.length,1);
+          assert.equal(await frame.locator('input[readonly]').count(),0);
+          report.checks.push([width,"explicit Claude key issuance, one-time copy and metadata-only list"]);
         }
         for(const tab of tabs){
           await frame.locator('['+attr+'="'+tab+'"]').click();
