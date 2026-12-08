@@ -11,14 +11,6 @@ if (Boolean(values.dir) === Boolean(values.target)) throw new Error('Supply eith
 const origin = values.target ? new URL(values.target).origin : 'https://onebridge.site';
 const browser = await chromium.launch({executablePath:values.browser,headless:true});
 const widths = [320,360,375,389,390,414,640,767,768,800,853,900,960,1023,1024,1025,1080,1152,1180,1260,1279,1280,1440];
-const downloads = [
-  'https://claude.ai/api/desktop/darwin/universal/dmg/latest/redirect',
-  'https://claude.ai/api/desktop/win32/x64/setup/latest/redirect',
-  'https://claude.ai/api/desktop/win32/arm64/setup/latest/redirect',
-  'https://apps.microsoft.com/detail/9P6K58THS811',
-  'https://claude.com/download',
-  'https://formulae.brew.sh/cask/claude'
-];
 const mime={'.html':'text/html','.css':'text/css','.js':'application/javascript','.woff2':'font/woff2','.svg':'image/svg+xml','.png':'image/png'};
 let checked=0;
 try {
@@ -78,7 +70,7 @@ try {
         assert.equal(await header.locator('#btn-status').count(),0);
         assert.deepEqual(await page.locator('#site-nav-inline a').evaluateAll(a=>a.map(x=>x.getAttribute('href'))),['#why','#desktop','#pricing','/guide','/downloads']);
         assert.equal(await header.locator('a[href$="#faq"]').count(),0);
-        assert.equal(await page.locator('footer a[href="#faq"]').innerText(),lang==='zh'?'常见问题':'FAQ');
+        assert.equal(await page.locator('footer a[href="/pricing"]').count(),1);
         assert.ok(await header.locator('a,button').evaluateAll(items=>items.every(el=>el.classList.contains('whitespace-nowrap') && el.classList.contains('shrink-0'))));
         if (width<1024) {
           await menu.click();
@@ -117,22 +109,33 @@ try {
     await page.keyboard.press('Escape');
     await page.setViewportSize({width:390,height:844});
     await page.goto(origin+'/downloads?lang='+lang);
-    const card=page.locator('#claude-desktop-download');
-    await card.locator('summary').click();
-    await card.waitFor();
-    assert.deepEqual(await card.locator('a').evaluateAll(links=>links.map(a=>a.href)),downloads);
-    assert.equal(await card.locator('code').innerText(),'brew install --cask claude');
-    await page.getByRole('heading',{name:lang==='zh'?'Claude Code 命令行':'Claude Code CLI',exact:true}).waitFor();
-    await menu.click();
-    assert.equal(await panel.locator('a[data-i18n="nav.why"]').getAttribute('href'),'/#why');
-    await page.mouse.click(4,100);
-    assert.ok(await panel.isHidden());
-    await menu.click();
-    await page.locator('#btn-close-nav').click();
-    assert.ok(await panel.isHidden());
-    await menu.click();
-    await Promise.all([page.waitForURL(/\/#why$/),panel.locator('a[data-i18n="nav.why"]').click()]);
-    assert.ok(await page.locator('#why').isVisible());
+    assert.equal(await page.locator('#claude-desktop-download').count(),0);
+    assert.equal(await page.locator('#tool-tabs button').count(),3);
+    await page.locator('[data-select-tool="claude"]').click();
+    assert.ok(await page.locator('#t-open-official').getAttribute('href').then(url => url.startsWith('https://')));
+    const chapterLink = page.locator('#tool-panel a[href="/guide#claude-desktop"]');
+    assert.ok(await chapterLink.isVisible());
+    // Persist the chosen language before taking the unqualified fragment link.
+    await page.locator('#btn-lang').click();
+    await page.locator('#lang-menu [data-lang="'+lang+'"]').click();
+    await Promise.all([page.waitForURL(/\/guide#claude-desktop$/),chapterLink.click()]);
+    const desktopChapter = page.locator('article#claude-desktop');
+    const chapterTitle = lang==='zh'?'5. 进阶：接入 Claude 桌面端（Developer Mode）':'5. Advanced: Claude Desktop (Developer Mode)';
+    assert.equal(await desktopChapter.locator('h2').innerText(), chapterTitle);
+    assert.equal(await page.locator('#toc-nav [aria-current="location"]').innerText(), chapterTitle);
+    assert.equal(await desktopChapter.locator('li').count(),3);
+    assert.match(await desktopChapter.locator('pre').innerText(),/API Key +: <[^>]+>/);
+    for (const value of ['ANTHROPIC_BASE_URL','Apply Changes','claude_desktop_config.json','https://api.onebridge.site']) assert.ok((await desktopChapter.innerText()).includes(value));
+    await page.goBack();
+    await page.locator('[data-select-tool="codex"]').click();
+    assert.equal(await chapterLink.count(),0);
+    await page.locator('[data-select-tool="workbuddy"]').click();
+    assert.equal(await chapterLink.count(),0);
+    await page.locator('#btn-lang').click();
+    assert.deepEqual(await page.locator('#lang-menu [data-lang] span:first-child').allTextContents(), ['简体中文','English']);
+    await page.keyboard.press('Escape');
+    assert.ok(await page.locator('#lang-menu').isHidden());
+    assert.deepEqual(await page.locator('header nav a').evaluateAll(links=>links.map(a=>a.getAttribute('href'))), ['/#why','/#desktop','/#pricing','/guide','/downloads']);
   }
   if (values.screenshots) await mkdir(values.screenshots,{recursive:true});
   const capture = async (element,name) => {
@@ -175,7 +178,41 @@ try {
       await capture(page.locator('#site-header'),width+'-nav-'+(member?'member':'guest'));
       if ([1024,1080,1180,1440].includes(width)) await capture(page,width+'-home-'+(member?'member':'guest'));
     }
-    if ([1024,1080,1180].includes(width)) continue; // These sizes cover the desktop header with a browser sidebar.
+    if ([1080,1440,390].includes(width)) {
+      const footer = page.locator('footer');
+      assert.deepEqual(await footer.locator('[data-i18n="footer.g1"],[data-i18n="footer.g2"]').allTextContents(), ['产品与文档','合规与支持']);
+      const aligned = await footer.evaluate(el => {
+        const copy = el.querySelector('[data-i18n="footer.copy"]');
+        const range = new Range();
+        range.selectNodeContents(copy);
+        const centers = [copy, ...el.querySelectorAll('#btn-footer-mail,#btn-footer-github')].map(item => {
+          const rect = item.getBoundingClientRect();
+          return rect.y + rect.height / 2;
+        });
+        return range.getClientRects().length === 1 && Math.abs(centers[1] - centers[2]) <= 1 && (innerWidth < 640 ? centers[1] > centers[0] : Math.abs(centers[0] - centers[1]) <= 1);
+      });
+      assert.ok(aligned, 'copyright and contact buttons at ' + width);
+      await capture(footer, width+'-footer');
+      const preview = page.locator('#desktop-example');
+      await preview.scrollIntoViewIfNeeded();
+      await page.frameLocator('#desktop-example').locator('[data-config-path]').first().waitFor();
+      await preview.evaluate(async el => {
+        await el.contentDocument.fonts.ready;
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      });
+      const toolsHeight = (await preview.boundingBox()).height;
+      await page.locator('#mock-btn-pro').click();
+      await page.frameLocator('#desktop-example').locator('[data-example-label]').waitFor();
+      assert.equal((await preview.boundingBox()).height, toolsHeight);
+      assert.ok(await preview.evaluate(el => parseFloat(el.contentWindow.getComputedStyle(el.contentDocument.querySelector('main')).minHeight) >= 420));
+      await page.locator('#mock-btn-simple').click();
+      assert.equal((await preview.boundingBox()).height, toolsHeight);
+      for (const amount of ['¥20', '¥0']) {
+        assert.ok(await page.locator('#pricing .tabular-nums').evaluateAll((nodes, expected) =>
+          nodes.some(node => node.firstChild.textContent.trim() === expected), amount));
+      }
+    }
+    if ([1024,1080,1180].includes(width)) continue;
     await page.locator('#desktop').scrollIntoViewIfNeeded();
     const frame=page.frameLocator('#desktop-example');
     for (const name of ['Claude Code','Codex (CLI / Desktop)','WorkBuddy']) {
@@ -207,34 +244,33 @@ try {
     for(const label of ['¥128.40','冻结中','¥0.00']) await frame.getByText(label,{exact:true}).waitFor();
     await captureWindow(width+'-billing');
     await page.goto(origin+'/guide');
-    assert.ok(await page.locator('article#tools li').count()>=4);
-    assert.ok((await page.locator('#tools').innerText()).includes('重启 Codex'));
-    assert.ok((await page.locator('#recovery').innerText()).includes('请妥善保管设备密钥和验证码'));
-    const toc=page.locator('#guide-contents'), article=page.locator('#account');
+    assert.deepEqual(await page.locator('#doc-content article').evaluateAll(nodes=>nodes.map(n=>n.id)), ['quickstart','tools','billing','recovery','claude-desktop']);
+    assert.ok((await page.locator('#tools').innerText()).includes('重启一次 Codex'));
+    assert.ok((await page.locator('#recovery').innerText()).includes('妥善保管'));
+    const toc=page.locator('main aside'), article=page.locator('article#quickstart');
+    const left=await toc.boundingBox(),right=await article.boundingBox();
     if(width>=1024) {
-      const left=await toc.boundingBox(),right=await article.boundingBox();
-      assert.ok(left.x+left.width<right.x && Math.abs(left.y-right.y)<20);
+      assert.ok(left.x+left.width<right.x && Math.abs(left.y-right.y)<2);
       assert.equal(await toc.evaluate(el=>getComputedStyle(el).position),'sticky');
-    } else {
-      await page.locator('#guide-select').selectOption('recovery');
-      await page.waitForFunction(()=>location.hash==='#recovery');
-      await page.locator('#guide-select').selectOption('account');
-    }
+    } else assert.ok(right.y>=left.y+left.height);
+    await page.locator('[data-toc-id="recovery"]').click();
+    await page.waitForFunction(()=>location.hash==='#recovery');
     await page.evaluate(()=>scrollTo({top:0,behavior:'instant'}));
     await capture(page,width+'-guide');
     await page.goto(origin+'/downloads');
-    const cols=await page.locator('#companion-tools').evaluate(e=>getComputedStyle(e).gridTemplateColumns.split(' ').length);
-    assert.equal(cols,width>=1024?3:1);
-    assert.equal(await page.locator('#companion-tools > article').count(),3);
-    const primary=page.locator('#primary-download');
-    assert.ok(['mac','win'].includes(await page.locator('#installer-os').inputValue()));
-    assert.equal(await page.locator('#installer-os option[value=""]').count(),0);
-    for(const pre of await page.locator('#companion-tools pre').all()) assert.deepEqual(await pre.evaluate(e=>[getComputedStyle(e).overflowX,getComputedStyle(e).whiteSpace]),['auto','pre']);
-    assert.equal(await page.locator('#companion-tools a[href*="myqcloud.com"]').count(),0);
-    await page.locator('#installer-os').selectOption('win');
-    assert.ok(await primary.locator('[data-installer-os="win"]').isVisible());
-    assert.ok(await primary.locator('[data-installer-os="mac"]').isHidden());
-    assert.ok(await primary.locator('[data-installer-os="win"] a[data-package]').getAttribute('data-package').then(p=>p.endsWith('.exe')));
+    assert.equal(await page.locator('#tool-tabs > button').count(),3);
+    assert.equal(await page.locator('#tool-tabs').evaluate(n=>getComputedStyle(n).gridTemplateColumns.split(' ').length),width>=640?3:1);
+    for(const os of ['mac','win']){
+      await page.locator('#os-'+os).click();
+      assert.equal(await page.locator('#os-'+os).getAttribute('aria-pressed'),'true');
+      for(const tool of ['claude','codex','workbuddy']){
+        await page.locator('[data-select-tool="'+tool+'"]').click();
+        assert.equal(await page.locator('#tool-panel code').count(),2);
+        for(const code of await page.locator('#tool-panel code').all()) assert.deepEqual(await code.evaluate(e=>[getComputedStyle(e).overflowX,getComputedStyle(e).whiteSpace]),['auto','pre']);
+        if(tool==='workbuddy')assert.equal(await page.locator('#t-open-official').getAttribute('href'),'https://www.workbuddy.cn/');
+      }
+    }
+    await page.locator('[data-select-tool="claude"]').click();
     await capture(page,width+'-downloads');
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   }
@@ -261,7 +297,7 @@ try {
     await configure(ctx);
     const download=await ctx.newPage();
     await download.goto(origin+'/downloads');
-    assert.equal(await download.locator('#installer-os').inputValue(),expected);
+    assert.equal(await download.locator('#os-'+expected).getAttribute('aria-pressed'),'true');
     await ctx.close();
   }
   for (const scale of [1.25,1.5]) {
@@ -323,24 +359,23 @@ try {
   try {
   await page.goto('http://127.0.0.1:'+fixture.address().port+'/downloads');
   for(const [i,os] of ['mac','win'].entries()){
-    await page.locator('#installer-os').selectOption(os);
-    const link=page.locator('[data-installer-os="'+os+'"] a[data-package]');
+    await page.locator('#os-'+os).click();
+    const link=page.locator('#active-installer');
     await link.waitFor({state:'visible'});
     const [file]=await Promise.all([page.waitForEvent('download'),link.click()]);
     assert.equal(file.suggestedFilename(),filenames[i]);
     assert.deepEqual(await readFile(await file.path()),payload);
   }
-  const command=page.locator('#companion-tools [data-copy-command]').first();
+  const command=page.locator('#tool-panel [data-copy-idx]').first();
   await command.click();
-  assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),'brew install --cask claude-code');
+  assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),await page.locator('#tool-panel code').first().innerText());
   mismatch=true;
   const rejected=page.waitForResponse(r=>r.request().method()==='HEAD' && r.url().endsWith(filenames[1]));
   await page.reload();await rejected;
-  assert.equal(await page.locator('[data-package][href]').count(),0);
-  const fallback=page.locator('[data-installer-os]:visible [data-package-pending]');
-  assert.ok(await fallback.isVisible());
-  assert.deepEqual(await fallback.locator('a').evaluateAll(links=>links.map(a=>a.getAttribute('href'))),['https://api.onebridge.site/dashboard','/guide#tools']);
+  assert.equal(await page.locator('#active-installer[href]').count(),0);
+  assert.ok(await page.locator('#dl-file-meta').innerText().then(s=>/即将|soon/.test(s)));
+  assert.deepEqual(await page.locator('#app-download a:visible').evaluateAll(links=>links.map(a=>a.getAttribute('href'))),['https://api.onebridge.site/dashboard','/guide']);
   } finally { fixture.closeAllConnections();await new Promise(resolve=>fixture.close(resolve)); }
   assert.deepEqual(errors,[]);
-  console.log(JSON.stringify({layouts:checked,widths,languages:['zh','en'],roles:['guest','member'],scales:[1.25,1.5],signedPublicationFixtures:filenames.length,desktopDownloadLinks:downloads.length,pageErrors:errors.length,publicConsoleErrors:surfaceErrors.length}));
+  console.log(JSON.stringify({layouts:checked,widths,languages:['zh','en'],roles:['guest','member'],scales:[1.25,1.5],signedPublicationFixtures:filenames.length,companionToolTabs:3,pageErrors:errors.length,publicConsoleErrors:surfaceErrors.length}));
 } finally { await browser.close(); }

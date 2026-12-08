@@ -29,7 +29,6 @@ func RegisterAdminRoutes(
 	admin.Use(panelRateLimiter.Global())
 	// 审计中间件挂在认证之后：所有管理面变更类操作 + 敏感读取入审计日志
 	admin.Use(gin.HandlerFunc(auditLog))
-	admin.Use(middleware.AdminComplianceGuard(settingService))
 	// 受限密钥的账户操作走独立资源校验，普通管理员保持原处理器。
 	admin.Use(h.Admin.Account.ScopedAdminKeyAccounts)
 	if b := h.ClientBridge; b != nil {
@@ -40,8 +39,11 @@ func RegisterAdminRoutes(
 		admin.POST("/onebridge/refund-requests/:ticket", gin.HandlerFunc(stepUpAuth), b.ReviewRefund)
 	}
 	{
-		// 部署与运营合规确认
-		registerAdminComplianceRoutes(admin, h)
+		// Older console bundles still ask for the self-hosted deployment status.
+		// Both endpoints are read-only and remain behind the normal admin middleware.
+		disabledAcknowledgment := func(c *gin.Context) { response.Success(c, gin.H{"required": false}) }
+		admin.GET("/compliance", disabledAcknowledgment)
+		admin.POST("/compliance/accept", disabledAcknowledgment)
 
 		// 仪表盘
 		registerDashboardRoutes(admin, h)
@@ -165,14 +167,6 @@ func registerAuditLogRoutes(admin *gin.RouterGroup, h *handler.Handlers, _ middl
 		auditLogs.GET("/:id", h.Admin.AuditLog.Get)
 		// 清空需现场 TOTP 校验（在 handler 内强制），不复用 step-up sudo 窗口
 		auditLogs.POST("/clear", h.Admin.AuditLog.Clear)
-	}
-}
-
-func registerAdminComplianceRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
-	compliance := admin.Group("/compliance")
-	{
-		compliance.GET("", h.Admin.Compliance.GetStatus)
-		compliance.POST("/accept", h.Admin.Compliance.Accept)
 	}
 }
 
@@ -382,7 +376,7 @@ func registerAccountRoutes(admin *gin.RouterGroup, h *handler.Handlers, stepUpAu
 		accounts.PUT("/opencode-go-usage/settings", h.Admin.Account.UpdateOpenCodeGoUsageSettings)
 		accounts.GET("/:id", h.Admin.Account.GetByID)
 		accounts.GET("/:id/claude/reset-credits", h.Admin.Account.ClaudeResetCredits)
-		// Same protection as the Codex reset-quota route (admin auth, audit, compliance guard).
+		// Same protection as the Codex reset-quota route (admin auth and audit).
 		accounts.POST("/:id/claude/reset-credits/redeem", h.Admin.Account.RedeemClaudeResetCredit)
 		accounts.POST("", h.Admin.Account.Create)
 		accounts.POST("/:id/duplicate", h.Admin.Account.Duplicate)

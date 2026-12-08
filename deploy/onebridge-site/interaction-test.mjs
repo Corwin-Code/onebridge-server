@@ -89,7 +89,7 @@ try {
   await press('[data-faq-idx="1"]');assert.equal(await page.locator('[data-faq-idx="1"] + div').count(),0);
   checked.push("language persistence, both desktop modes, three directory-verified model estimates at both slider limits, FAQ");
 
-  for (const id of ["btn-status","btn-cta-support","btn-open-privacy","btn-open-terms"]) {
+  for (const id of ["btn-cta-support"]) {
     await press("#"+id);assert.ok(!await folded());await page.keyboard.press("Escape");assert.ok(await folded());
   }
   for(const [id,destination] of [['btn-header-login',api+'/login'],['btn-header-signup',api+'/register'],['btn-hero-dl',root+'/downloads']]){
@@ -101,8 +101,7 @@ try {
   checked.push("direct login, signup, console and download navigation");
   for (const path of ["/privacy","/terms"]){
     await open("/");
-    await press(path==="/privacy"?"#btn-open-privacy":"#btn-open-terms");
-    await Promise.all([page.waitForURL(root+path),press("[data-policy-link]")]);
+    await Promise.all([page.waitForURL(root+path),press(path==="/privacy"?"#btn-open-privacy":"#btn-open-terms")]);
     assert.ok((await page.locator("main").innerText()).includes("柠唯科技"));
     if(path==="/terms")assert.doesNotMatch(await page.locator("main").innerText(),/¥[35]\.00/);
     for (const lang of ["en","zh"]){

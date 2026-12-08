@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="zh-CN" class="scroll-smooth">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>下载中心 — OneBridge 客户端与配套工具安装</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+SC:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            heading: ['Noto Sans SC', 'PingFang SC', 'Inter', '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],
+            sans: ['Noto Sans SC', 'PingFang SC', 'Inter', '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],
+            mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'monospace']
+          },
+          colors: {
+            cream: { 50: '#FAF9F5', 100: '#F4F3EE', 200: '#EAE8E1', 300: '#DDDAD0' },
+            clay: { 50: '#FDF5F2', 100: '#F9E5DC', 200: '#F1C7B5', 500: '#D97757', 600: '#C46243', 700: '#A54E32' },
+            tealcta: { 500: '#0D9488', 600: '#0F766E', 700: '#115E59' },
+            charcoal: { 950: '#141413', 900: '#1F1E1D', 700: '#3D3D3A', 500: '#6E6D68', 400: '#8A8882' }
+          }
+        }
+      }
+    };
+  </script>
+  <style>[hidden]{display:none!important}:root{color-scheme:light}body{background-color:#FAF9F5;color:#141413;font-size:16px;line-height:1.75;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}h1,h2,h3,h4{font-family:'Noto Sans SC','PingFang SC','Inter',-apple-system,BlinkMacSystemFont,sans-serif}.editorial-header{background:rgba(250,249,245,.88);border-bottom:1px solid rgba(20,20,19,.07);backdrop-filter:blur(16px) saturate(140%);-webkit-backdrop-filter:blur(16px) saturate(140%)}.claude-card{background:#FFF;border:1px solid #E8E6DF;box-shadow:0 2px 12px rgba(20,20,19,.028)}.claude-well{background:#F4F3EE;border:1px solid rgba(20,20,19,.05)}.claude-dark-card{background:radial-gradient(circle at 86% 18%,rgba(217,119,87,.22),transparent 52%),#191918;border:1px solid rgba(255,255,255,.09)}button:not(.no-scale){transition:transform .2s cubic-bezier(.22,1,.36,1),filter .2s ease,background-color .2s ease,border-color .2s ease,box-shadow .2s ease}button:not(.no-scale):hover{filter:brightness(1.06);transform:scale(1.02)}button:not(.no-scale):active{transform:scale(.99)}.btn-primary{background:linear-gradient(135deg,#0D9488 0%,#0F766E 100%);color:#FFF;box-shadow:0 8px 20px -8px rgba(15,118,110,.45)}.btn-primary:hover{background:linear-gradient(135deg,#14B8A6 0%,#0D9488 100%)}.btn-outline{background:#FFF;color:#141413;border:1px solid #DDDAD0}.btn-outline:hover{background:#FFFDF9;border-color:#C7C3B7}.lang-menu{position:absolute;right:0;top:calc(100% + 8px);min-width:148px;background:#FFF;border:1px solid #E8E6DF;border-radius:16px;padding:6px;box-shadow:0 16px 40px -12px rgba(20,20,19,.16);z-index:60;animation:fadeIn .16s ease-out}.lang-menu::before{content:'';position:absolute;top:-5px;right:18px;width:9px;height:9px;background:#FFF;border-left:1px solid #E8E6DF;border-top:1px solid #E8E6DF;transform:rotate(45deg)}@keyframes contactBounce{0%,100%{transform:translateY(0) scale(1)}35%{transform:translateY(-5px) scale(1.1)}70%{transform:translateY(1px) scale(.97)}}.contact-icon-btn:hover .contact-icon{animation:contactBounce .52s cubic-bezier(.22,1,.36,1)}.fade-in{animation:fadeIn .2s ease-out}@keyframes fadeIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}</style>
+</head>
+<body class="min-h-screen flex flex-col font-sans selection:bg-clay-100 selection:text-clay-700">
+
+  <!-- Topbar (Strict max-w-6xl Grid Alignment) -->
+  <header class="sticky top-0 z-40 editorial-header">
+    <div class="max-w-6xl mx-auto h-16 px-5 sm:px-8 flex items-center justify-between gap-4">
+      <a href="/" class="flex items-center gap-2.5 shrink-0 whitespace-nowrap">
+        <span id="nav-logo-slot" class="inline-flex items-center justify-center"></span>
+        <span class="font-heading font-bold text-[19px] tracking-[-0.02em] text-charcoal-950">OneBridge</span>
+      </a>
+
+      <nav class="hidden lg:flex items-center gap-6 text-[14px] font-medium text-charcoal-500">
+        <a href="/#why" data-i18n="nav.why" class="whitespace-nowrap shrink-0 hover:text-charcoal-950 transition">核心优势</a>
+        <a href="/#desktop" data-i18n="nav.desktop" class="whitespace-nowrap shrink-0 hover:text-charcoal-950 transition">客户端预览</a>
+        <a href="/#pricing" data-i18n="nav.pricing" class="whitespace-nowrap shrink-0 hover:text-charcoal-950 transition">透明价目</a>
+        <span class="h-3.5 w-px bg-cream-300 shrink-0" aria-hidden="true"></span>
+        <a href="/guide" data-i18n="nav.guide" class="whitespace-nowrap shrink-0 hover:text-charcoal-950 transition">用户手册</a>
+        <a href="/downloads" data-i18n="nav.downloads" class="whitespace-nowrap shrink-0 text-charcoal-950 font-semibold">下载中心</a>
+      </nav>
+
+      <div class="flex items-center gap-2.5 shrink-0">
+        <div class="relative">
+          <button id="btn-lang" type="button" aria-expanded="false" aria-controls="lang-menu" class="whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[13.5px] font-medium text-charcoal-700 hover:bg-cream-100">
+            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-globe w-4 h-4" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"></path><path d="M2 12h20"></path></svg>
+            <span id="lang-label">中文</span>
+            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-down w-3.5 h-3.5 text-charcoal-400" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>
+          </button>
+          <div id="lang-menu" class="lang-menu hidden">
+            <button data-lang="zh" type="button" class="no-scale w-full text-left px-3 py-2 rounded-xl text-xs flex items-center justify-between"></button>
+            <button data-lang="en" type="button" class="no-scale w-full text-left px-3 py-2 rounded-xl text-xs flex items-center justify-between"></button>
+          </div>
+        </div>
+        <a id="btn-login" data-guest hidden href="https://api.onebridge.site/login" data-i18n="nav.login" class="whitespace-nowrap shrink-0 px-2.5 py-1.5 rounded-lg text-[14px] font-medium text-charcoal-950 hover:bg-cream-100">登录</a>
+        <a data-member hidden href="https://api.onebridge.site/dashboard" data-i18n="nav.console" class="whitespace-nowrap shrink-0 px-4 py-2 rounded-xl text-[13.5px] font-semibold btn-primary">进入控制台</a>
+        <a id="btn-signup" data-guest hidden href="https://api.onebridge.site/register" data-i18n="nav.signup" class="whitespace-nowrap shrink-0 px-4 py-2 rounded-xl text-[13.5px] font-semibold btn-primary">免费注册</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="top" class="flex-1">
+    <!-- Compact Page Header Band (Brisk pt-7, Strict max-w-6xl Alignment with Navbar Logo) -->
+    <div class="border-b border-cream-200/80 bg-cream-50">
+      <div class="max-w-6xl mx-auto px-5 sm:px-8 pt-7 pb-6 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div class="space-y-1.5">
+          <h1 class="font-heading text-2xl sm:text-[32px] font-extrabold tracking-[-0.02em] text-charcoal-950 leading-tight" data-i18n="hero.title">
+            下载中心
+          </h1>
+          <p class="text-[15.5px] text-charcoal-500" data-i18n="hero.sub">
+            安装 OneBridge 桌面客户端与配套 AI 开发工具，自动写入本地原生配置。
+          </p>
+        </div>
+        <!-- Global OS Switcher Right-Aligned in Header Band -->
+        <div class="inline-flex items-center p-1 rounded-xl bg-cream-100 border border-cream-300/80 self-start sm:self-auto shrink-0">
+          <button id="os-mac" type="button" class="no-scale px-3.5 py-1.5 rounded-lg text-xs font-semibold transition">macOS</button>
+          <button id="os-win" type="button" class="no-scale px-3.5 py-1.5 rounded-lg text-xs font-semibold transition">Windows</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Section 1: OneBridge Primary Client Card -->
+    <section id="app-download" class="py-8 sm:py-10">
+      <div class="max-w-6xl mx-auto px-5 sm:px-8">
+        <div class="claude-card rounded-[24px] overflow-hidden grid grid-cols-1 lg:grid-cols-12">
+          <div class="lg:col-span-7 p-7 sm:p-9 flex flex-col justify-between gap-6">
+            <div class="space-y-4">
+              <div class="flex items-center gap-3">
+                <span id="card-logo-slot" class="inline-flex"></span>
+                <div>
+                  <div class="flex items-center gap-2.5">
+                    <h2 class="font-heading text-xl font-bold text-charcoal-950">OneBridge Desktop</h2>
+                    <span class="px-2 py-0.5 rounded-md claude-well font-mono text-[11px] font-semibold text-charcoal-700" data-i18n="app.platforms">桌面端</span>
+                  </div>
+                  <p class="text-xs text-charcoal-500 font-mono mt-0.5">Apple Silicon / Intel / Windows x64</p>
+                </div>
+              </div>
+              <p id="app-os-desc" class="text-[15.5px] text-charcoal-500 leading-[1.75]"></p>
+            </div>
+
+            <div class="space-y-3">
+              <div class="flex flex-wrap items-center gap-3">
+                <a id="active-installer" download hidden class="inline-flex items-center gap-2 px-6 py-3 rounded-xl btn-primary text-sm font-semibold"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-download w-4 h-4" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" x2="12" y1="15" y2="3"></line></svg><span id="btn-dl-label"></span></a>
+                <a id="btn-to-console" class="inline-flex items-center gap-2 px-6 py-3 rounded-xl btn-primary text-sm font-semibold" href="https://api.onebridge.site/dashboard"><span data-i18n="hero.consoleBtn">前往网页控制台</span><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-up-right w-4 h-4" aria-hidden="true"><path d="M7 7h10v10"></path><path d="M7 17 17 7"></path></svg></a>
+                <a id="btn-to-guide" class="inline-flex items-center gap-1.5 px-5 py-3 rounded-xl btn-outline text-sm font-medium" href="/guide"><span data-i18n="nav.guide">用户手册</span><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-up-right w-4 h-4 text-charcoal-400" aria-hidden="true"><path d="M7 7h10v10"></path><path d="M7 17 17 7"></path></svg></a>
+              </div>
+              <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-charcoal-400 font-mono"><span id="dl-file-meta" role="status" aria-live="polite"></span></div>
+            </div>
+          </div>
+
+          <div class="lg:col-span-5 claude-dark-card p-7 sm:p-9 text-cream-50 flex flex-col justify-between gap-5">
+            <h3 class="font-heading text-lg font-bold text-white" data-i18n="hero.whyHeading">一次配置，三款工具全自动接通</h3>
+            <ul class="space-y-3.5 text-[14px] text-stone-300">
+              <li class="flex items-start gap-2.5"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-shield-check w-4 h-4 text-clay-200 shrink-0 mt-1" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"></path><path d="m9 12 2 2 4-4"></path></svg><span data-i18n="hero.b1">登录态由系统钥匙串托管，配置按 0600 权限原子写入</span></li>
+              <li class="flex items-start gap-2.5"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-terminal w-4 h-4 text-clay-200 shrink-0 mt-1" aria-hidden="true"><polyline points="4 17 10 11 4 5"></polyline><line x1="12" x2="20" y1="19" y2="19"></line></svg><span data-i18n="hero.b2">无后台常驻代理，退出桌面端后终端依然独立直连</span></li>
+              <li class="flex items-start gap-2.5"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-sparkles w-4 h-4 text-clay-200 shrink-0 mt-1" aria-hidden="true"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"></path><path d="M20 3v4"></path><path d="M22 5h-4"></path><path d="M4 17v2"></path><path d="M5 18H3"></path></svg><span data-i18n="hero.b3">新用户注册即赠体验金，随时切换简洁版与专业版</span></li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 2: Companion Tools (Tabbed Wide Workspace, Strictly max-w-6xl Aligned) -->
+    <section id="tools-install" class="pt-4 pb-16 sm:pb-20">
+      <div class="max-w-6xl mx-auto px-5 sm:px-8 space-y-5">
+        <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
+          <div>
+            <h2 class="font-heading text-xl sm:text-2xl font-bold tracking-[-0.015em] text-charcoal-950" data-i18n="tools.title">配套 AI 开发工具安装</h2>
+            <p class="text-[14.5px] text-charcoal-500 mt-1" data-i18n="tools.sub">选择工具查看官方源与大陆镜像安装命令，已同步上方所选系统平台。</p>
+          </div>
+        </div>
+
+        <div id="tool-tabs" class="grid grid-cols-1 sm:grid-cols-3 gap-4"></div>
+        <div id="tool-panel" class="claude-card rounded-[24px] p-7 sm:p-9 fade-in"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Clean Two-Row Footer (Strictly max-w-6xl Aligned) -->
+  <!-- public-footer -->
+
+  <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <script>
+    function buildLogoSvg(size) {
+      return `<svg width="${size}" height="${size}" viewBox="-3.5 -1 105 105" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path fill="#D97757" fill-rule="evenodd" d="M23 9H93V68H77V25H23Z"/><path fill="#141413" fill-rule="evenodd" d="M5 33H69V94H5ZM21 48.5V78H53V48.5Z"/></svg>`;
+    }
+
+    const I18N = {
+      zh: {
+        'tools.claudeDesktopGuide': '需要使用 Claude 桌面端？查看 Developer Mode 手动配置指南 →',
+        'nav.console': '进入控制台', 'app.platforms': '桌面端', 'app.pending': '桌面端签名安装包即将开放下载。',
+        'nav.why': '核心优势', 'nav.desktop': '客户端预览', 'nav.pricing': '透明价目', 'nav.guide': '用户手册', 'nav.downloads': '下载中心', 'nav.login': '登录', 'nav.signup': '免费注册',
+        'hero.title': '下载中心', 'hero.sub': '安装 OneBridge 桌面客户端与配套 AI 开发工具，自动写入本地原生配置。',
+        'hero.consoleBtn': '前往网页控制台', 'hero.directNote': '官方直链下载，无需跳转 GitHub',
+        'hero.whyHeading': '一次配置，三款工具全自动接通',
+        'hero.b1': '登录态由系统钥匙串托管，配置按 0600 权限原子写入',
+        'hero.b2': '无后台常驻代理，退出桌面端后终端依然独立直连',
+        'hero.b3': '新用户注册即赠体验金，随时切换简洁版与专业版',
+        'tools.title': '配套 AI 开发工具安装', 'tools.sub': '选择工具查看官方源与大陆镜像安装命令，已同步上方所选系统平台。',
+        'footer.status': '网关状态', 'footer.tagline': '面向开发者的透明 AI 算力网关与桌面配置中枢。',
+        'footer.g1': '产品与文档', 'footer.g2': '合规与支持', 'footer.guide': '用户手册', 'footer.downloads': '下载中心', 'footer.pricing': '官方价目',
+        'footer.privacy': '隐私政策', 'footer.terms': '服务条款', 'footer.support': '专属技术售后', 'footer.copy': '© 2026 OneBridge. 保留所有权利。',
+        copy: '复制', copied: '已复制到剪贴板',
+        macDesc: '原生支持 Apple Silicon（M1–M4）与 Intel 芯片，内置 macOS Keychain 凭证托管，双击 .dmg 拖入应用程序即可使用。',
+        winDesc: '支持 Windows 10 / 11 (x64)，内置 Windows 凭据管理器加密托管，双击 .exe 安装包即可完成部署。',
+        dlMacBtn: '直接下载 macOS 安装包 (.dmg)', dlWinBtn: '直接下载 Windows 安装包 (.exe)',
+        cfgTitle: 'OneBridge 自动写入的配置', cfgNoteTitle: '接入说明', officialSite: '访问官方主页'
+      },
+      en: {
+        'tools.claudeDesktopGuide': 'Need Claude Desktop? See the Developer Mode setup guide →',
+        'nav.console': 'Open console', 'app.platforms': 'Desktop', 'app.pending': 'Signed desktop installers will be available soon.',
+        'nav.why': 'Why OneBridge', 'nav.desktop': 'App Preview', 'nav.pricing': 'Pricing', 'nav.guide': 'User Guide', 'nav.downloads': 'Downloads', 'nav.login': 'Sign in', 'nav.signup': 'Sign up',
+        'hero.title': 'Downloads', 'hero.sub': 'Install OneBridge Desktop and companion AI coding tools with automatic native configuration.',
+        'hero.consoleBtn': 'Open Web Console', 'hero.directNote': 'Direct installer download, no GitHub redirect',
+        'hero.whyHeading': 'Configure all three tools in one click',
+        'hero.b1': 'Session tokens in OS Keychain; configs written with 0600 permissions',
+        'hero.b2': 'Zero background proxy—quit the app anytime without dropping CLI access',
+        'hero.b3': 'Free trial credit on signup, switch seamlessly between Simple and Pro modes',
+        'tools.title': 'Companion AI Coding Tools', 'tools.sub': 'Select a tool for official and China-friendly mirror install commands synced to your OS above.',
+        'footer.status': 'Gateway status', 'footer.tagline': 'Transparent AI compute gateway and desktop hub for developers.',
+        'footer.g1': 'Product & Docs', 'footer.g2': 'Legal & Support', 'footer.guide': 'User Guide', 'footer.downloads': 'Downloads', 'footer.pricing': 'Pricing',
+        'footer.privacy': 'Privacy Policy', 'footer.terms': 'Terms of Service', 'footer.support': 'Support', 'footer.copy': '© 2026 OneBridge. All rights reserved.',
+        copy: 'Copy', copied: 'Copied to clipboard',
+        macDesc: 'Universal binary for Apple Silicon & Intel Macs with native macOS Keychain integration. Drag to Applications to start.',
+        winDesc: 'Built for Windows 10 / 11 (x64) with Windows Credential Manager encryption. Run the signed .exe installer to start.',
+        dlMacBtn: 'Download macOS Installer (.dmg)', dlWinBtn: 'Download Windows Installer (.exe)',
+        cfgTitle: 'Auto-Managed Native Config', cfgNoteTitle: 'Integration Notes', officialSite: 'Official Website'
+      }
+    };
+
+    const TOOLS = {
+      claude: {
+        name: 'Claude Code', badgeZh: '终端 CLI 编程助手', badgeEn: 'Terminal Coding CLI',
+        configPath: '~/.claude/settings.json', protocol: '/v1/messages',
+        noteZh: '仅对接 Claude Code CLI（不修改 Claude 官方对话桌面端）。在 OneBridge 点击启用后，打开任意终端运行 claude 即可开始。',
+        noteEn: 'Integrates with Claude Code CLI (does not alter the consumer Claude chat app). Enable in OneBridge and run claude in any terminal.',
+        url: 'https://docs.anthropic.com/en/docs/claude-code',
+        mac: [
+          { labelZh: '国内镜像推荐（npm 加速）', labelEn: 'China Mirror (npmmirror)', cmd: 'npm install -g @anthropic-ai/claude-code --registry=https://registry.npmmirror.com' },
+          { labelZh: '官方 Homebrew 安装', labelEn: 'Official Homebrew', cmd: 'brew install --cask claude-code' }
+        ],
+        win: [
+          { labelZh: '国内镜像推荐（npm 加速）', labelEn: 'China Mirror (npmmirror)', cmd: 'npm install -g @anthropic-ai/claude-code --registry=https://registry.npmmirror.com' },
+          { labelZh: '官方 Winget 安装', labelEn: 'Official Winget', cmd: 'winget install Anthropic.ClaudeCode' }
+        ]
+      },
+      codex: {
+        name: 'Codex', badgeZh: 'CLI 与桌面端共用配置', badgeEn: 'CLI & Desktop Shared',
+        configPath: '~/.codex/config.toml', protocol: '/v1/responses',
+        noteZh: 'Codex CLI 与 Codex 桌面端共用同一份 ~/.codex/config.toml。在 OneBridge 一键启用后，请重启一次 Codex 桌面端使新配置生效。',
+        noteEn: 'Codex CLI and Desktop App share ~/.codex/config.toml. After enabling in OneBridge, restart the Codex app once to apply.',
+        url: 'https://github.com/openai/codex',
+        mac: [
+          { labelZh: '国内镜像推荐（npm 加速）', labelEn: 'China Mirror (npmmirror)', cmd: 'npm install -g @openai/codex --registry=https://registry.npmmirror.com' },
+          { labelZh: '官方 npm 安装', labelEn: 'Official npm', cmd: 'npm install -g @openai/codex' }
+        ],
+        win: [
+          { labelZh: '国内镜像推荐（npm 加速）', labelEn: 'China Mirror (npmmirror)', cmd: 'npm install -g @openai/codex --registry=https://registry.npmmirror.com' },
+          { labelZh: '官方 npm 安装', labelEn: 'Official npm', cmd: 'npm install -g @openai/codex' }
+        ]
+      },
+      workbuddy: {
+        name: 'WorkBuddy', badgeZh: '腾讯 AI 编程与执行助手', badgeEn: 'Tencent AI Coding Agent',
+        configPath: '~/.workbuddy/models.json', protocol: '/v1/chat/completions',
+        noteZh: '大陆网络直连友好，无需额外代理即可从官方渠道下载安装。安装并打开一次项目后，在 OneBridge 中一键写入自定义模型配置即可生效。',
+        noteEn: 'Fast direct download in mainland China. Open a project folder once after installing, then enable in OneBridge to write models.json.',
+        url: 'https://www.workbuddy.cn/',
+        mac: [
+          { labelZh: '官方客户端直下入口（推荐）', labelEn: 'Official Installer Portal', cmd: 'open https://www.workbuddy.cn/' },
+          { labelZh: '官方历史版本', labelEn: 'Official release history', cmd: 'open https://www.codebuddy.cn/docs/workbuddy/Download-History' }
+        ],
+        win: [
+          { labelZh: '官方客户端直下入口（推荐）', labelEn: 'Official Installer Portal', cmd: 'start https://www.workbuddy.cn/' },
+          { labelZh: '官方历史版本', labelEn: 'Official release history', cmd: 'start https://www.codebuddy.cn/docs/workbuddy/Download-History' }
+        ]
+      }
+    };
+
+    const state = { lang: 'zh', os: (navigator.userAgent || '').toLowerCase().includes('win') ? 'win' : 'mac', toolId: 'claude' };
+
+    function showToast(msg) {
+      const c = document.getElementById('toast-container');
+      const el = document.createElement('div');
+      el.className = 'pointer-events-auto fade-in flex items-center gap-2.5 px-4 py-3 rounded-xl bg-charcoal-950 text-cream-50 text-xs font-medium shadow-xl border border-white/10';
+      el.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-clay-500 shrink-0"></span><span>${msg}</span>`;
+      c.appendChild(el);
+      setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity .25s ease'; setTimeout(() => el.remove(), 260); }, 2400);
+    }
+
+    /* installer publication */
+
+    async function copyText(text) {
+      try {
+        await navigator.clipboard.writeText(text);
+        showToast(I18N[state.lang].copied);
+      } catch {
+        const code = [...document.querySelectorAll('#tool-panel code')].find(el => el.textContent === text);
+        if (!code) return;
+        const range = new Range(); range.selectNodeContents(code);
+        const selection = getSelection(); selection.removeAllRanges(); selection.addRange(range);
+        showToast(state.lang === 'zh' ? '请复制所选命令' : 'Copy the selected command');
+      }
+    }
+
+    function render() {
+      const d = I18N[state.lang];
+      document.documentElement.lang = state.lang === 'en' ? 'en' : 'zh-CN';
+      document.querySelectorAll('[data-i18n]').forEach(el => { const k = el.getAttribute('data-i18n'); if (d[k]) el.textContent = d[k]; });
+      document.getElementById('lang-label').textContent = state.lang === 'zh' ? '中文' : 'EN';
+      document.querySelectorAll('[data-lang]').forEach(b => {
+        const code = b.getAttribute('data-lang');
+        const act = state.lang === code;
+        b.className = 'no-scale w-full text-left px-3 py-2 rounded-xl text-xs flex items-center justify-between ' + (act ? 'bg-cream-100 font-semibold text-charcoal-950' : 'text-charcoal-600 hover:bg-cream-50');
+        b.innerHTML = `<span>${code === 'zh' ? '简体中文' : 'English'}</span>${act ? '<span class="w-1.5 h-1.5 rounded-full bg-tealcta-600"></span>' : ''}`;
+      });
+
+      for (const os of ['mac','win']) document.getElementById('os-'+os).setAttribute('aria-pressed', String(state.os === os));
+      document.getElementById('os-mac').className = 'no-scale px-3.5 py-1.5 rounded-lg text-xs font-semibold transition ' + (state.os === 'mac' ? 'bg-charcoal-950 text-cream-50 shadow-sm' : 'text-charcoal-500 hover:text-charcoal-950');
+      document.getElementById('os-win').className = 'no-scale px-3.5 py-1.5 rounded-lg text-xs font-semibold transition ' + (state.os === 'win' ? 'bg-charcoal-950 text-cream-50 shadow-sm' : 'text-charcoal-500 hover:text-charcoal-950');
+      document.getElementById('app-os-desc').textContent = state.os === 'mac' ? d.macDesc : d.winDesc;
+      document.getElementById('btn-dl-label').textContent = state.os === 'mac' ? d.dlMacBtn : d.dlWinBtn;
+      renderInstaller();
+
+      const tabsEl = document.getElementById('tool-tabs');
+      tabsEl.innerHTML = ['claude', 'codex', 'workbuddy'].map(id => {
+        const t = TOOLS[id];
+        const act = state.toolId === id;
+        return `
+          <button aria-pressed="${act}" data-select-tool="${id}" type="button" class="no-scale text-left p-5 rounded-2xl border transition ${act ? 'bg-white border-tealcta-600 ring-1 ring-tealcta-600/30 shadow-sm' : 'bg-white/70 border-cream-200 hover:border-cream-300 hover:bg-white'}">
+            <div class="flex items-center justify-between gap-2"><span class="font-heading font-bold text-base text-charcoal-950">${t.name}</span><span class="w-2 h-2 rounded-full ${act ? 'bg-tealcta-600' : 'bg-cream-300'}"></span></div>
+            <div class="text-xs text-charcoal-500 mt-1">${state.lang === 'zh' ? t.badgeZh : t.badgeEn}</div>
+          </button>`;
+      }).join('');
+      tabsEl.querySelectorAll('[data-select-tool]').forEach(b => b.addEventListener('click', () => { state.toolId = b.getAttribute('data-select-tool'); render(); }));
+
+      const tool = TOOLS[state.toolId];
+      const cmds = state.os === 'mac' ? tool.mac : tool.win;
+      const panel = document.getElementById('tool-panel');
+      panel.innerHTML = `
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-8">
+          <div class="min-w-0 lg:col-span-7 space-y-5">
+            ${cmds.map((item, idx) => `
+              <div class="space-y-2">
+                <div class="flex items-center justify-between text-xs font-semibold text-charcoal-700">
+                  <span>${state.lang === 'zh' ? item.labelZh : item.labelEn}</span>
+                  ${idx === 0 ? `<span class="px-2 py-0.5 rounded-full bg-clay-50 text-clay-700 text-[11px]">${state.lang === 'zh' ? '推荐' : 'Recommended'}</span>` : ''}
+                </div>
+                <div class="flex items-center gap-2 p-3.5 rounded-2xl bg-charcoal-950 text-cream-50">
+                  <code class="flex-1 font-mono text-xs sm:text-[13px] overflow-x-auto whitespace-pre py-0.5">${item.cmd}</code>
+                  <button data-copy-idx="${idx}" type="button" class="shrink-0 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-medium text-white">${d.copy}</button>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+          <div class="min-w-0 lg:col-span-5 claude-well rounded-2xl p-6 flex flex-col justify-between gap-5">
+            <div class="space-y-4">
+              <div>
+                <div class="text-xs font-semibold text-charcoal-500">${d.cfgTitle}</div>
+                <div class="mt-2 px-3.5 py-2.5 rounded-xl bg-white border border-cream-200 font-mono text-xs text-charcoal-950 flex items-center justify-between gap-2"><span class="truncate">${tool.configPath}</span><span class="shrink-0 text-[11px] text-charcoal-400">0600</span></div>
+                <div class="mt-2 text-xs font-mono text-clay-600">${tool.protocol}</div>
+              </div>
+              <div class="pt-3 border-t border-cream-200 space-y-1.5">
+                <div class="text-xs font-semibold text-charcoal-700">${d.cfgNoteTitle}</div>
+                <p class="text-[13.5px] text-charcoal-500 leading-[1.75]">${state.lang === 'zh' ? tool.noteZh : tool.noteEn}</p>
+                ${state.toolId === 'claude' ? `<a href="/guide#claude-desktop" class="inline-block text-xs font-medium text-tealcta-700 hover:underline">${d['tools.claudeDesktopGuide']}</a>` : ''}
+              </div>
+            </div>
+            <a id="t-open-official" href="${tool.url}" target="_blank" rel="noopener noreferrer" class="w-full py-2.5 px-4 rounded-xl btn-outline text-xs font-semibold inline-flex items-center justify-center gap-1.5"><span>${d.officialSite}</span><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-external-link w-3.5 h-3.5 text-charcoal-400" aria-hidden="true"><path d="M15 3h6v6"></path><path d="M10 14 21 3"></path><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path></svg></a>
+          </div>
+        </div>`;
+
+      panel.querySelectorAll('[data-copy-idx]').forEach(b => b.addEventListener('click', () => copyText(cmds[Number(b.getAttribute('data-copy-idx'))].cmd)));
+    }
+
+    document.getElementById('nav-logo-slot').innerHTML = buildLogoSvg(28);
+    document.getElementById('card-logo-slot').innerHTML = buildLogoSvg(34);
+    document.getElementById('footer-logo-slot').innerHTML = buildLogoSvg(24);
+    document.getElementById('os-mac').addEventListener('click', () => { state.os = 'mac'; render(); });
+    document.getElementById('os-win').addEventListener('click', () => { state.os = 'win'; render(); });
+
+    /* resource controls */
+    render();
+  </script>
+</body>
+</html>

@@ -154,8 +154,7 @@
   </header>
 
   <main id="top" class="flex-1">
-    <!-- 1. Hero Section (8: 48px bold title, 20px desaturated subtitle; 9: generous >=80px spacing) -->
-    <section class="pt-20 pb-24 sm:pt-28 sm:pb-28 px-5 sm:px-8">
+    <section class="pt-8 pb-24 sm:pt-12 sm:pb-28 px-5 sm:px-8">
       <div class="max-w-5xl mx-auto">
         <div class="text-center max-w-3xl mx-auto space-y-8">
           <div class="skill-tag gap-2 px-4 py-1.5 rounded-full bg-cream-100 border border-cream-300/80 text-xs font-medium text-charcoal-700">
@@ -421,7 +420,7 @@
                 <span class="text-base font-bold text-charcoal-950" data-i18n="plan.t2Name">个人按量直充</span>
                 <span class="skill-tag px-2.5 py-0.5 rounded-full bg-clay-500 text-white text-xs font-medium" data-i18n="plan.t2Tag">主力推荐</span>
               </div>
-              <div class="text-3xl font-extrabold text-charcoal-950 tabular-nums">¥ 20 <span class="text-xs font-normal text-charcoal-400" data-i18n="plan.t2Unit">起充 · 永久有效</span></div>
+              <div class="text-3xl font-extrabold text-charcoal-950 tabular-nums">¥20 <span class="text-xs font-normal text-charcoal-400" data-i18n="plan.t2Unit">起充 · 永久有效</span></div>
               <p class="prose-measure text-charcoal-500" data-i18n="plan.t2Desc">微信 / 支付宝原生扫码直充，余额永不过期。</p>
             </div>
             <ul class="space-y-3.5 pt-4 border-t border-cream-200 text-[14.5px] text-charcoal-700">
@@ -436,8 +435,8 @@
                 <span class="text-base font-bold text-charcoal-950" data-i18n="plan.t3Name">专业极客自定义</span>
                 <span class="skill-tag px-2.5 py-0.5 rounded-full bg-cream-100 text-charcoal-700 text-xs font-medium" data-i18n="plan.t3Tag">自带 Key</span>
               </div>
-              <div class="text-3xl font-extrabold text-charcoal-950 tabular-nums">¥ 0 <span class="text-xs font-normal text-charcoal-400" data-i18n="plan.t3Unit">客户端永久免费</span></div>
-              <p class="prose-measure text-charcoal-500" data-i18n="plan.t3Desc">一键切入专业版模式，绝不锁定生态。</p>
+              <div class="text-3xl font-extrabold text-charcoal-950 tabular-nums">¥0 <span class="text-xs font-normal text-charcoal-400" data-i18n="plan.t3Unit">客户端永久免费</span></div>
+              <p class="prose-measure text-charcoal-500" data-i18n="plan.t3Desc">按需配置模型与工具。</p>
             </div>
             <ul class="space-y-3.5 pt-4 border-t border-cream-200 text-[14.5px] text-charcoal-700">
               <li class="flex items-start gap-2.5"><i data-lucide="check" class="w-4 h-4 text-tealcta-600 shrink-0 mt-1"></i><span data-i18n="plan.t3L1">自由挂载多个自备 API 供应商</span></li>
@@ -517,38 +516,7 @@
   <div class="section-divider max-w-6xl mx-auto"></div>
 
   <!-- 7. Footer -->
-  <footer class="bg-cream-50 py-14 px-5 sm:px-8">
-    <div class="max-w-6xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-5 text-[13.5px] text-charcoal-500">
-      <div class="flex items-center gap-3">
-        <span id="footer-logo-slot" class="inline-flex items-center justify-center"></span>
-        <span class="font-heading font-bold text-charcoal-950 text-[15px]">OneBridge</span>
-        <span class="text-cream-300">·</span>
-        <span data-i18n="footer.copy">© 2026 OneBridge. 保留所有权利。</span>
-      </div>
-      <div class="flex flex-wrap items-center gap-5 font-medium">
-        <button id="btn-status" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-cream-100 border border-cream-300/70 text-xs font-medium text-charcoal-700 hover:bg-cream-200/70">
-          <span class="w-1.5 h-1.5 rounded-full bg-tealcta-500"></span>
-          <span data-i18n="nav.status">99.98% 在线</span>
-        </button>
-        <a href="/guide" data-i18n="nav.guide">用户手册</a>
-        <a href="/downloads" data-i18n="nav.downloads">下载中心</a>
-        <a href="#faq" data-i18n="footer.faq">常见问题</a>
-        <a href="/pricing" data-i18n="nav.rates">OneBridge 官方价目表</a>
-        <button id="btn-open-privacy" type="button" data-i18n="footer.privacy" class="hover:text-charcoal-950">隐私政策</button>
-        <button id="btn-open-terms" type="button" data-i18n="footer.terms" class="hover:text-charcoal-950">服务条款</button>
-        <button id="btn-open-support" type="button" class="contact-icon-btn inline-flex items-center gap-1.5 text-clay-600 hover:text-clay-700 font-semibold">
-          <span class="contact-icon inline-flex"><i data-lucide="message-circle" class="w-4 h-4"></i></span>
-          <span data-i18n="footer.support">专属技术售后</span>
-        </button>
-        <button id="btn-footer-mail" type="button" class="contact-icon-btn inline-flex items-center justify-center w-9 h-9 rounded-full bg-cream-100 border border-cream-300/80 text-charcoal-700 hover:text-clay-600" title="support@onebridge.site">
-          <span class="contact-icon inline-flex"><i data-lucide="mail" class="w-4 h-4"></i></span>
-        </button>
-        <button id="btn-footer-github" type="button" class="contact-icon-btn inline-flex items-center justify-center w-9 h-9 rounded-full bg-cream-100 border border-cream-300/80 text-charcoal-700 hover:text-clay-600" title="GitHub">
-          <span class="contact-icon inline-flex"><i data-lucide="github" class="w-4 h-4"></i></span>
-        </button>
-      </div>
-    </div>
-  </footer>
+  <!-- public-footer -->
 
   <!-- Modal Overlay -->
   <div id="modal-overlay" class="fixed inset-0 z-50 hidden bg-charcoal-950/45 backdrop-blur-sm flex items-center justify-center p-4">
@@ -570,7 +538,8 @@
 
     const I18N = {
       zh: {
-        'footer.faq': '常见问题', 'nav.guide': '用户手册', 'nav.downloads': '下载中心', 'nav.rates': 'OneBridge 官方价目表',
+        'footer.status': '网关状态', 'footer.tagline': '面向开发者的透明 AI 算力网关与桌面配置中枢。', 'footer.g1': '产品与文档', 'footer.g2': '合规与支持', 'footer.guide': '用户手册', 'footer.downloads': '下载中心', 'footer.pricing': '官方价目',
+        'footer.product': '产品与文档', 'footer.legal': '合规与支持', 'footer.email': '电子邮件', 'footer.faq': '常见问题', 'nav.guide': '用户手册', 'nav.downloads': '下载中心', 'nav.rates': '官方价目',
         pageTitle: 'OneBridge — 直连全球顶级 AI | 3 秒接通你的编程工具',
         'nav.landmark': '主导航', 'nav.menu': '导航菜单', 'nav.close': '关闭导航', 'nav.language': '切换语言',
         'nav.why': '核心优势',
@@ -647,7 +616,7 @@
         'plan.t3Name': '专业极客自定义',
         'plan.t3Tag': '自带 Key',
         'plan.t3Unit': '客户端永久免费',
-        'plan.t3Desc': '一键切入专业版模式，绝不锁定生态。',
+        'plan.t3Desc': '按需配置模型与工具。',
         'plan.t3L1': '自由挂载多个自备 API 供应商',
         'plan.t3L2': '内置 MCP 管理与本地配置快照回滚',
         'qs.eyebrow': '极速上手流程',
@@ -754,7 +723,8 @@
         }
       },
       en: {
-        'footer.faq': 'FAQ', 'nav.guide': 'User guide', 'nav.downloads': 'Downloads', 'nav.rates': 'Official pricing',
+        'footer.status': 'Gateway status', 'footer.tagline': 'Transparent AI compute gateway and desktop hub for developers.', 'footer.g1': 'Product & Docs', 'footer.g2': 'Legal & Support', 'footer.guide': 'User Guide', 'footer.downloads': 'Downloads', 'footer.pricing': 'Pricing',
+        'footer.product': 'Product & docs', 'footer.legal': 'Legal & support', 'footer.email': 'Email', 'footer.faq': 'FAQ', 'nav.guide': 'User guide', 'nav.downloads': 'Downloads', 'nav.rates': 'Official pricing',
         pageTitle: 'OneBridge — Direct Access to Frontier AI | Wire Your Dev Tools in 3s',
         'nav.landmark': 'Main navigation', 'nav.menu': 'Navigation menu', 'nav.close': 'Close navigation', 'nav.language': 'Switch language',
         'nav.why': 'Key benefits',
@@ -831,7 +801,7 @@
         'plan.t3Name': 'Pro BYOK Workspace',
         'plan.t3Tag': 'Bring Your Key',
         'plan.t3Unit': 'desktop app free forever',
-        'plan.t3Desc': 'Switch into Pro Mode anytime with zero lock-in.',
+        'plan.t3Desc': 'Configure your own models and tools.',
         'plan.t3L1': 'Manage multiple custom API providers',
         'plan.t3L2': 'Built-in MCP manager & local config snapshots',
         'qs.eyebrow': '3-Step Quickstart',
@@ -965,68 +935,8 @@
         trial.textContent=I18N[state.lang][trial.dataset.i18n];
       }
     }
-    function observeSession(){
-      const frame=document.createElement('iframe');
-      frame.hidden=true;frame.title='OneBridge';frame.setAttribute('aria-hidden','true');
-      const origin='https://api.onebridge.site';
-      const check=()=>frame.contentWindow?.postMessage('onebridge-session-check',origin);
-      window.addEventListener('message',e=>{
-        if(e.origin!==origin || e.source!==frame.contentWindow || e.data?.type!=='onebridge-session' || typeof e.data.authenticated!=='boolean')return;
-        showSession(e.data.authenticated);
-      });
-      frame.onload=check;frame.src=origin+'/session-status.html';document.body.append(frame);
-      document.addEventListener('visibilitychange',()=>{if(!document.hidden)check()});
-      window.addEventListener('pageshow',check);
-    }
-    observeSession();
-    async function showAvailableInstallers() {
-      const links=document.querySelectorAll('[data-package]');
-      if(!links.length)return;
-      try{
-        const response=await fetch('/installers/manifest.json',{cache:'no-store',credentials:'omit',redirect:'error'});
-        if(!response.ok)return;
-        const published=await response.json();
-        await Promise.allSettled(Array.from(links, async link => {
-          const release=published[link.dataset.package];
-          if(!release || !/^[a-f0-9]{64}$/.test(release.sha256) || !Number.isSafeInteger(release.bytes) || release.bytes<=0)return;
-          const file=await fetch(link.dataset.package,{method:'HEAD',redirect:'error',credentials:'omit',cache:'no-store'});
-          if(file.ok && file.headers.get('Content-Disposition')==='attachment' && Number(file.headers.get('Content-Length'))===release.bytes){
-            link.href=link.dataset.package;
-            link.hidden=false;
-            link.closest('[data-installer-os]').querySelector('[data-package-pending]').hidden=true;
-          }
-        }));
-      }catch{}
-    }
-    void showAvailableInstallers();
-    const osChoice = document.getElementById('installer-os');
-    if (osChoice) {
-      const ua = navigator.userAgent || '';
-      const platform = navigator.userAgentData?.platform || navigator.platform || '';
-      const windows = /Windows NT/i.test(ua) || (!/Macintosh|iPhone|iPad|Android|Linux/i.test(ua) && /Win/i.test(platform));
-      osChoice.value = windows ? 'win' : 'mac';
-      const showOS = () => document.querySelectorAll('[data-installer-os]').forEach(el => { el.hidden = el.dataset.installerOs !== osChoice.value; });
-      osChoice.addEventListener('change', showOS);
-      showOS();
-    }
-    const chapters = document.getElementById('guide-select');
-    if (chapters) {
-      const sync = () => { if ([...chapters.options].some(o=>o.value === location.hash.slice(1))) chapters.value = location.hash.slice(1); };
-      chapters.addEventListener('change', () => { location.hash = chapters.value; });
-      window.addEventListener('hashchange',sync); sync();
-    }
-    document.querySelectorAll('[data-copy-command]').forEach(button => button.addEventListener('click', async () => {
-      const code = button.closest('.claude-well').querySelector('code');
-      const message = document.getElementById('copy-feedback');
-      try {
-        await navigator.clipboard.writeText(code.textContent);
-        message.textContent = I18N[state.lang]['legal.copiedCommand'];
-      } catch {
-        const range = document.createRange(); range.selectNodeContents(code);
-        const selection = getSelection(); selection.removeAllRanges(); selection.addRange(range);
-        message.textContent = I18N[state.lang]['legal.manualCopy'];
-      }
-    }));
+    /* public session observer */
+    observeSession(showSession);
 
     function showToast(msg) {
       const container = document.getElementById('toast-container');
@@ -1075,6 +985,7 @@
       if (window.lucide) lucide.createIcons();
     }
 
+    let syncDesktopPreview;
     function renderDesktopMockup() {
       const m = I18N[state.lang].mock;
       const simpleBtn = document.getElementById('mock-btn-simple');
@@ -1092,20 +1003,48 @@
       proBtn.setAttribute('aria-pressed',String(state.mockMode==='pro'));
       const frame = document.getElementById('desktop-example');
       const view = () => ({tab:state.mockMode === 'simple' ? 'tools' : 'billing',lang:state.lang});
-      const sync = () => frame.contentDocument?.dispatchEvent(new CustomEvent('onebridge-preview-view',{detail:view()}));
       if (frame.hasAttribute('src')) {
-        sync();
+        syncDesktopPreview?.();
         return;
       }
       frame.onload = () => {
-        const win = frame.contentDocument?.getElementById('desktop-window');
+        const doc = frame.contentDocument;
+        const win = doc?.getElementById('desktop-window');
         if (!win) return;
-        sync();
-        const measure = () => { frame.height = String(Math.ceil(win.getBoundingClientRect().height) + 2); };
-        measure();
-        const observer = new ResizeObserver(measure);
-        observer.observe(win);
-        frame.contentWindow.addEventListener('pagehide', () => observer.disconnect(), {once:true});
+        const style = doc.createElement('style');
+        style.textContent = '#desktop-window main{min-height:max(420px,var(--preview-panel-height,0px))}';
+        doc.head.append(style);
+        let lastWidth, lastLanguage;
+        const show = (tab, lang) => doc.dispatchEvent(new CustomEvent('onebridge-preview-view', {detail:{tab,lang}}));
+        syncDesktopPreview = (remeasure = false) => {
+          const {tab,lang} = view();
+          const width = frame.clientWidth;
+          if (width !== lastWidth || lang !== lastLanguage || remeasure) {
+            lastWidth = width;
+            lastLanguage = lang;
+            const focused = doc.activeElement;
+            win.style.removeProperty('--preview-panel-height');
+            show(tab === 'tools' ? 'billing' : 'tools', lang);
+            const otherHeight = win.querySelector('main').getBoundingClientRect().height;
+            show(tab, lang);
+            const height = Math.ceil(Math.max(otherHeight, win.querySelector('main').getBoundingClientRect().height));
+            win.style.setProperty('--preview-panel-height', height + 'px');
+            frame.height = String(Math.ceil(win.getBoundingClientRect().height) + 2);
+            if (focused?.id) doc.getElementById(focused.id)?.focus({preventScroll:true});
+            else if (focused?.dataset?.tab) win.querySelector('[data-tab="' + focused.dataset.tab + '"]')?.focus({preventScroll:true});
+          } else {
+            show(tab, lang);
+          }
+        };
+        syncDesktopPreview();
+        const resized = new ResizeObserver(() => syncDesktopPreview());
+        resized.observe(frame);
+        const fontsReady = () => syncDesktopPreview(true);
+        doc.fonts.addEventListener('loadingdone', fontsReady);
+        frame.contentWindow.addEventListener('pagehide', () => {
+          resized.disconnect();
+          doc.fonts.removeEventListener('loadingdone', fontsReady);
+        }, {once:true});
       };
       frame.src = '/site-assets/window/index.html?preview=' + view().tab + '&lang=' + state.lang;
     }
@@ -1334,7 +1273,6 @@
     document.getElementById('calc-m-slider').addEventListener('input', updateCalculator);
     document.getElementById('calc-c-slider').addEventListener('input', updateCalculator);
 
-    document.getElementById('btn-status').addEventListener('click', () => openModal('status'));
     const apiOrigin = 'https://api.onebridge.site';
     document.getElementById('btn-header-console').addEventListener('click', () => location.assign(apiOrigin + '/dashboard'));
     document.getElementById('btn-header-login').addEventListener('click', () => location.assign(apiOrigin + '/login'));
@@ -1343,14 +1281,6 @@
     document.getElementById('btn-hero-dl').addEventListener('click', () => location.assign('/downloads'));
     document.getElementById('btn-cta-dl').addEventListener('click', () => location.assign('/downloads'));
     document.getElementById('btn-cta-support').addEventListener('click', () => openModal('support'));
-    document.getElementById('btn-open-privacy').addEventListener('click', () => openModal('privacy'));
-    document.getElementById('btn-open-terms').addEventListener('click', () => openModal('terms'));
-    document.getElementById('btn-open-support').addEventListener('click', () => openModal('support'));
-    document.getElementById('btn-footer-mail').addEventListener('click', () => openModal('support'));
-    document.getElementById('btn-footer-github').addEventListener('click', () => {
-      showToast(state.lang === 'zh' ? 'GitHub 开源生态入口：github.com/Corwin-Code' : 'GitHub: github.com/Corwin-Code');
-    });
-
     document.getElementById('modal-overlay').addEventListener('click', (e) => {
       if (e.target === document.getElementById('modal-overlay')) closeModal();
     });

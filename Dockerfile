@@ -35,12 +35,7 @@ RUN --mount=type=cache,id=sub2api-pnpm-store,target=/root/.local/share/pnpm/stor
     pnpm install --frozen-lockfile --prefer-offline
 
 # Copy frontend source and build.
-# LegalDocumentView.vue (admin-compliance gate) build-time imports
-# ../../../../docs/onebridge/admin-compliance.*.md?raw, so the agreement files must sit beside frontend/
-# in the image (WORKDIR /app/frontend -> resolves to /app/docs/onebridge/admin-compliance.*.md).
-# Copy only that subtree to keep the build dependency minimal.
 COPY frontend/ ./
-COPY docs/onebridge/admin-compliance.*.md /app/docs/onebridge/
 RUN pnpm run build
 
 # -----------------------------------------------------------------------------

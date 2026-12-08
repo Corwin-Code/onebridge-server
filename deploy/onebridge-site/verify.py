@@ -58,7 +58,10 @@ def inspect_html(body, path, lang):
     require(all(doc.attributes(t) for t in ("header", "main", "section", "footer")), f"{path} page structure")
     require(all("alt" in im and im.get("loading") == "lazy" for im in doc.attributes("img")), f"{path} images")
     scripts = [x["src"] for x in doc.attributes("script") if "src" in x]
-    require(len(scripts) == 1 and re.fullmatch(r"/site-assets/lucide\.[0-9a-f]{16}\.js", scripts[0]), "local Lucide")
+    if path in ("/downloads", "/guide"):
+        require(not scripts and doc.attributes("svg"), f"{path} static SVG icons")
+    else:
+        require(len(scripts) == 1 and re.fullmatch(r"/site-assets/lucide\.[0-9a-f]{16}\.js", scripts[0]), "local Lucide")
     styles = [x["href"] for x in doc.attributes("link", rel="stylesheet")]
     require(len(styles) == 2 and all(x.startswith("/site-assets/") for x in styles), "local CSS")
     require(not re.search(r"cdn\.tailwindcss\.com|unpkg\.com|fonts\.(?:googleapis|gstatic)\.com", html), "external runtime dependency")
@@ -108,7 +111,7 @@ def verify_source(directory):
     source_dir = Path(__file__).resolve().parent
     if not (source_dir / "landing-source.html").is_file():
         return
-    source = (source_dir / "landing-source.html").read_text()
+    source = (source_dir / "landing-source.html").read_text().replace("<!-- public-footer -->", (source_dir / "public-footer.html").read_text().strip())
     built = (directory / "index.html").read_text()
     public_copy = {
         "experienceMode 仅控制": "切换模式仅控制",

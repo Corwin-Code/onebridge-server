@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="zh-CN" class="scroll-smooth">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>用户手册 — OneBridge 快速接入与使用指南</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+SC:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            heading: ['Noto Sans SC', 'PingFang SC', 'Inter', '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],
+            sans: ['Noto Sans SC', 'PingFang SC', 'Inter', '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],
+            mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'monospace']
+          },
+          colors: {
+            cream: { 50: '#FAF9F5', 100: '#F4F3EE', 200: '#EAE8E1', 300: '#DDDAD0' },
+            clay: { 50: '#FDF5F2', 100: '#F9E5DC', 200: '#F1C7B5', 500: '#D97757', 600: '#C46243', 700: '#A54E32' },
+            tealcta: { 500: '#0D9488', 600: '#0F766E', 700: '#115E59' },
+            charcoal: { 950: '#141413', 900: '#1F1E1D', 700: '#3D3D3A', 500: '#6E6D68', 400: '#8A8882' }
+          }
+        }
+      }
+    };
+  </script>
+  <style>[hidden]{display:none!important}:root{color-scheme:light}body{background-color:#FAF9F5;color:#141413;font-size:16px;line-height:1.8;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}h1,h2,h3,h4{font-family:'Noto Sans SC','PingFang SC','Inter',-apple-system,BlinkMacSystemFont,sans-serif}.editorial-header{background:rgba(250,249,245,.88);border-bottom:1px solid rgba(20,20,19,.07);backdrop-filter:blur(16px) saturate(140%);-webkit-backdrop-filter:blur(16px) saturate(140%)}.claude-card{background:#FFF;border:1px solid #E8E6DF;box-shadow:0 2px 12px rgba(20,20,19,.025)}.claude-well{background:#F4F3EE;border:1px solid rgba(20,20,19,.05)}.doc-prose{max-width:68ch;font-size:16px;line-height:1.8}button:not(.no-scale){transition:transform .2s cubic-bezier(.22,1,.36,1),filter .2s ease,background-color .2s ease,border-color .2s ease}button:not(.no-scale):hover{filter:brightness(1.06);transform:scale(1.02)}.btn-primary{background:linear-gradient(135deg,#0D9488 0%,#0F766E 100%);color:#FFF}.btn-outline{background:#FFF;color:#141413;border:1px solid #DDDAD0}.lang-menu{position:absolute;right:0;top:calc(100% + 8px);min-width:148px;background:#FFF;border:1px solid #E8E6DF;border-radius:16px;padding:6px;box-shadow:0 16px 40px -12px rgba(20,20,19,.16);z-index:60;animation:fadeIn .16s ease-out}.lang-menu::before{content:'';position:absolute;top:-5px;right:18px;width:9px;height:9px;background:#FFF;border-left:1px solid #E8E6DF;border-top:1px solid #E8E6DF;transform:rotate(45deg)}@keyframes contactBounce{0%,100%{transform:translateY(0) scale(1)}35%{transform:translateY(-5px) scale(1.1)}70%{transform:translateY(1px) scale(.97)}}.contact-icon-btn:hover .contact-icon{animation:contactBounce .52s cubic-bezier(.22,1,.36,1)}.fade-in{animation:fadeIn .2s ease-out}@keyframes fadeIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}</style>
+</head>
+<body class="min-h-screen flex flex-col font-sans selection:bg-clay-100 selection:text-clay-700">
+
+  <!-- Topbar (Exact Same max-w-6xl Alignment as Landing & Downloads) -->
+  <header class="sticky top-0 z-40 editorial-header">
+    <div class="max-w-6xl mx-auto h-16 px-5 sm:px-8 flex items-center justify-between gap-4">
+      <a href="/" class="flex items-center gap-2.5 shrink-0 whitespace-nowrap">
+        <span id="nav-logo-slot" class="inline-flex items-center justify-center"></span>
+        <span class="font-heading font-bold text-[19px] tracking-[-0.02em] text-charcoal-950">OneBridge</span>
+      </a>
+
+      <nav class="hidden lg:flex items-center gap-6 text-[14px] font-medium text-charcoal-500">
+        <a href="/#why" data-i18n="nav.why" class="whitespace-nowrap shrink-0 hover:text-charcoal-950 transition">核心优势</a>
+        <a href="/#desktop" data-i18n="nav.desktop" class="whitespace-nowrap shrink-0 hover:text-charcoal-950 transition">客户端预览</a>
+        <a href="/#pricing" data-i18n="nav.pricing" class="whitespace-nowrap shrink-0 hover:text-charcoal-950 transition">透明价目</a>
+        <span class="h-3.5 w-px bg-cream-300 shrink-0" aria-hidden="true"></span>
+        <a href="/guide" data-i18n="nav.guide" class="whitespace-nowrap shrink-0 text-charcoal-950 font-semibold">用户手册</a>
+        <a href="/downloads" data-i18n="nav.downloads" class="whitespace-nowrap shrink-0 hover:text-charcoal-950 transition">下载中心</a>
+      </nav>
+
+      <div class="flex items-center gap-2.5 shrink-0">
+        <div class="relative">
+          <button id="btn-lang" type="button" aria-expanded="false" aria-controls="lang-menu" class="whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[13.5px] font-medium text-charcoal-700 hover:bg-cream-100">
+            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-globe w-4 h-4" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"></path><path d="M2 12h20"></path></svg>
+            <span id="lang-label">中文</span>
+            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-down w-3.5 h-3.5 text-charcoal-400" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>
+          </button>
+          <div id="lang-menu" class="lang-menu hidden">
+            <button data-lang="zh" type="button" class="no-scale w-full text-left px-3 py-2 rounded-xl text-xs flex items-center justify-between"></button>
+            <button data-lang="en" type="button" class="no-scale w-full text-left px-3 py-2 rounded-xl text-xs flex items-center justify-between"></button>
+          </div>
+        </div>
+        <a id="btn-login" data-guest hidden href="https://api.onebridge.site/login" data-i18n="nav.login" class="whitespace-nowrap shrink-0 px-2.5 py-1.5 rounded-lg text-[14px] font-medium text-charcoal-950 hover:bg-cream-100">登录</a>
+        <a data-member hidden href="https://api.onebridge.site/dashboard" data-i18n="nav.console" class="whitespace-nowrap shrink-0 px-4 py-2 rounded-xl text-[13.5px] font-semibold btn-primary">进入控制台</a>
+        <a id="btn-signup" data-guest hidden href="https://api.onebridge.site/register" data-i18n="nav.signup" class="whitespace-nowrap shrink-0 px-4 py-2 rounded-xl text-[13.5px] font-semibold btn-primary">免费注册</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="top" class="flex-1">
+    <!-- Compact Docs Header Band (Brisk pt-7, Strict max-w-6xl Left Alignment) -->
+    <div class="border-b border-cream-200/80 bg-cream-50">
+      <div class="max-w-6xl mx-auto px-5 sm:px-8 pt-7 pb-6 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div class="space-y-1.5">
+          <h1 class="font-heading text-2xl sm:text-[32px] font-extrabold tracking-[-0.02em] text-charcoal-950 leading-tight" data-i18n="doc.title">
+            用户手册
+          </h1>
+          <p class="text-[15.5px] text-charcoal-500" data-i18n="doc.sub">
+            从安装登录、接入三款开发工具到核对透明账单与配置恢复的完整操作指南。
+          </p>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <span class="px-3 py-1 rounded-full bg-cream-100 border border-cream-300/80 text-xs font-medium text-charcoal-700" data-i18n="doc.readTime">约 3 分钟上手</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Clean Two-Column Docs Workspace (Sticky Left TOC + Right Editorial Prose) -->
+    <section class="max-w-6xl mx-auto px-5 sm:px-8 py-8 sm:py-10 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start">
+      <!-- Left Sticky Sidebar TOC -->
+      <aside class="lg:col-span-3 lg:sticky lg:top-24 space-y-5">
+        <div class="text-xs font-semibold uppercase tracking-[0.12em] text-charcoal-400 px-3" data-i18n="doc.tocTitle">文档目录</div>
+        <nav id="toc-nav" class="space-y-1"></nav>
+
+        <div class="p-4 rounded-2xl claude-well space-y-2.5">
+          <div class="text-xs font-bold text-charcoal-950" data-i18n="doc.helpCardTitle">需要协助？</div>
+          <p class="text-xs text-charcoal-500 leading-relaxed" data-i18n="doc.helpCardDesc">遇到配置或账单问题，可直接联系工程支持团队。</p>
+          <a href="mailto:superagi.ai@gmail.com" class="block text-center w-full py-2 px-3 rounded-xl btn-outline text-xs font-semibold" data-i18n="doc.helpCardBtn">联系技术支持</a>
+        </div>
+      </aside>
+
+      <!-- Right Main Documentation Content -->
+      <div id="doc-content" class="min-w-0 lg:col-span-9 space-y-10"></div>
+    </section>
+  </main>
+
+  <!-- Clean Two-Row Footer -->
+  <!-- public-footer -->
+
+  <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <script>
+    function buildLogoSvg(size) {
+      return `<svg width="${size}" height="${size}" viewBox="-3.5 -1 105 105" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path fill="#D97757" fill-rule="evenodd" d="M23 9H93V68H77V25H23Z"/><path fill="#141413" fill-rule="evenodd" d="M5 33H69V94H5ZM21 48.5V78H53V48.5Z"/></svg>`;
+    }
+
+    const I18N = {
+      zh: {
+        'nav.console': '进入控制台',
+        'nav.why': '核心优势', 'nav.desktop': '客户端预览', 'nav.pricing': '透明价目', 'nav.guide': '用户手册', 'nav.downloads': '下载中心', 'nav.login': '登录', 'nav.signup': '免费注册',
+        'doc.title': '用户手册', 'doc.sub': '从安装登录、接入三款开发工具到核对透明账单与配置恢复的完整操作指南。', 'doc.readTime': '约 3 分钟上手', 'doc.tocTitle': '文档目录',
+        'doc.helpCardTitle': '需要协助？', 'doc.helpCardDesc': '遇到配置或账单问题，可直接联系工程支持团队。', 'doc.helpCardBtn': '联系技术支持',
+        'footer.status': '网关状态', 'footer.tagline': '面向开发者的透明 AI 算力网关与桌面配置中枢。',
+        'footer.g1': '产品与文档', 'footer.g2': '合规与支持', 'footer.guide': '用户手册', 'footer.downloads': '下载中心', 'footer.pricing': '官方价目',
+        'footer.privacy': '隐私政策', 'footer.terms': '服务条款', 'footer.support': '专属技术售后', 'footer.copy': '© 2026 OneBridge. 保留所有权利。',
+        sections: [
+          {
+            id: 'quickstart', title: '1. 快速安装与免密登录',
+            body: '前往下载中心安装 OneBridge 桌面客户端后，支持通过邮箱 6 位验证码、GitHub 或 Google 一键登录，无需设置额外密码。登录会话保存在系统钥匙串，接通工具时为每款工具签发独立设备密钥。',
+            steps: ['打开 OneBridge 客户端并完成免密登录（新用户自动获得体验金）。', '在「我的 CLI 工具」页确认已探测到的本机工具列表。', '点击「一键接通全部工具」，客户端将按 0600 权限写入原生配置文件。']
+          },
+          {
+            id: 'tools', title: '2. 工具接入与配置说明',
+            body: 'OneBridge 不运行本地常驻代理进程，而是直接写入各工具官方支持的本地配置文件。完成写入后，即使关闭 OneBridge 桌面客户端，终端里的工具依然可以独立直连网关。',
+            codeTitle: '各工具原生配置文件与网关地址',
+            code: 'Claude Code  → ~/.claude/settings.json   (Base URL: https://api.onebridge.site)\nCodex        → ~/.codex/config.toml      (Base URL: https://api.onebridge.site/v1)\nWorkBuddy    → ~/.workbuddy/models.json  (Base URL: https://api.onebridge.site/v1)',
+            tip: '提示：Codex CLI 与 Codex 桌面端共用同一份 ~/.codex/config.toml，写入后请重启一次 Codex 桌面端使新配置生效。'
+          },
+          {
+            id: 'billing', title: '3. 透明账单与粘性缓存',
+            body: '每笔请求按发起时刻锁定官方价目版本，并在网页控制台「透明账单」页逐笔公开输入 Token、缓存读取 Token、输出 Token 及精确到 10⁻⁸ 元的实际费用。',
+            steps: ['长代码库多轮重构时，网关会通过粘性会话保持高 Prompt Cache 命中率，缓存读取享大幅折扣。', '支持微信支付与支付宝按量直充，余额长期有效，无月费门槛。', '在账单页查看符合条件的实付订单。开票服务开通后，可在订单旁申请并查看电子发票。']
+          },
+          {
+            id: 'recovery', title: '4. 安全管理与配置恢复',
+            body: '请妥善保管你的设备密钥与登录验证码。如果更换电脑或怀疑本机密钥泄露，可随时在网页控制台「设备与密钥」页对单台设备执行一键轮换或即时吊销，互不影响其他已绑定设备。',
+            steps: ['写入新配置前，OneBridge 会自动归档你原有的本地配置快照。', '在专业模式下，可随时一键回滚至历史快照或切换至自备 API Key。', '如需排查异常，请保存对应请求 ID 并联系 superagi.ai@gmail.com。']
+          },
+          {
+            id: 'claude-desktop', title: '5. 进阶：接入 Claude 桌面端（Developer Mode）',
+            body: 'Claude 桌面端（Claude Desktop 1.2581.0+）不读取 Claude Code CLI 的 ~/.claude/settings.json，也不会沿用 ANTHROPIC_BASE_URL 环境变量。如需在 Claude 桌面端中使用 OneBridge，请通过应用内置的 Developer Mode 手动配置第三方推理网关：',
+            steps: [
+              '打开 Claude 桌面端菜单栏，依次进入 Help → Troubleshooting → Enable Developer Mode。',
+              '开启后打开顶部菜单 Developer → Configure Third-Party Inference…。',
+              '将 Provider 设为 Gateway，填入 https://api.onebridge.site 与从 OneBridge 网页控制台复制的独立密钥，点击 Apply Changes 重启客户端生效。'
+            ],
+            codeTitle: 'Claude 桌面端第三方网关填写参数',
+            code: 'Provider   : Gateway\nBase URL   : https://api.onebridge.site\nAPI Key    : <从 OneBridge 网页控制台复制的独立密钥>',
+            tip: '说明：claude_desktop_config.json 仅用于配置 MCP 服务器，不控制模型网关地址；模型接口地址必须在 Developer Mode 窗口内设置。'
+          }
+        ]
+      },
+      en: {
+        'nav.console': 'Open console',
+        'nav.why': 'Why OneBridge', 'nav.desktop': 'App Preview', 'nav.pricing': 'Pricing', 'nav.guide': 'User Guide', 'nav.downloads': 'Downloads', 'nav.login': 'Sign in', 'nav.signup': 'Sign up',
+        'doc.title': 'User Guide', 'doc.sub': 'Step-by-step instructions from passwordless sign-in and tool setup to token ledgers and config recovery.', 'doc.readTime': '~3 min read', 'doc.tocTitle': 'On This Page',
+        'doc.helpCardTitle': 'Need help?', 'doc.helpCardDesc': 'Reach out to our engineering team for setup or billing questions.', 'doc.helpCardBtn': 'Contact Support',
+        'footer.status': 'Gateway status', 'footer.tagline': 'Transparent AI compute gateway and desktop hub for developers.',
+        'footer.g1': 'Product & Docs', 'footer.g2': 'Legal & Support', 'footer.guide': 'User Guide', 'footer.downloads': 'Downloads', 'footer.pricing': 'Pricing',
+        'footer.privacy': 'Privacy Policy', 'footer.terms': 'Terms of Service', 'footer.support': 'Support', 'footer.copy': '© 2026 OneBridge. All rights reserved.',
+        sections: [
+          {
+            id: 'quickstart', title: '1. Install & Passwordless Sign-In',
+            body: 'Install OneBridge Desktop from the Downloads page and sign in via 6-digit Email OTP, GitHub, or Google—no password required. Session credentials stay in your system keychain. Each tool receives its own device key when you connect it.',
+            steps: ['Open OneBridge Desktop and sign in (new accounts automatically receive trial credit).', 'Verify detected local tools on the "My CLI Tools" screen.', 'Click "Enable All Tools" to write 0600 native configuration files.']
+          },
+          {
+            id: 'tools', title: '2. Native Tool Configuration',
+            body: 'OneBridge runs zero background proxy daemons. Once native configs are written, you can quit OneBridge Desktop anytime and keep using your terminal tools directly.',
+            codeTitle: 'Managed Config Paths & Base URLs',
+            code: 'Claude Code  → ~/.claude/settings.json   (Base URL: https://api.onebridge.site)\nCodex        → ~/.codex/config.toml      (Base URL: https://api.onebridge.site/v1)\nWorkBuddy    → ~/.workbuddy/models.json  (Base URL: https://api.onebridge.site/v1)',
+            tip: 'Note: Codex CLI and Codex Desktop share ~/.codex/config.toml. Restart the Codex app once after enabling.'
+          },
+          {
+            id: 'billing', title: '3. Transparent Billing & Prompt Cache',
+            body: 'Every request locks the active tariff version at start and records input, cache-read, and output tokens with 10⁻⁸ CNY precision in your Web Console ledger.',
+            steps: ['Sticky session routing preserves high Prompt Cache hit rates across long refactors.', 'Pay-as-you-go top-ups via WeChat Pay or Alipay never expire and have no monthly minimums.', 'Find eligible paid orders in Billing. Once invoicing opens, you can request and view an invoice beside the order.']
+          },
+          {
+            id: 'recovery', title: '4. Key Security & Config Rollback',
+            body: 'Keep your device keys and verification codes private. You can rotate or revoke any single machine’s key from the Web Console without affecting your other devices.',
+            steps: ['OneBridge automatically saves a local backup snapshot before modifying any config file.', 'Switch to Pro Mode anytime to restore prior snapshots or manage custom keys.', 'For assistance, share the request ID with superagi.ai@gmail.com.']
+          },
+          {
+            id: 'claude-desktop', title: '5. Advanced: Claude Desktop (Developer Mode)',
+            body: 'Claude Desktop (1.2581.0+) does not read ~/.claude/settings.json or ANTHROPIC_BASE_URL from Claude Code CLI. To connect Claude Desktop to OneBridge, configure its built-in Third-Party Inference gateway via Developer Mode:',
+            steps: [
+              'Open the Claude Desktop menu and select Help → Troubleshooting → Enable Developer Mode.',
+              'Open Developer → Configure Third-Party Inference….',
+              'Set Provider to Gateway, enter https://api.onebridge.site and the dedicated key copied from the OneBridge web console, then click Apply Changes to relaunch.'
+            ],
+            codeTitle: 'Claude Desktop Gateway Parameters',
+            code: 'Provider   : Gateway\nBase URL   : https://api.onebridge.site\nAPI Key    : <Your OneBridge API Key from Web Console>',
+            tip: 'Note: claude_desktop_config.json only configures MCP servers—custom API gateway endpoints must be set inside the Developer Mode window.'
+          }
+        ]
+      }
+    };
+
+    const state = { lang: 'zh', activeSection: 'quickstart' };
+
+    function render() {
+      const d = I18N[state.lang];
+      document.documentElement.lang = state.lang === 'en' ? 'en' : 'zh-CN';
+      document.querySelectorAll('[data-i18n]').forEach(el => { const k = el.getAttribute('data-i18n'); if (d[k]) el.textContent = d[k]; });
+      document.getElementById('lang-label').textContent = state.lang === 'zh' ? '中文' : 'EN';
+      document.querySelectorAll('[data-lang]').forEach(b => {
+        const code = b.getAttribute('data-lang');
+        const act = state.lang === code;
+        b.className = 'no-scale w-full text-left px-3 py-2 rounded-xl text-xs flex items-center justify-between ' + (act ? 'bg-cream-100 font-semibold text-charcoal-950' : 'text-charcoal-600 hover:bg-cream-50');
+        b.innerHTML = `<span>${code === 'zh' ? '简体中文' : 'English'}</span>${act ? '<span class="w-1.5 h-1.5 rounded-full bg-tealcta-600"></span>' : ''}`;
+      });
+
+      const toc = document.getElementById('toc-nav');
+      toc.innerHTML = d.sections.map(sec => `
+        <a href="#${sec.id}" data-toc-id="${sec.id}" aria-current="${state.activeSection === sec.id ? 'location' : 'false'}" class="block px-3 py-2 rounded-xl text-[13.5px] font-medium transition ${state.activeSection === sec.id ? 'bg-cream-200/75 text-charcoal-950 font-semibold' : 'text-charcoal-500 hover:bg-cream-100 hover:text-charcoal-950'}">${sec.title}</a>
+      `).join('');
+      // Native fragment navigation keeps Back, Forward and deep links working.
+
+      const content = document.getElementById('doc-content');
+      content.innerHTML = d.sections.map(sec => `
+        <article id="${sec.id}" class="claude-card rounded-[24px] p-7 sm:p-9 space-y-5 scroll-mt-24">
+          <h2 class="font-heading text-xl sm:text-2xl font-bold text-charcoal-950">${sec.title}</h2>
+          <p class="doc-prose text-charcoal-500">${sec.body}</p>
+          ${sec.steps ? `
+            <ol class="space-y-3 pt-1">
+              ${sec.steps.map((st, idx) => `
+                <li class="flex items-start gap-3 text-[15px] text-charcoal-700 leading-[1.75]">
+                  <span class="w-6 h-6 rounded-full bg-cream-100 border border-cream-300/80 text-charcoal-950 font-mono text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">${idx + 1}</span>
+                  <span>${st}</span>
+                </li>
+              `).join('')}
+            </ol>
+          ` : ''}
+          ${sec.code ? `
+            <div class="space-y-2 pt-1">
+              <div class="text-xs font-semibold text-charcoal-500">${sec.codeTitle}</div>
+              <pre class="p-4 rounded-2xl bg-charcoal-950 text-cream-50 font-mono text-xs sm:text-[13px] overflow-x-auto leading-relaxed">${sec.code.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')}</pre>
+            </div>
+          ` : ''}
+          ${sec.tip ? `
+            <div class="p-4 rounded-2xl bg-clay-50 border border-clay-200/70 text-[14px] text-clay-700 leading-[1.75]">${sec.tip}</div>
+          ` : ''}
+        </article>
+      `).join('');
+
+    }
+
+    document.getElementById('nav-logo-slot').innerHTML = buildLogoSvg(28);
+    document.getElementById('footer-logo-slot').innerHTML = buildLogoSvg(24);
+
+    const syncChapter = () => {
+      const id = location.hash.slice(1);
+      state.activeSection = I18N[state.lang].sections.find(section => section.id === id)?.id || 'quickstart';
+      render();
+    };
+    window.addEventListener('hashchange', syncChapter);
+    syncChapter();
+    /* resource controls */
+    render();
+  </script>
+</body>
+</html>

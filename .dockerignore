@@ -13,12 +13,6 @@
 /contracts/onebridge/pr*-*.md
 !deploy/DOCKER.md
 docs/
-# admin-compliance gate (LegalDocumentView.vue) build-time imports
-# the two OneBridge operator agreements into the frontend bundle; keep them in the
-# Docker build context even though docs/ is otherwise excluded.
-!docs/onebridge/
-docs/onebridge/*
-!docs/onebridge/admin-compliance.*.md
 
 # IDE
 .idea/

@@ -13,7 +13,16 @@ const dest = resolve(process.argv[2] || join(here, "dist"));
 const assets = join(dest, "site-assets");
 const apex = "https://onebridge.site";
 const api = "https://api.onebridge.site";
-const source = await readFile(join(here, "landing-source.html"), "utf8");
+const fragment = name => readFile(join(here, name), "utf8");
+const footer = (await fragment("public-footer.html")).trim();
+const session = await fragment("public-session.js");
+const source = (await fragment("landing-source.html"))
+  .replace("<!-- public-footer -->", footer)
+  .replace("/* public session observer */", session);
+const resourceSources = Object.fromEntries(await Promise.all(["guide","downloads"].map(async name =>
+  [name, await fragment(name + "-source.html")])));
+const controls = await fragment("resource-controls.js");
+const publication = await fragment("installers.js");
 const prices = JSON.parse(await readFile(join(here,"reference-prices.json"),"utf8"));
 const legal = JSON.parse(await readFile(join(here, "legal-copy.json"), "utf8"));
 const escape = (value) => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
@@ -122,7 +131,7 @@ layout = replaceOnce(layout, "      try { localStorage.setItem('ob_landing_lang'
   "\n      const url = new URL(location.href); if (url.searchParams.has('lang')) { url.searchParams.set('lang', state.lang); history.replaceState(null, '', url); }");
 
 function legalMain(kind, lang) {
-  if (["guide","downloads","pricing"].includes(kind)) return renderResource(kind,lang,prices,legal);
+  if (kind === "pricing") return renderResource(kind,lang,prices,legal);
   const words = (key) => '<span data-i18n="legal.' + key + '">' + escape(legal[key][lang]) + '</span>';
   const groups = kind === "privacy"
     ? [["pv1", "pv1b"], ["pv2", "pv2b", "pv2c"], ["pv3", "pv3b"], ["pv4", "pv4b"], ["pv5", "pv5b"]]
@@ -166,10 +175,31 @@ function legalPage(kind, lang) {
   return page;
 }
 
+function prototypePage(kind, lang) {
+  const original = resourceSources[kind];
+  const metadata = layout.match(/<script type="application\/ld\+json">[\s\S]*?<\/script>/)[0];
+  const url = apex + "/" + kind;
+  const title = escape(legal[kind + "Title"][lang]);
+  const description = escape(legal[kind + "Desc"][lang]);
+  const head = `<meta charset="UTF-8" /><meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>${title}</title><meta name="description" content="${description}" />
+  <link rel="canonical" href="${url}" /><meta property="og:url" content="${url}" />
+  <meta property="og:title" content="${title}" /><meta property="og:description" content="${description}" />
+  <meta property="og:image" content="${apex}/og-cover.png" /><link rel="icon" href="/brand.svg" />
+  <link rel="stylesheet" href="/site-assets/fonts/fonts.css" />
+  ${metadata}`;
+  let page = original.replace(/<head>[\s\S]*?(?=<style>)/, () => "<head>\n" + head + "\n  ");
+  page = replaceOnce(page, "</head>", '<link rel="stylesheet" href="' + stylesheet + '" /></head>');
+  page = replaceOnce(page, "<!-- public-footer -->", footer);
+  page = replaceOnce(page, "/* resource controls */", session + "\n" + controls);
+  if (kind === "downloads") page = replaceOnce(page, "/* installer publication */", publication);
+  return page;
+}
+
 for (const lang of [0, 1]) {
   const suffix = lang ? ".en.html" : ".html";
   for (const page of ["index", "privacy", "terms","downloads","guide","pricing"]) {
-    let html = page === "index" ? layout : legalPage(page, lang);
+    let html = page === "index" ? layout : resourceSources[page] ? prototypePage(page, lang) : legalPage(page, lang);
     const canonical = apex + "/" + (page === "index" ? "" : page);
     const alternates = [["zh-CN", "?lang=zh"], ["en", "?lang=en"], ["x-default", ""]]
       .map(([locale, query]) => '<link rel="alternate" hreflang="' + locale + '" href="' + canonical + query + '" />').join("\n");

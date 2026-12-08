@@ -114,7 +114,6 @@ export default defineConfig(({ mode }) => {
         manualChunks(id: string) {
           const privateLocale = id.match(/\/src\/i18n\/locales\/(en|zh)\/(?:admin\/|adminAccessKeys\.)/)
           if (privateLocale) return 'admin-locale-' + privateLocale[1]
-          if (id.includes('/docs/onebridge/admin-compliance.')) return 'admin-compliance-document'
 
           if (id.includes('node_modules')) {
             // The public session iframe refreshes credentials using Axios under a script-only CSP.
