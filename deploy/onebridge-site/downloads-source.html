@@ -34,10 +34,10 @@
 
   <!-- Topbar (Strict max-w-6xl Grid Alignment) -->
   <header class="sticky top-0 z-40 editorial-header">
-    <div class="max-w-6xl mx-auto h-16 px-5 sm:px-8 flex items-center justify-between gap-4">
-      <a href="/" class="flex items-center gap-2.5 shrink-0 whitespace-nowrap">
+    <div class="max-w-6xl mx-auto h-16 px-5 sm:px-8 flex items-center justify-between gap-1 min-[440px]:gap-4">
+      <a href="/" class="flex items-center gap-1 min-[440px]:gap-2.5 shrink-0 whitespace-nowrap">
         <span id="nav-logo-slot" class="inline-flex items-center justify-center"></span>
-        <span class="font-heading font-bold text-[19px] tracking-[-0.02em] text-charcoal-950">OneBridge</span>
+        <span class="hidden min-[360px]:inline font-heading font-bold text-[19px] tracking-[-0.02em] text-charcoal-950">OneBridge</span>
       </a>
 
       <nav class="hidden lg:flex items-center gap-6 text-[14px] font-medium text-charcoal-500">
@@ -49,9 +49,9 @@
         <a href="/downloads" data-i18n="nav.downloads" class="whitespace-nowrap shrink-0 text-charcoal-950 font-semibold">下载中心</a>
       </nav>
 
-      <div class="flex items-center gap-2.5 shrink-0">
+      <div class="flex items-center gap-1 min-[440px]:gap-2.5 shrink-0">
         <div class="relative">
-          <button id="btn-lang" type="button" aria-expanded="false" aria-controls="lang-menu" class="whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[13.5px] font-medium text-charcoal-700 hover:bg-cream-100">
+          <button id="btn-lang" type="button" aria-expanded="false" aria-controls="lang-menu" class="whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 px-1.5 min-[440px]:px-2.5 py-1.5 rounded-lg text-[13.5px] font-medium text-charcoal-700 hover:bg-cream-100">
             <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-globe w-4 h-4" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"></path><path d="M2 12h20"></path></svg>
             <span id="lang-label">中文</span>
             <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-down w-3.5 h-3.5 text-charcoal-400" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>
@@ -61,9 +61,9 @@
             <button data-lang="en" type="button" class="no-scale w-full text-left px-3 py-2 rounded-xl text-xs flex items-center justify-between"></button>
           </div>
         </div>
-        <a id="btn-login" data-guest hidden href="https://api.onebridge.site/login" data-i18n="nav.login" class="whitespace-nowrap shrink-0 px-2.5 py-1.5 rounded-lg text-[14px] font-medium text-charcoal-950 hover:bg-cream-100">登录</a>
-        <a data-member hidden href="https://api.onebridge.site/dashboard" data-i18n="nav.console" class="whitespace-nowrap shrink-0 px-4 py-2 rounded-xl text-[13.5px] font-semibold btn-primary">进入控制台</a>
-        <a id="btn-signup" data-guest hidden href="https://api.onebridge.site/register" data-i18n="nav.signup" class="whitespace-nowrap shrink-0 px-4 py-2 rounded-xl text-[13.5px] font-semibold btn-primary">免费注册</a>
+        <a id="btn-login" data-guest hidden href="https://api.onebridge.site/login" data-i18n="nav.login" class="whitespace-nowrap shrink-0 px-1.5 min-[440px]:px-2.5 py-1.5 rounded-lg text-[14px] font-medium text-charcoal-950 hover:bg-cream-100">登录</a>
+        <a data-member hidden href="https://api.onebridge.site/dashboard" data-i18n="nav.console" class="whitespace-nowrap shrink-0 px-2.5 min-[440px]:px-4 py-2 rounded-xl text-[13.5px] font-semibold btn-primary">进入控制台</a>
+        <a id="btn-signup" data-guest hidden href="https://api.onebridge.site/register" data-i18n="nav.signup" class="whitespace-nowrap shrink-0 px-2.5 min-[440px]:px-4 py-2 rounded-xl text-[13.5px] font-semibold btn-primary">免费注册</a>
       </div>
     </div>
   </header>

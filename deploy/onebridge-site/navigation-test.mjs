@@ -109,6 +109,13 @@ try {
     await page.keyboard.press('Escape');
     await page.setViewportSize({width:390,height:844});
     await page.goto(origin+'/downloads?lang='+lang);
+    await page.waitForFunction(expected=>document.documentElement.dataset.session===expected,member?'member':'guest');
+    for (const signedIn of [false,true]) {
+      member=signedIn;
+      await page.reload();
+      await page.waitForFunction(expected=>document.documentElement.dataset.session===expected,member?'member':'guest');
+      assert.ok(await page.locator('header').evaluate(el=>[...el.querySelectorAll('a,button')].filter(n=>n.offsetWidth).every(n=>n.getBoundingClientRect().right<=innerWidth)));
+    }
     assert.equal(await page.locator('#claude-desktop-download').count(),0);
     assert.equal(await page.locator('#tool-tabs button').count(),3);
     await page.locator('[data-select-tool="claude"]').click();
