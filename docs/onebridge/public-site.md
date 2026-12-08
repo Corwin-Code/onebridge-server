@@ -81,7 +81,7 @@ node deploy/onebridge-site/compare-surfaces.cjs --site "$SITE_DIST" --desktop "$
 - 发布前用 `session-frame-test.mjs` 加载 Vue 生产构建的 `/session-status.html`。检查访客、会员和令牌过期后续期三种情况，确认该页只加载同源会话脚本。其 CSP 禁止样式与外站脚本，HTTP 客户端须独立打包，避免引入控制台样式或支付 SDK。
 - 注册首先读取服务端支持的登录方式。邮箱验证、注册开放策略、邀请码、频率限制与已开启的 TOTP 共同生效。账号资料和安全偏好沿用已登录控制台的个人设置页。
 - `reference-prices.json` 保存按采购目录两倍换算的人民币参考报价。运维私有记录保存获价时间、计价单位和分组限制。首页估算器只纳入目录和单价均有核验记录的型号。仅有价格的型号在完整价目表列为规划参考。可用模型、真实结算与逐笔账单使用实际开通线路的不可变价目。只有报价而缺少用量回执的线路须继续暂停。
-- 签名 DMG 和经过 Authenticode 验证的 NSIS 安装程序 经对应系统安装、签名、公证（macOS）与 SHA-256 复核后，原子放入站点卷的 `installers/OneBridge-macOS-universal.dmg` 或 `installers/OneBridge-windows-x64.exe`。在同目录最后原子替换 `manifest.json`，以完整下载路径为键记录已签名文件的 `sha256` 和字节数 `bytes`。页面核对文件存在、字节数和下载响应头才开放该系统入口。签名包就绪前显示网页控制台和手动接入指南。WorkBuddy 安装入口指向官网的稳定下载页。工具安装入口来自各工具官方文档与包管理器。下载页以系统切换联动三种工具的安装说明。Claude Code 说明区链接至手册第 5 节，介绍 Claude Desktop 的独立网关配置。发布前从 [Claude 官方下载页](https://claude.com/download) 和 [Homebrew 桌面应用条目](https://formulae.brew.sh/cask/claude) 核对链接。
+- 签名 DMG 和经过 Authenticode 验证的 NSIS 安装程序 经对应系统安装、签名、公证（macOS）与 SHA-256 复核后，原子放入站点卷的 `installers/OneBridge-macOS-universal.dmg` 或 `installers/OneBridge-windows-x64.exe`。在同目录最后原子替换 `manifest.json`，以完整下载路径为键记录已签名文件的 `sha256` 和字节数 `bytes`。页面核对文件存在、字节数和下载响应头才开放该系统入口。签名包就绪前显示网页控制台和手动接入指南。WorkBuddy 安装入口指向官网的稳定下载页。工具安装入口来自各工具官方文档与包管理器。下载页以系统切换联动三种工具的安装说明。Claude Code 说明区依次提供 Claude 桌面端官方下载入口和手册第 5 节的 Developer Mode 配置指南。发布前从 [Claude 官方下载页](https://claude.com/download) 和 [Homebrew 桌面应用条目](https://formulae.brew.sh/cask/claude) 核对链接。
 - 透明账单支持按订单登记发票。实付净额超过 50,000 分且已结算的无争议订单可提交一次。退款变动转入复核。开票服务接入后由适配器回填真实开具凭据和文件，仅原订单所有者可查看、下载。其他开票问题可经支持邮箱处理。
 - 已结算返佣转入本人可用余额，资金进入不可提现部分。同一操作重复提交只入账一次。旧返佣按逐户已审核的币种与换算率转换；币种待核时在界面提示。领取体验金、充值收款、开票和返佣转入为独立业务操作。
 
