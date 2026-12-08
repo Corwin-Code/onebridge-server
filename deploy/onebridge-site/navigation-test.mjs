@@ -115,9 +115,6 @@ try {
     assert.ok(await page.locator('#t-open-official').getAttribute('href').then(url => url.startsWith('https://')));
     const chapterLink = page.locator('#tool-panel a[href="/guide#claude-desktop"]');
     assert.ok(await chapterLink.isVisible());
-    // Persist the chosen language before taking the unqualified fragment link.
-    await page.locator('#btn-lang').click();
-    await page.locator('#lang-menu [data-lang="'+lang+'"]').click();
     await Promise.all([page.waitForURL(/\/guide#claude-desktop$/),chapterLink.click()]);
     const desktopChapter = page.locator('article#claude-desktop');
     const chapterTitle = lang==='zh'?'5. 进阶：接入 Claude 桌面端（Developer Mode）':'5. Advanced: Claude Desktop (Developer Mode)';
@@ -243,7 +240,7 @@ try {
     assert.equal(await frame.locator('[data-example-label]').innerText(),'示例数据');
     for(const label of ['¥128.40','冻结中','¥0.00']) await frame.getByText(label,{exact:true}).waitFor();
     await captureWindow(width+'-billing');
-    await page.goto(origin+'/guide');
+    await page.goto(origin+'/guide?lang=zh');
     assert.deepEqual(await page.locator('#doc-content article').evaluateAll(nodes=>nodes.map(n=>n.id)), ['quickstart','tools','billing','recovery','claude-desktop']);
     assert.ok((await page.locator('#tools').innerText()).includes('重启一次 Codex'));
     assert.ok((await page.locator('#recovery').innerText()).includes('妥善保管'));

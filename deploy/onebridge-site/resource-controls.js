@@ -6,6 +6,10 @@ let preferred;
 try { preferred = localStorage.getItem('ob_landing_lang'); } catch {}
 state.lang = [requested, preferred, document.documentElement.lang].find(code => ['en','zh'].includes(code)) || 'zh';
 
+if (requested === 'en' || requested === 'zh') {
+  try { localStorage.setItem('ob_landing_lang', requested); } catch {}
+}
+
 function setMenu(open) {
   langMenu.classList.toggle('hidden', !open);
   languageButton.setAttribute('aria-expanded', String(open));
