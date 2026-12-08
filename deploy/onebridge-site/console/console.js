@@ -31,7 +31,7 @@
           chartTitle: '近 7 日消耗与缓存节省趋势',
           chartSub: '源自不可变账本实时汇总 · 单位：人民币（元）',
           quickTopup: '微信 / 支付宝扫码充值',
-          quickKey: '新建独立 Key',
+          quickKey: '新建 Claude 密钥',
           ledgerTitle: '10⁻⁸ 元级不可变消费账单',
           ledgerSub: '每笔请求公开输入、输出、缓存读取与锁定价目版本，支持逐笔核验',
           keysTitle: '设备与 API 密钥管理',
@@ -90,7 +90,7 @@
           chartTitle: '7-Day Spend & Cache Savings',
           chartSub: 'Immutable ledger aggregation · Currency: CNY',
           quickTopup: 'WeChat / Alipay QR Top-Up',
-          quickKey: 'Create Scoped Key',
+          quickKey: 'New Claude key',
           ledgerTitle: '10⁻⁸ CNY Immutable Usage Ledger',
           ledgerSub: 'Per-request input, output, cache-read tokens, and locked tariff version',
           keysTitle: 'Devices & API Keys',
@@ -358,7 +358,7 @@
         </div>`;
 
       root.querySelectorAll('[data-u-tab]').forEach(b => b.addEventListener('click', () => { state.userTab = b.getAttribute('data-u-tab'); render(); }));
-      for(const [id,fn] of Object.entries({'u-btn-topup':()=>openModal('topup'),'u-trial':()=>act('trial'),'u-btn-newkey':()=>act('deviceHelp'),'u-btn-newkey-2':()=>act('deviceHelp'),'u-dl-desk':()=>act('download'),'u-back-site':()=>act('site'),'u-copy-ref':()=>state.ref && navigator.clipboard.writeText(state.ref).catch(()=>showToast(state.ref))}))document.getElementById(id)?.addEventListener('click',fn);
+      for(const [id,fn] of Object.entries({'u-btn-topup':()=>openModal('topup'),'u-trial':()=>act('trial'),'u-btn-newkey':()=>act('createClaudeKey'),'u-btn-newkey-2':()=>act('createClaudeKey'),'u-dl-desk':()=>act('download'),'u-back-site':()=>act('site'),'u-copy-ref':()=>state.ref && navigator.clipboard.writeText(state.ref).catch(()=>showToast(state.ref))}))document.getElementById(id)?.addEventListener('click',fn);
       root.querySelectorAll('[data-rot-k]').forEach(b=>b.onclick=()=>act('deviceHelp'));
       root.querySelectorAll('[data-rev-k]').forEach(b=>b.onclick=()=>{if(confirm(state.lang==='zh'?'吊销此设备的密钥？':'Revoke this device key?'))act('revoke',{id:b.dataset.revK});});
       document.getElementById('u-orders')?.addEventListener('click',()=>act('orders'));
@@ -583,6 +583,10 @@
     document.getElementById('role-admin').hidden=true;
     window.addEventListener('message',e=>{
       if(e.source!==parent||e.origin!==location.origin||e.data!=='onebridge-console'||!e.ports[0])return;
+      const dashboard = parent.location;
+      if (dashboard.pathname === '/dashboard' && new URLSearchParams(dashboard.search).get('tab') === 'keys') {
+        state.userTab = 'keys';
+      }
       port?.close();port=e.ports[0];port.onmessage=({data})=>{
         if(data.snapshot) ingest(data.snapshot);
         if(data.notice){closeModal();showToast(data.notice);}

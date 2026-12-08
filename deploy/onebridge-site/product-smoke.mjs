@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import http from "node:http";
+import {randomUUID} from "node:crypto";
 import {readFile, mkdir, writeFile} from "node:fs/promises";
 import {extname, join, resolve, sep} from "node:path";
 import {parseArgs} from "node:util";
@@ -27,7 +28,9 @@ const base="http://127.0.0.1:"+server.address().port;
 const browser=await chromium.launch({headless:true,executablePath:o.browser});
 const report={checks:[],errors:[]};await mkdir(o.out,{recursive:true});
 function applicationReply(path, role) {
-  const profile={id:4,email:"person@example.invalid",username:"Fixture",role,onebridge_managed:true,status:"active"};
+  const profile={id:4,email:"person@example.invalid",username:"Fixture",role:role==="guest"?"user":role,onebridge_managed:true,status:"active"};
+  if(path.endsWith("/client/auth/email/send"))return {challenge_id:"browser-fixture",resend_after_seconds:60};
+  if(path.endsWith("/client/auth/email/verify"))return {access_token:"local-browser-fixture",user:profile};
   if(path.endsWith("/auth/me"))return profile;
   if(path.endsWith("/client/wallet-status"))return {managed:true};
   if(path.endsWith("/settings/public"))return {site_name:"OneBridge",registration_enabled:true,backend_mode_enabled:false};
@@ -51,11 +54,21 @@ try {
     for(const role of ["guest","user","admin","native"]){
       const ctx=await browser.newContext({viewport:{width,height},colorScheme:"light",locale:"zh-CN",reducedMotion:"reduce",deviceScaleFactor:1});
       const requested=[];
+      const bindings=[];
       await ctx.route("**/*",async r=>{
         const u=new URL(r.request().url());
         if(u.origin!==base){await r.abort();return;}
         if(u.pathname.startsWith("/api/")||u.pathname==="/setup/status"){
           requested.push(u.pathname);
+          if(u.pathname.endsWith("/devices/bind")){
+            const {installation_id,tool,label}=r.request().postDataJSON();
+            assert.equal(tool,"claude_code");
+            assert.equal(label,"Claude Desktop");
+            const binding_id=randomUUID();
+            bindings.push({binding_id,installation_id,tool,label,status:"active"});
+            return r.fulfill({status:201,json:{code:0,data:{binding_id,tool,device_api_key:randomUUID()}}});
+          }
+          if(u.pathname.endsWith("/client/devices"))return r.fulfill({json:{code:0,data:{items:bindings}}});
           return r.fulfill({json:{code:0,message:"ok",data:applicationReply(u.pathname,role)}});
         }
         if(u.pathname==="/favicon.ico")return r.fulfill({status:204});
@@ -80,6 +93,7 @@ try {
           };
           window.__TAURI_EVENT_PLUGIN_INTERNALS__={unregisterListener(){}};
         } else if(role!=="guest"){
+          Object.defineProperty(navigator,"clipboard",{configurable:true,value:{writeText:async()=>{}}});
           localStorage.setItem("auth_token","local-browser-fixture");
           localStorage.setItem("auth_user",JSON.stringify({id:4,email:"person@example.invalid",role,onebridge_managed:true}));
         }
@@ -87,19 +101,29 @@ try {
       const p=await ctx.newPage(),path=role==="native"?"/native/index.html":role==="admin"?"/admin/dashboard":"/dashboard";
       p.setDefaultTimeout(15000);
       p.on("pageerror",e=>report.errors.push({width,role,error:e.message}));
-      await p.goto(base+path);
+      const keysPath = '/dashboard?tab=keys';
+      await p.goto(base+(['guest','user'].includes(role) ? keysPath : path));
       report.current={width,role,path:new URL(p.url()).pathname,requests:requested};
       if(role!=="guest") {
         p.on("framenavigated", f=>{report.current.path=new URL(p.url()).pathname;report.current.framePath=new URL(f.url()||base,base).pathname;});
       }
       if(role==="guest"){
         await p.waitForURL(u=>u.pathname==="/login");
-        report.checks.push([width,"guest routed to login"]);
+        assert.equal(new URL(p.url()).searchParams.get('redirect'), keysPath);
+        report.checks.push([width,"guest login preserves the devices and keys destination"]);
         await p.goto(base+"/register");
         await p.locator('input[type="email"]').first().waitFor();
         assert.equal(await p.locator('input[type="password"]:visible').count(),0);
         report.checks.push([width,"registration opens on email verification without a password"]);
-
+        await p.goto(base+keysPath);
+        await p.locator('input[type="email"]').fill("person@example.invalid");
+        await p.locator('form button[type="submit"]:visible').click();
+        await p.locator('input[autocomplete="one-time-code"]').fill(String(width).padStart(6,"0"));
+        await p.locator('form button[type="submit"]:visible').click();
+        await p.waitForURL(base+keysPath);
+        await p.frameLocator('iframe[title="OneBridge"]').locator('#u-btn-newkey-2').waitFor();
+        assert.ok(!requested.some(path => path.endsWith('/devices/bind')));
+        report.checks.push([width,"email sign-in returns to the original devices and keys page"]);
       }else{
         const frame=p.frameLocator(role==="native"?'iframe[title="OneBridge Desktop"]':'iframe[title="OneBridge"]');
         const tabs=role==="native"?["tools","billing","devices"]:role==="admin"?["profit","pool","routing","users","sync","tickets"]:["overview","ledger","keys","tariffs","referral","account"];
@@ -107,6 +131,27 @@ try {
         if(role!=="native"){
           if(role==="admin")await frame.locator('#role-switch').waitFor({state:'visible'});
           else assert.equal(await frame.locator('#role-switch').isVisible(),false);
+        }
+        if (role === 'user') {
+          await frame.locator('#u-btn-newkey-2').waitFor();
+          assert.ok(!requested.some(path => path.endsWith('/devices/bind')));
+          report.checks.push([width,"member opens devices and keys directly"]);
+          if (width === 390) {
+            await frame.locator('#btn-lang-toggle').click();
+            await frame.locator('[data-web-lang="en"]').click();
+          }
+          await frame.locator('#u-btn-newkey-2').click();
+          const dialog = p.getByRole('dialog');
+          assert.equal(bindings.length,0);
+          await dialog.getByRole('button',{name:width===390?'Create key':'创建密钥',exact:true}).click();
+          await dialog.getByRole('button',{name:width===390?'Copy key':'复制密钥',exact:true}).click();
+          await dialog.getByRole('status').waitFor();
+          assert.equal(await dialog.locator('input').count(),0);
+          await dialog.getByRole('button',{name:width===390?'Close':'关闭',exact:true}).click();
+          await frame.getByText('Claude Desktop',{exact:true}).waitFor();
+          assert.equal(bindings.length,1);
+          assert.equal(await frame.locator('input[readonly]').count(),0);
+          report.checks.push([width,"explicit Claude key issuance, one-time copy and metadata-only list"]);
         }
         for(const tab of tabs){
           await frame.locator('['+attr+'="'+tab+'"]').click();
