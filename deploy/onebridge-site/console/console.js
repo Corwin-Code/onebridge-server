@@ -583,6 +583,10 @@
     document.getElementById('role-admin').hidden=true;
     window.addEventListener('message',e=>{
       if(e.source!==parent||e.origin!==location.origin||e.data!=='onebridge-console'||!e.ports[0])return;
+      const dashboard = parent.location;
+      if (dashboard.pathname === '/dashboard' && new URLSearchParams(dashboard.search).get('tab') === 'keys') {
+        state.userTab = 'keys';
+      }
       port?.close();port=e.ports[0];port.onmessage=({data})=>{
         if(data.snapshot) ingest(data.snapshot);
         if(data.notice){closeModal();showToast(data.notice);}

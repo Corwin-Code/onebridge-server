@@ -144,6 +144,12 @@ try {
       link.previousElementSibling?.matches('p.doc-prose') && link.nextElementSibling?.matches('ol')
     ), 'The official installer link precedes the configuration steps');
     assert.equal(await desktopChapter.locator('li').count(),3);
+    const deviceKeys = desktopChapter.locator('ol li').nth(2).getByRole('link', {
+      name: lang === 'zh' ? 'OneBridge 网页控制台' : 'OneBridge web console', exact: true
+    });
+    assert.equal(await deviceKeys.getAttribute('href'), 'https://api.onebridge.site/dashboard?tab=keys');
+    assert.equal(await deviceKeys.getAttribute('target'), '_blank');
+    assert.ok((await deviceKeys.getAttribute('rel')).split(' ').includes('noopener'));
     assert.match(await desktopChapter.locator('pre').innerText(),/API Key +: <[^>]+>/);
     for (const value of ['ANTHROPIC_BASE_URL','Apply Changes','claude_desktop_config.json','https://api.onebridge.site']) assert.ok((await desktopChapter.innerText()).includes(value));
     await page.goBack();

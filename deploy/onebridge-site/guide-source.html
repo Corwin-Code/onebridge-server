@@ -115,6 +115,10 @@
       return `<svg width="${size}" height="${size}" viewBox="-3.5 -1 105 105" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path fill="#D97757" fill-rule="evenodd" d="M23 9H93V68H77V25H23Z"/><path fill="#141413" fill-rule="evenodd" d="M5 33H69V94H5ZM21 48.5V78H53V48.5Z"/></svg>`;
     }
 
+    function deviceKeysLink(label) {
+      return `<a href="https://api.onebridge.site/dashboard?tab=keys" target="_blank" rel="noopener noreferrer" class="font-medium text-tealcta-700 hover:underline">${label}</a>`;
+    }
+
     const I18N = {
       zh: {
         'nav.console': '进入控制台',
@@ -154,7 +158,7 @@
             steps: [
               '打开 Claude 桌面端菜单栏，依次进入 Help → Troubleshooting → Enable Developer Mode。',
               '开启后打开顶部菜单 Developer → Configure Third-Party Inference…。',
-              '将 Provider 设为 Gateway，填入 https://api.onebridge.site 与从 OneBridge 网页控制台复制的独立密钥，点击 Apply Changes 重启客户端生效。'
+              `将 Provider 设为 Gateway，填入 https://api.onebridge.site 与从 ${deviceKeysLink('OneBridge 网页控制台')}复制的独立密钥，点击 Apply Changes 重启客户端生效。`
             ],
             codeTitle: 'Claude 桌面端第三方网关填写参数',
             code: 'Provider   : Gateway\nBase URL   : https://api.onebridge.site\nAPI Key    : <从 OneBridge 网页控制台复制的独立密钥>',
@@ -200,7 +204,7 @@
             steps: [
               'Open the Claude Desktop menu and select Help → Troubleshooting → Enable Developer Mode.',
               'Open Developer → Configure Third-Party Inference….',
-              'Set Provider to Gateway, enter https://api.onebridge.site and the dedicated key copied from the OneBridge web console, then click Apply Changes to relaunch.'
+              `Set Provider to Gateway, enter https://api.onebridge.site and the dedicated key copied from the ${deviceKeysLink('OneBridge web console')}, then click Apply Changes to relaunch.`
             ],
             codeTitle: 'Claude Desktop Gateway Parameters',
             code: 'Provider   : Gateway\nBase URL   : https://api.onebridge.site\nAPI Key    : <Your OneBridge API Key from Web Console>',

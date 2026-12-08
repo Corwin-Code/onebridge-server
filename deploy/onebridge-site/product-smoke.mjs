@@ -27,7 +27,9 @@ const base="http://127.0.0.1:"+server.address().port;
 const browser=await chromium.launch({headless:true,executablePath:o.browser});
 const report={checks:[],errors:[]};await mkdir(o.out,{recursive:true});
 function applicationReply(path, role) {
-  const profile={id:4,email:"person@example.invalid",username:"Fixture",role,onebridge_managed:true,status:"active"};
+  const profile={id:4,email:"person@example.invalid",username:"Fixture",role:role==="guest"?"user":role,onebridge_managed:true,status:"active"};
+  if(path.endsWith("/client/auth/email/send"))return {challenge_id:"browser-fixture",resend_after_seconds:60};
+  if(path.endsWith("/client/auth/email/verify"))return {access_token:"local-browser-fixture",user:profile};
   if(path.endsWith("/auth/me"))return profile;
   if(path.endsWith("/client/wallet-status"))return {managed:true};
   if(path.endsWith("/settings/public"))return {site_name:"OneBridge",registration_enabled:true,backend_mode_enabled:false};
@@ -87,19 +89,29 @@ try {
       const p=await ctx.newPage(),path=role==="native"?"/native/index.html":role==="admin"?"/admin/dashboard":"/dashboard";
       p.setDefaultTimeout(15000);
       p.on("pageerror",e=>report.errors.push({width,role,error:e.message}));
-      await p.goto(base+path);
+      const keysPath = '/dashboard?tab=keys';
+      await p.goto(base+(['guest','user'].includes(role) ? keysPath : path));
       report.current={width,role,path:new URL(p.url()).pathname,requests:requested};
       if(role!=="guest") {
         p.on("framenavigated", f=>{report.current.path=new URL(p.url()).pathname;report.current.framePath=new URL(f.url()||base,base).pathname;});
       }
       if(role==="guest"){
         await p.waitForURL(u=>u.pathname==="/login");
-        report.checks.push([width,"guest routed to login"]);
+        assert.equal(new URL(p.url()).searchParams.get('redirect'), keysPath);
+        report.checks.push([width,"guest login preserves the devices and keys destination"]);
         await p.goto(base+"/register");
         await p.locator('input[type="email"]').first().waitFor();
         assert.equal(await p.locator('input[type="password"]:visible').count(),0);
         report.checks.push([width,"registration opens on email verification without a password"]);
-
+        await p.goto(base+keysPath);
+        await p.locator('input[type="email"]').fill("person@example.invalid");
+        await p.locator('form button[type="submit"]:visible').click();
+        await p.locator('input[autocomplete="one-time-code"]').fill(String(width).padStart(6,"0"));
+        await p.locator('form button[type="submit"]:visible').click();
+        await p.waitForURL(base+keysPath);
+        await p.frameLocator('iframe[title="OneBridge"]').locator('#u-btn-newkey-2').waitFor();
+        assert.ok(!requested.some(path => path.endsWith('/devices/bind')));
+        report.checks.push([width,"email sign-in returns to the original devices and keys page"]);
       }else{
         const frame=p.frameLocator(role==="native"?'iframe[title="OneBridge Desktop"]':'iframe[title="OneBridge"]');
         const tabs=role==="native"?["tools","billing","devices"]:role==="admin"?["profit","pool","routing","users","sync","tickets"]:["overview","ledger","keys","tariffs","referral","account"];
@@ -107,6 +119,11 @@ try {
         if(role!=="native"){
           if(role==="admin")await frame.locator('#role-switch').waitFor({state:'visible'});
           else assert.equal(await frame.locator('#role-switch').isVisible(),false);
+        }
+        if (role === 'user') {
+          await frame.locator('#u-btn-newkey-2').waitFor();
+          assert.ok(!requested.some(path => path.endsWith('/devices/bind')));
+          report.checks.push([width,"member opens devices and keys directly"]);
         }
         for(const tab of tabs){
           await frame.locator('['+attr+'="'+tab+'"]').click();
