@@ -10,7 +10,7 @@ const { values } = parseArgs({options:{dir:{type:'string'},target:{type:'string'
 if (Boolean(values.dir) === Boolean(values.target)) throw new Error('Supply either --dir or --target');
 const origin = values.target ? new URL(values.target).origin : 'https://onebridge.site';
 const browser = await chromium.launch({executablePath:values.browser,headless:true});
-const widths = [320,360,375,389,390,414,640,767,768,769,800,853,900,960,1024,1152,1180,1260,1279,1280,1440];
+const widths = [320,360,375,389,390,414,640,767,768,800,853,900,960,1023,1024,1025,1080,1152,1180,1260,1279,1280,1440];
 const downloads = [
   'https://claude.ai/api/desktop/darwin/universal/dmg/latest/redirect',
   'https://claude.ai/api/desktop/win32/x64/setup/latest/redirect',
@@ -70,42 +70,48 @@ try {
             (i>0 && r.left<controls[i-1].right-1));
           return {inline:inline.length,multiline,overflow};
         });
-        assert.deepEqual(measurements,{inline:width>=768?6:0,multiline:[],overflow:false},lang+' '+width+' '+(member?'member':'guest')+' '+JSON.stringify(measurements));
+        assert.deepEqual(measurements,{inline:width>=1024?5:0,multiline:[],overflow:false},lang+' '+width+' '+(member?'member':'guest')+' '+JSON.stringify(measurements));
         const header=page.locator('#site-header');
         assert.equal(await header.locator('#btn-header-console').isVisible(),member);
         assert.equal(await header.locator('#btn-header-login').isVisible(),!member);
         assert.equal(await header.locator('#btn-header-signup').isVisible(),!member);
         assert.equal(await header.locator('#btn-status').count(),0);
-        assert.deepEqual(await page.locator('#site-nav-inline a').evaluateAll(a=>a.map(x=>x.getAttribute('href'))),['#why','#desktop','#pricing','#faq','/guide','/downloads']);
+        assert.deepEqual(await page.locator('#site-nav-inline a').evaluateAll(a=>a.map(x=>x.getAttribute('href'))),['#why','#desktop','#pricing','/guide','/downloads']);
+        assert.equal(await header.locator('a[href$="#faq"]').count(),0);
+        assert.equal(await page.locator('footer a[href="#faq"]').innerText(),lang==='zh'?'常见问题':'FAQ');
         assert.ok(await header.locator('a,button').evaluateAll(items=>items.every(el=>el.classList.contains('whitespace-nowrap') && el.classList.contains('shrink-0'))));
-        if (width<768) {
+        if (width<1024) {
           await menu.click();
           assert.equal(await menu.getAttribute('aria-expanded'),'true');
-          assert.equal(await destinations.count(),6);
-          assert.equal(new Set(await destinations.evaluateAll(links=>links.map(a=>a.getAttribute('href')))).size,6);
+          assert.equal(await destinations.count(),5);
+          assert.equal(new Set(await destinations.evaluateAll(links=>links.map(a=>a.getAttribute('href')))).size,5);
           const rect=await panel.boundingBox();
-          assert.ok(rect && rect.x>=0 && rect.x+rect.width<=width,'menu within viewport');
+          assert.ok(rect && rect.x>0 && Math.abs(rect.x+rect.width-width)<=1 && rect.y===0 && rect.height===844,'modal drawer fills the right edge');
+          assert.ok(await panel.evaluate(el=>el.matches(':modal') && el.contains(document.activeElement)));
           const signup=page.locator('#btn-header-signup:visible, #site-nav-menu a[href$="/register"]:visible');
           const signin=page.locator('#btn-header-login:visible, #site-nav-menu a[href$="/login"]:visible');
           assert.equal(await signup.count(),member?0:1);
           assert.equal(await signin.count(),member?0:1);
           await page.keyboard.press('Escape');
+          await panel.waitFor({state:'hidden'});
           assert.equal(await menu.getAttribute('aria-expanded'),'false');
           assert.ok(await menu.evaluate(b=>b===document.activeElement));
         } else {
           assert.ok(await menu.isHidden());
           assert.ok(await panel.isHidden());
-          assert.deepEqual(await destinations.allTextContents(),lang==='zh'?['特性','预览','价目','FAQ','手册','下载']:['Features','Preview','Pricing','FAQ','Guide','Downloads']);
+          assert.deepEqual(await destinations.allTextContents(),lang==='zh'?['核心优势','客户端预览','透明价目','用户手册','下载中心']:['Key benefits','Desktop preview','Pricing','User guide','Downloads']);
+          assert.equal(await page.locator('#site-nav-inline').evaluate(el=>getComputedStyle(el).columnGap),width>=1280?'28px':'20px');
           assert.equal(await header.locator('#lang-toggle-label').innerText(),lang==='zh'?'中文':'EN');
         }
         checked++;
       }
     }
-    await page.setViewportSize({width:767,height:844});
+    await page.setViewportSize({width:1023,height:844});
     await menu.click();
-    await page.setViewportSize({width:768,height:844});
+    await page.setViewportSize({width:1024,height:844});
     await page.waitForFunction(()=>document.getElementById('btn-site-nav').getAttribute('aria-expanded')==='false');
     assert.ok(await panel.isHidden());
+    assert.ok(await page.locator('#site-nav-inline a').first().evaluate(el=>el===document.activeElement));
     await page.locator('#btn-lang-toggle').click();
     assert.deepEqual(await page.locator('#landing-lang-menu button').allTextContents(),['简体中文','English']);
     await page.keyboard.press('Escape');
@@ -119,8 +125,14 @@ try {
     await page.getByRole('heading',{name:lang==='zh'?'Claude Code 命令行':'Claude Code CLI',exact:true}).waitFor();
     await menu.click();
     assert.equal(await panel.locator('a[data-i18n="nav.why"]').getAttribute('href'),'/#why');
-    await page.locator('main h1').click();
+    await page.mouse.click(4,100);
     assert.ok(await panel.isHidden());
+    await menu.click();
+    await page.locator('#btn-close-nav').click();
+    assert.ok(await panel.isHidden());
+    await menu.click();
+    await Promise.all([page.waitForURL(/\/#why$/),panel.locator('a[data-i18n="nav.why"]').click()]);
+    assert.ok(await page.locator('#why').isVisible());
   }
   if (values.screenshots) await mkdir(values.screenshots,{recursive:true});
   const capture = async (element,name) => {
@@ -154,16 +166,16 @@ try {
       await writeFile(resolve(values.screenshots,name+'.png'),Buffer.from(shot.data,'base64'));
     } finally { await client.detach(); }
   };
-  for (const [width,height] of [[1024,768],[1180,800],[1280,800],[1440,900],[390,844]]) {
+  for (const [width,height] of [[1024,768],[1080,800],[1180,800],[1280,800],[1440,900],[390,844]]) {
     await page.setViewportSize({width,height});
     for (member of [false,true]) {
       await page.goto(origin+'/?lang=zh');
       await page.waitForFunction(role=>document.documentElement.dataset.session===role,member?'member':'guest');
       await page.evaluate(()=>document.fonts.ready);
       await capture(page.locator('#site-header'),width+'-nav-'+(member?'member':'guest'));
-      if ([1024,1180,1440].includes(width)) await capture(page,width+'-home-'+(member?'member':'guest'));
+      if ([1024,1080,1180,1440].includes(width)) await capture(page,width+'-home-'+(member?'member':'guest'));
     }
-    if (width===1024 || width===1180) continue; // These two sizes cover the desktop header with a browser sidebar.
+    if ([1024,1080,1180].includes(width)) continue; // These sizes cover the desktop header with a browser sidebar.
     await page.locator('#desktop').scrollIntoViewIfNeeded();
     const frame=page.frameLocator('#desktop-example');
     for (const name of ['Claude Code','Codex (CLI / Desktop)','WorkBuddy']) {
@@ -263,8 +275,8 @@ try {
       assert.deepEqual(await display.evaluate(()=>[innerWidth,devicePixelRatio]),[size.width,scale]);
       await display.locator('#page-preloader').waitFor({state:'hidden'});
       await display.evaluate(()=>document.fonts.ready);
-      assert.equal(await display.locator('#site-nav-inline a:visible').count(),6);
-      assert.ok(await display.locator('#btn-site-nav').isHidden());
+      assert.equal(await display.locator('#site-nav-inline a:visible').count(),size.width>=1024?5:0);
+      assert.equal(await display.locator('#btn-site-nav').isHidden(),size.width>=1024);
       const fits=await display.locator('#site-header').evaluate(header=>{
         const items=[...header.querySelectorAll(':scope > div > a,#site-nav-inline a,button')].filter(el=>el.offsetWidth);
         const boxes=items.map(el=>el.getBoundingClientRect()).sort((a,b)=>a.x-b.x);

@@ -88,8 +88,7 @@ function wireEntries(html) {
   page=page.replace("const landLangMenu = document.getElementById('landing-lang-menu');", `const languages=[{code:'zh',label:'简体中文'},{code:'en',label:'English'}];
     const landLangMenu=document.getElementById('landing-lang-menu');
     const template=landLangMenu.querySelector('button').cloneNode(false);
-    landLangMenu.replaceChildren(...languages.map(l=>{const b=template.cloneNode(false);b.dataset.landLang=l.code;b.textContent=l.label;return b;}));
-    document.addEventListener('keydown',e=>{if(e.key==='Escape')landLangMenu.classList.add('hidden');});`);
+    landLangMenu.replaceChildren(...languages.map(l=>{const b=template.cloneNode(false);b.dataset.landLang=l.code;b.textContent=l.label;return b;}));`);
   page=page.replace("const label = code === 'zh' ? '简体中文' : 'English';","const label=languages.find(l=>l.code===code).label;");
   return page;
 }
