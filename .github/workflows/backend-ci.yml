@@ -69,6 +69,12 @@ jobs:
           python3 -B deploy/onebridge-site/verify.py --dir deploy/onebridge-site/dist
           pnpm --dir frontend exec vite build
           python3 -B deploy/onebridge-site/scan-product.py deploy/onebridge-site/dist backend/internal/web/dist
+          if command -v google-chrome >/dev/null; then
+            node deploy/onebridge-site/session-frame-test.mjs --dir backend/internal/web/dist --browser "$(command -v google-chrome)"
+          else
+            deploy/onebridge-site/node_modules/.bin/playwright-core install --with-deps --only-shell chromium
+            node deploy/onebridge-site/session-frame-test.mjs --dir backend/internal/web/dist
+          fi
 
   golangci-lint:
     runs-on: ubuntu-latest
