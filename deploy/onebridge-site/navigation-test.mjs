@@ -204,13 +204,14 @@ try {
         await el.contentDocument.fonts.ready;
         await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       });
-      const toolsHeight = (await preview.boundingBox()).height;
+      const measuredHeight = () => preview.evaluate(el => el.offsetHeight);
+      const toolsHeight = await measuredHeight();
       await page.locator('#mock-btn-pro').click();
       await page.frameLocator('#desktop-example').locator('[data-example-label]').waitFor();
-      assert.equal((await preview.boundingBox()).height, toolsHeight);
+      assert.equal(await measuredHeight(), toolsHeight);
       assert.ok(await preview.evaluate(el => parseFloat(el.contentWindow.getComputedStyle(el.contentDocument.querySelector('main')).minHeight) >= 420));
       await page.locator('#mock-btn-simple').click();
-      assert.equal((await preview.boundingBox()).height, toolsHeight);
+      assert.equal(await measuredHeight(), toolsHeight);
       for (const amount of ['¥20', '¥0']) {
         assert.ok(await page.locator('#pricing .tabular-nums').evaluateAll((nodes, expected) =>
           nodes.some(node => node.firstChild.textContent.trim() === expected), amount));
