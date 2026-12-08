@@ -126,6 +126,12 @@ try {
     assert.equal(await downloadLink.getAttribute('target'), '_blank');
     assert.ok(await chapterLink.isVisible());
     assert.ok(await chapterLink.evaluate(link => link.previousElementSibling?.href === 'https://claude.com/download'));
+    await page.setViewportSize({width:1024,height:768});
+    await page.evaluate(() => document.fonts.ready);
+    assert.ok(await chapterLink.evaluate(link =>
+      Math.abs(link.getBoundingClientRect().top - link.previousElementSibling.getBoundingClientRect().top) < 1
+    ), 'The download and setup links share a row on a laptop');
+    await page.setViewportSize({width:390,height:844});
     await Promise.all([page.waitForURL(/\/guide#claude-desktop$/),chapterLink.click()]);
     const desktopChapter = page.locator('article#claude-desktop');
     const chapterTitle = lang==='zh'?'5. 进阶：接入 Claude 桌面端（Developer Mode）':'5. Advanced: Claude Desktop (Developer Mode)';
