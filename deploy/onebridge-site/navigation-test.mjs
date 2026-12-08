@@ -28,6 +28,7 @@ try {
       const dir=resolve(values.dir);
       await context.route(origin+'/**',async route=>{
         const url=new URL(route.request().url());
+        if (url.pathname==='/installers/manifest.json') return route.fulfill({contentType:'application/json',body:'{}'});
         const name=url.pathname.slice(1);
         const filename=['','downloads','guide','pricing','privacy','terms'].includes(name)
           ? (name || 'index')+(url.searchParams.get('lang')==='en'?'.en':'')+'.html'
@@ -165,14 +166,31 @@ try {
     assert.equal(await frame.locator('article').count(),3);
     const positions=await frame.locator('article').evaluateAll(a=>a.map(n=>{const r=n.getBoundingClientRect();return [r.x,r.y]}));
     assert.ok(positions[0][0]<positions[1][0] && positions[0][1]===positions[1][1] && positions[2][1]>positions[0][1]);
+    const pathTops=await frame.locator('[data-config-path]').evaluateAll(nodes=>nodes.map(n=>n.getBoundingClientRect().top));
+    assert.equal(pathTops.length,3);
+    assert.ok(Math.abs(pathTops[0]-pathTops[1])<=1, 'Configuration paths are aligned at '+width);
     await captureWindow(width+'-tools');
+    const renderedInPlace=await page.locator('#desktop-example').evaluate(iframe=>{
+      const original=iframe.contentDocument;
+      for(const [id,selector] of [['mock-btn-pro','[data-example-label]'],['mock-btn-simple','[data-config-path]'],['mock-btn-pro','[data-request]']]){
+        document.getElementById(id).click();
+        const panel=iframe.contentDocument.querySelector('main > div');
+        if(original!==iframe.contentDocument || !panel?.querySelector(selector) || getComputedStyle(panel).opacity!=='1') return false;
+      }
+      return true;
+    });
+    assert.ok(renderedInPlace,'Both scenes render synchronously in the same document at '+width);
     await page.locator('#mock-btn-pro').click();
     const row=frame.locator('[data-request]');
     await row.getByText('¥0.00854400',{exact:true}).waitFor();
     for(const amount of ['¥0.00256000','¥0.00038400','¥0.00560000']) await row.getByText(amount,{exact:true}).waitFor();
-    await frame.getByText(/示例数据/).waitFor();
+    assert.equal(await frame.locator('[data-example-label]').innerText(),'示例数据');
+    for(const label of ['¥128.40','冻结中','¥0.00']) await frame.getByText(label,{exact:true}).waitFor();
     await captureWindow(width+'-billing');
     await page.goto(origin+'/guide');
+    assert.ok(await page.locator('article#tools li').count()>=4);
+    assert.ok((await page.locator('#tools').innerText()).includes('重启 Codex'));
+    assert.ok((await page.locator('#recovery').innerText()).includes('请妥善保管设备密钥和验证码'));
     const toc=page.locator('#guide-contents'), article=page.locator('#account');
     if(width>=1024) {
       const left=await toc.boundingBox(),right=await article.boundingBox();
@@ -190,12 +208,42 @@ try {
     assert.equal(cols,width>=1024?3:1);
     assert.equal(await page.locator('#companion-tools > article').count(),3);
     const primary=page.locator('#primary-download');
+    assert.ok(['mac','win'].includes(await page.locator('#installer-os').inputValue()));
+    assert.equal(await page.locator('#installer-os option[value=""]').count(),0);
+    for(const pre of await page.locator('#companion-tools pre').all()) assert.deepEqual(await pre.evaluate(e=>[getComputedStyle(e).overflowX,getComputedStyle(e).whiteSpace]),['auto','pre']);
+    assert.equal(await page.locator('#companion-tools a[href*="myqcloud.com"]').count(),0);
     await page.locator('#installer-os').selectOption('win');
     assert.ok(await primary.locator('[data-installer-os="win"]').isVisible());
     assert.ok(await primary.locator('[data-installer-os="mac"]').isHidden());
-    assert.ok(await primary.locator('[data-installer-os="win"] a').getAttribute('data-package').then(p=>p.endsWith('.exe')));
+    assert.ok(await primary.locator('[data-installer-os="win"] a[data-package]').getAttribute('data-package').then(p=>p.endsWith('.exe')));
     await capture(page,width+'-downloads');
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  }
+  // The fixture section below intentionally exercises rejected downloads. Collect console errors on the actual pages separately.
+  const surfaceErrors=[];
+  const recordError=msg=>{if(msg.type()==='error')surfaceErrors.push(msg.text());};
+  page.on('console',recordError);
+  for(const [lang,privacy,terms] of [['zh','隐私政策','服务条款'],['en','Privacy Policy','Terms of Service']]){
+    for(const path of ['/','/guide','/downloads','/pricing']){
+      await page.goto(origin+path+'?lang='+lang,{waitUntil:'networkidle'});
+      assert.equal(await page.locator('#btn-open-privacy').innerText(),privacy);
+      assert.equal(await page.locator('#btn-open-terms').innerText(),terms);
+      if(path==='/'){
+        assert.equal(await page.locator('[data-i18n="calc.perMonth"]').first().evaluate(e=>getComputedStyle(e).whiteSpace),'nowrap');
+        assert.match(await page.locator('#why img[src$="architecture.svg"]').getAttribute('alt'),/WorkBuddy/);
+      }
+      if(path==='/pricing')assert.ok(await page.getByText(lang==='zh'?'规划参考':'Planned',{exact:true}).count()>=4);
+    }
+  }
+  page.off('console',recordError);
+  assert.deepEqual(surfaceErrors,[]);
+  for(const [agent,expected] of [['Mozilla/5.0 (Windows NT 10.0; Win64; x64)','win'],['Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15)','mac'],['Mozilla/5.0 (iPhone; CPU iPhone OS 17_0)','mac'],['Mozilla/5.0 (X11; Linux x86_64)','mac']]){
+    const ctx=await browser.newContext({userAgent:agent});
+    await configure(ctx);
+    const download=await ctx.newPage();
+    await download.goto(origin+'/downloads');
+    assert.equal(await download.locator('#installer-os').inputValue(),expected);
+    await ctx.close();
   }
   for (const scale of [1.25,1.5]) {
     const size={width:Math.floor(1280/scale),height:Math.floor(800/scale)};
@@ -256,7 +304,7 @@ try {
   await page.goto('http://127.0.0.1:'+fixture.address().port+'/downloads');
   for(const [i,os] of ['mac','win'].entries()){
     await page.locator('#installer-os').selectOption(os);
-    const link=page.locator('[data-installer-os="'+os+'"] a');
+    const link=page.locator('[data-installer-os="'+os+'"] a[data-package]');
     await link.waitFor({state:'visible'});
     const [file]=await Promise.all([page.waitForEvent('download'),link.click()]);
     assert.equal(file.suggestedFilename(),filenames[i]);
@@ -269,7 +317,10 @@ try {
   const rejected=page.waitForResponse(r=>r.request().method()==='HEAD' && r.url().endsWith(filenames[1]));
   await page.reload();await rejected;
   assert.equal(await page.locator('[data-package][href]').count(),0);
+  const fallback=page.locator('[data-installer-os]:visible [data-package-pending]');
+  assert.ok(await fallback.isVisible());
+  assert.deepEqual(await fallback.locator('a').evaluateAll(links=>links.map(a=>a.getAttribute('href'))),['https://api.onebridge.site/dashboard','/guide#tools']);
   } finally { fixture.closeAllConnections();await new Promise(resolve=>fixture.close(resolve)); }
   assert.deepEqual(errors,[]);
-  console.log(JSON.stringify({layouts:checked,widths,languages:['zh','en'],roles:['guest','member'],scales:[1.25,1.5],signedPublicationFixtures:filenames.length,desktopDownloadLinks:downloads.length,pageErrors:errors.length}));
+  console.log(JSON.stringify({layouts:checked,widths,languages:['zh','en'],roles:['guest','member'],scales:[1.25,1.5],signedPublicationFixtures:filenames.length,desktopDownloadLinks:downloads.length,pageErrors:errors.length,publicConsoleErrors:surfaceErrors.length}));
 } finally { await browser.close(); }

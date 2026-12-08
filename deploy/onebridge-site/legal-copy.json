@@ -160,52 +160,52 @@
     "CNY per million tokens. Input, output, cache reads and writes are priced separately."
   ],
   "pricingNote": [
-    "以下为每百万 Token 的最终人民币单价。请求按发起时生效的价格结算。",
-    "Prices are final CNY amounts per million tokens. Each request uses the prices in effect when it starts."
+    "以下为每百万 Token 的人民币单价。可估算的型号已核对模型目录与单价；标有「规划参考」的型号尚未开放。",
+    "Prices are in CNY per million tokens. The estimator includes models with verified listings and rates. Models marked Planned are not available."
   ],
   "pricingLimits": [
-    "横线表示未单独报价。Gemini 和 Grok 尚未开放。缓存读取按服务回报的用量结算。",
-    "A dash means no separate price. Gemini and Grok are not available yet. Cache reads use reported usage."
+    "账号可用型号与实际生效价格请在控制台查看。缓存读取按实际用量计费；没有单独报价的项目显示为「—」。",
+    "See your console for the models and rates enabled on your account. Cache reads are priced on reported usage. A dash means no separate price is listed."
   ],
   "guideAccount": [
     "注册与登录",
     "Create an account and sign in"
   ],
   "accountHelp": [
-    "输入邮箱并验证六位验证码，或选择 GitHub、Google 登录。首次邮箱验证通过后按开放注册策略创建账号。已开启两步验证的账号还需验证动态码。",
-    "Enter your email and six-digit code or sign in with GitHub or Google. First verification creates your account when registration is open. Accounts with two-factor authentication also verify their authenticator code."
+    "在登录页输入邮箱，点击发送验证码，在同一页填入最新邮件中的六位数字。首次验证时，如果注册已开放，系统会自动创建账号。",
+    "On the sign-in page, enter your email and request a code. Enter the six digits from the latest email on the same page. If registration is open, your first sign-in creates your account."
   ],
   "guideTools": [
     "接通工具",
     "Connect a tool"
   ],
   "toolsHelp": [
-    "先安装需要使用的工具。打开 OneBridge 桌面端，登录后选择工具，预览配置并确认接通。Codex 与 WorkBuddy 需要重启才能加载新配置。",
-    "Install the tool, sign in to OneBridge Desktop, preview its configuration and confirm. Restart Codex or WorkBuddy to load the changes."
+    "先安装要接入的工具，备份已有配置文件。进入控制台的「设备与密钥」，核对工具、设备绑定和账号可用的模型。每个工具使用自己的设备密钥。",
+    "Install your tool and back up its config file. In the console, open Devices & Keys and check the tool, its binding and the models enabled for your account. Each tool uses its own device key."
   ],
   "guideUse": [
     "查看第一笔费用",
     "Find your first charge"
   ],
   "useHelp": [
-    "在已接通的工具中发出一次请求。OneBridge 推理集群按原生模型服务返回的用量结算。在透明账单中可查看输入、缓存读取、输出 Token 和人民币费用。流式请求结束后完成结算。",
-    "Make a request in a connected tool. The OneBridge inference cluster settles the usage reported by the native model service. The ledger shows input, cache reads, output and the final CNY charge when the request settles."
+    "在已接通的工具中完成一次对话。打开控制台的「透明账单」，按工具、时间或请求 ID 找到对应记录，等这一笔结算后再核对。",
+    "Finish a conversation in your connected tool. Open the usage ledger and find the request by tool, time or request ID. Check its charge once it has settled."
   ],
   "guideMoney": [
     "充值、发票与返佣",
     "Top-ups, invoices and referrals"
   ],
   "moneyHelp": [
-    "收款通道开通后可扫码充值。单笔净实付超过 500 元的订单可在透明账单登记开票。邀请返佣完成结算后，可转入自己的 OneBridge 可用余额。",
-    "After a payment channel opens you can top up by QR. A net paid order over CNY 500 can be submitted for invoicing in the ledger. Settled referral credit can be moved into your available balance."
+    "收款开放后，在控制台选择充值金额并扫码付款。回到订单页检查到账状态，核对实付金额和余额。",
+    "When payments are available, choose a top-up amount in the console and scan the QR code. Return to the order to check that the payment was credited and the amounts match."
   ],
   "guideRecovery": [
     "恢复配置与求助",
     "Restore settings and get help"
   ],
   "recoveryHelp": [
-    "在桌面端选择对应工具并恢复配置。若配置被其他应用修改，先处理冲突。联系支持时提供请求 ID，请保留设备密钥和验证码的私密性。",
-    "Select your tool on desktop and restore its configuration. Review any conflicting edits. Include the request ID when contacting support and keep credentials private."
+    "通过桌面端接入的工具，可在对应工具中选择恢复。遇到配置冲突时先保留当前文件，对照备份确认哪些字段是自己后来修改的。",
+    "For a tool connected through OneBridge Desktop, use its restore action. If the file has changed since setup, save a copy and compare it with your backup before deciding which settings to restore."
   ],
   "openRegistration": [
     "使用邮箱继续",
@@ -224,8 +224,8 @@
     "OneBridge Desktop"
   ],
   "pendingPackage": [
-    "签名安装包待发布",
-    "Signed installer pending release"
+    "桌面端签名安装包即将开放下载",
+    "Signed desktop installers will be available soon."
   ],
   "directDownload": [
     "下载安装包",
@@ -372,8 +372,8 @@
     "For mainland networks, use the npm mirror for this installation."
   ],
   "buddyLocal": [
-    "优先选择腾讯国内官方下载。以下命令可下载官方归档的 5.11.3 安装包，下载完成后打开文件安装。",
-    "Use the current Tencent download, or download the official archived 5.11.3 installer with a command below and open the file."
+    "从 WorkBuddy 官网选择系统版本，安装后在设置中添加自定义模型。",
+    "Choose your OS on the WorkBuddy website. After installing, add a custom model in Settings."
   ],
   "openInstaller": [
     "打开系统下载页",
@@ -390,5 +390,81 @@
   "npmMirror": [
     "npm 国内镜像",
     "npm mirror · CN"
+  ],
+  "manualGuide": [
+    "查看手动接入指南",
+    "View the manual setup guide"
+  ],
+  "webConsole": [
+    "前往网页控制台",
+    "Open the web console"
+  ],
+  "accountOAuth": [
+    "也可以选择 GitHub 或 Google，在浏览器完成授权后返回控制台。仅当你已开启两步验证时，才会提示输入验证器中的动态码。",
+    "You can also choose GitHub or Google and finish signing in through your browser. If you enabled two-step verification, enter the code from your authenticator when prompted."
+  ],
+  "toolsClaude": [
+    "Claude Code：在 ~/.claude/settings.json 的 env 中，将 ANTHROPIC_BASE_URL 设为 https://api.onebridge.site，ANTHROPIC_AUTH_TOKEN 填入 Claude Code 的设备密钥。模型填账号可用的模型 ID。",
+    "Claude Code: in the env section of ~/.claude/settings.json, set ANTHROPIC_BASE_URL to https://api.onebridge.site and ANTHROPIC_AUTH_TOKEN to your Claude Code device key. Use a model ID enabled for your account."
+  ],
+  "toolsCodex": [
+    "Codex CLI 和桌面端共用 ~/.codex/config.toml。在 [model_providers.onebridge] 中将 base_url 设为 https://api.onebridge.site/v1、wire_api 设为 responses，用 experimental_bearer_token 填入专用设备密钥。顶层 model_provider 选 onebridge，model 填可用模型 ID。保存后退出并重启 Codex，保留已有登录文件。",
+    "Codex CLI and desktop share ~/.codex/config.toml. In [model_providers.onebridge], set base_url to https://api.onebridge.site/v1, wire_api to responses and experimental_bearer_token to the Codex device key. At the top level, set model_provider to onebridge and model to an enabled model ID. Save, then quit and restart Codex. Keep your existing sign-in file."
+  ],
+  "toolsBuddy": [
+    "WorkBuddy：在自定义模型中选择 OpenAI 兼容格式，填入账号可用的模型 ID、该工具的设备密钥和 https://api.onebridge.site/v1/chat/completions。配置保存在 ~/.workbuddy/models.json。保存后重启 WorkBuddy。",
+    "WorkBuddy: add a custom OpenAI-compatible model with an enabled model ID, the WorkBuddy device key and https://api.onebridge.site/v1/chat/completions. The settings are saved in ~/.workbuddy/models.json. Restart WorkBuddy after saving."
+  ],
+  "toolsPermissions": [
+    "仅允许自己的系统账号读取这些文件。使用 OneBridge 桌面端时，也可在工具卡片中预览配置，再确认接通。",
+    "Restrict these files to your OS account. In OneBridge Desktop, you can also preview the changes on each tool card before connecting."
+  ],
+  "useBreakdown": [
+    "先看总输入、缓存读取和输出 Token。总输入已包含缓存读取时，先减去缓存读取，再按普通输入单价计费。缓存读取和输出各按对应单价核算。",
+    "Check total input, cache reads and output tokens. When total input includes cached tokens, subtract the cached tokens before applying the regular input rate. Price cache reads and output at their own rates."
+  ],
+  "useCost": [
+    "按这笔请求生效的单价与计价单位核对各项费用。若有缓存写入，也要计入。缺少的明细显示为未知，已结算的人民币金额最多保留八位小数。",
+    "Use the price tier and billing unit that applied to the request. Include cache writes when reported. Missing usage is shown as unknown. Settled CNY amounts can carry up to eight decimal places."
+  ],
+  "moneyReceipt": [
+    "单笔净实付超过 500 元，可在透明账单登记开票。已结算的邀请返佣可在「邀请返佣」转入自己的 OneBridge 可用余额。",
+    "For a single net payment above CNY 500, register an invoice request in the ledger. Under Referrals, you can transfer settled credit to your available OneBridge balance."
+  ],
+  "recoveryManual": [
+    "手动接入时，退出工具，把自己备份的配置放回原路径，再重启验证。若接入前没有该配置文件，只移除本次新增的配置项。",
+    "For a manual setup, quit the tool, restore your backup to its original path and restart. If the file did not exist before setup, remove just the entries you added."
+  ],
+  "recoverySupport": [
+    "在「设备与密钥」吊销停用设备的密钥。联系支持时附上请求 ID。请妥善保管设备密钥和验证码。",
+    "Revoke keys for retired devices in Devices & Keys. Include the request ID when contacting support. Keep device keys and verification codes private."
+  ],
+  "claudeInstall": [
+    "安装 Claude Code 后，在终端运行 claude 开始使用。",
+    "Once installed, run claude in a terminal to get started."
+  ],
+  "codexInstall": [
+    "安装命令行后运行 codex。桌面应用可从下方入口单独安装。",
+    "After installing the CLI, run codex. Use the desktop app link below if you prefer a window."
+  ],
+  "buddyMac": [
+    "在苹果菜单的「关于本机」确认芯片，选择 Apple Silicon 或 Intel 安装包。",
+    "Check the chip in About This Mac, then choose Apple Silicon or Intel on the download page."
+  ],
+  "buddyWin": [
+    "在「设置 → 系统 → 系统信息」确认系统类型，再选择匹配的 Windows 安装包。",
+    "Open Settings → System → About, check System type and choose the matching Windows installer."
+  ],
+  "plannedRate": [
+    "规划参考",
+    "Planned"
+  ],
+  "standardHours": [
+    "标准时段",
+    "Standard hours"
+  ],
+  "peakHours": [
+    "工作日 09–12、14–18（上海）",
+    "Weekdays 09–12, 14–18 (Shanghai)"
   ]
 }

@@ -71,7 +71,9 @@ try {
   await windowView.locator('[data-request]').getByText('¥0.00854400',{exact:true}).waitFor();
   await press('#mock-btn-simple');
   await windowView.getByRole('heading',{name:'WorkBuddy'}).waitFor();
-  for (const [id,rate,read] of [["claude-fable-5-2",20,.5],["claude-opus-5-5",10,.5],["gpt-6.2-astra",3.2,.16],["gemini-4-neon",3.9,.195],["grok-4.7",1.08,.27]]) {
+  const estimates = [["gpt-6.2-astra",3.2,.16],["gpt-6.1-terra",.4,.02],["deepseek-v4.1-flash",1,.02]];
+  assert.deepEqual(await page.locator('[data-model]').evaluateAll(nodes=>nodes.map(n=>n.dataset.model)),estimates.map(row=>row[0]));
+  for (const [id,rate,read] of estimates) {
     await press('[data-model="'+id+'"]');
     for(const key of ["Home","End"]){
       await page.locator("#calc-m-slider").focus();await page.keyboard.press(key);
@@ -85,7 +87,7 @@ try {
   await press('[data-faq-idx="1"]');
   assert.ok(await page.locator('[data-faq-idx="1"] + div').isVisible());
   await press('[data-faq-idx="1"]');assert.equal(await page.locator('[data-faq-idx="1"] + div').count(),0);
-  checked.push("language persistence, both desktop modes, five model estimates at both slider limits, FAQ");
+  checked.push("language persistence, both desktop modes, three directory-verified model estimates at both slider limits, FAQ");
 
   for (const id of ["btn-status","btn-cta-support","btn-open-privacy","btn-open-terms"]) {
     await press("#"+id);assert.ok(!await folded());await page.keyboard.press("Escape");assert.ok(await folded());

@@ -34,6 +34,7 @@ async function asset(name, extension, bytes) {
 }
 
 await mkdir(assets, { recursive: true });
+await copyFile(join(here, "architecture.svg"), join(assets, "architecture.svg"));
 await buildWindow(join(assets,"window"));
 const consoleDir=join(assets,"console");
 await mkdir(consoleDir,{recursive:true});
@@ -60,7 +61,13 @@ await copyFile(require.resolve("lucide/LICENSE"), join(assets, "lucide-LICENSE.t
 await cp(join(here, "fonts"), join(assets, "fonts"), { recursive: true });
 
 function wireEntries(html) {
-  let page = replaceOnce(html,"/* published reference rates */ []",JSON.stringify(prices.models));
+  const estimates = prices.models.filter(m => m.estimate === true);
+  const buttons = [...html.matchAll(/<button[^>]+data-model="([^"]+)"[^>]*>([^<]+)<\/button>/g)];
+  if (!estimates.length || buttons.length !== estimates.length ||
+      buttons.some((m, i) => m[1] !== estimates[i].id || m[2] !== estimates[i].name)) {
+    throw new Error("Calculator choices differ from the verified price list");
+  }
+  let page = replaceOnce(html,"/* published reference rates */ []",JSON.stringify(estimates));
   // Keep the summary modal and its copy. Its existing title also links to the full policy.
   page = replaceOnce(page, '<div class="font-heading text-lg font-bold text-charcoal-950">${title}</div>',
     '<div class="font-heading text-lg font-bold text-charcoal-950" role="link" tabindex="0" data-policy-link="/${type}">${title}</div>');
