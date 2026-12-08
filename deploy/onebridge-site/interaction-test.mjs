@@ -64,7 +64,7 @@ try {
 
   await press("#btn-lang-toggle"); await press('[data-land-lang="en"]');
   assert.equal(await page.locator("html").getAttribute("lang"),"en");
-  await page.reload({waitUntil:"load"});await eqText("#lang-toggle-label","English");
+  await page.reload({waitUntil:"load"});await eqText("#lang-toggle-label","EN");
   const preview=page.locator('#desktop-mockup');
   const windowView=preview.frameLocator('iframe');
   await press('#mock-btn-pro');
@@ -115,7 +115,7 @@ try {
   await open("/?lang=zh");
   assert.equal(await page.locator("footer #btn-status").count(),1);assert.ok(await page.locator("#btn-header-console").isHidden());
   assert.ok(await page.locator("#btn-header-signup").isVisible());
-  await press("#btn-lang-toggle");await press('[data-land-lang="en"]');await eqText("#lang-toggle-label","English");
+  await press("#btn-lang-toggle");await press('[data-land-lang="en"]');await eqText("#lang-toggle-label","EN");
   await press("#mock-btn-pro");await press('[data-model="gpt-6.2-astra"]');await press('[data-faq-idx="1"]');
   checked.push("independent bilingual policy routes, original mobile breakpoints and interactions");
   assert.deepEqual(errors,[]);

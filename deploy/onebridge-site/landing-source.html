@@ -105,37 +105,37 @@
 
   <!-- Editorial Top Header -->
   <header id="site-header" class="sticky top-0 z-40 editorial-header">
-    <div class="max-w-7xl mx-auto h-16 px-2 min-[430px]:px-3 sm:px-5 lg:px-8 flex items-center gap-1 min-[430px]:gap-2 sm:gap-4 whitespace-nowrap">
-      <a href="#top" aria-label="OneBridge" class="whitespace-nowrap shrink-0 flex items-center gap-1 min-[430px]:gap-2 sm:gap-3">
+    <div class="max-w-7xl mx-auto h-16 px-2 min-[430px]:px-3 sm:px-5 md:px-2 lg:px-8 flex items-center gap-1 min-[430px]:gap-2 sm:gap-4 md:gap-1 lg:gap-4 whitespace-nowrap">
+      <a href="#top" aria-label="OneBridge" class="whitespace-nowrap shrink-0 flex items-center gap-1 min-[430px]:gap-2 sm:gap-3 md:gap-1 lg:gap-3">
         <span id="nav-logo-slot" class="inline-flex items-center justify-center"></span>
         <span class="hidden min-[390px]:inline font-heading font-bold text-[16px] min-[430px]:text-[19px] tracking-[-0.02em] text-charcoal-950">OneBridge</span>
       </a>
 
       <nav id="site-navigation" aria-label="主导航" data-i18n-aria="nav.landmark" class="relative order-last flex shrink-0 items-center gap-3 md:order-none md:mx-auto text-[14.5px] font-medium text-charcoal-500">
-        <div id="site-nav-inline" class="hidden md:flex items-center gap-4 xl:gap-5">
-          <a href="#why" data-i18n="nav.why" class="whitespace-nowrap shrink-0 hidden xl:block hover:text-charcoal-950">核心优势</a>
-          <a href="#desktop" data-i18n="nav.desktop" class="whitespace-nowrap shrink-0 hidden xl:block hover:text-charcoal-950">客户端预览</a>
-          <a href="#pricing" data-i18n="nav.pricing" class="whitespace-nowrap shrink-0 hidden xl:block hover:text-charcoal-950">透明价目</a>
-          <a href="#faq" data-i18n="nav.faq" class="whitespace-nowrap shrink-0 hidden xl:block hover:text-charcoal-950">常见问题</a>
+        <div id="site-nav-inline" class="hidden md:flex items-center gap-5 lg:gap-7">
+          <a href="#why" data-i18n="nav.why" class="whitespace-nowrap shrink-0 hover:text-charcoal-950">特性</a>
+          <a href="#desktop" data-i18n="nav.desktop" class="whitespace-nowrap shrink-0 hover:text-charcoal-950">预览</a>
+          <a href="#pricing" data-i18n="nav.pricing" class="whitespace-nowrap shrink-0 hover:text-charcoal-950">价目</a>
+          <a href="#faq" data-i18n="nav.faq" class="whitespace-nowrap shrink-0 hover:text-charcoal-950">FAQ</a>
           <span aria-hidden="true" class="block h-4 border-l border-cream-300"></span>
-          <a href="/guide" data-nav-primary data-i18n="nav.guide" class="whitespace-nowrap shrink-0 hover:text-charcoal-950">用户手册</a>
-          <a href="/downloads" data-nav-primary data-i18n="nav.downloads" class="whitespace-nowrap shrink-0 hover:text-charcoal-950">下载中心</a>
+          <a href="/guide" data-i18n="nav.guide" class="whitespace-nowrap shrink-0 hover:text-charcoal-950">手册</a>
+          <a href="/downloads" data-i18n="nav.downloads" class="whitespace-nowrap shrink-0 hover:text-charcoal-950">下载</a>
         </div>
-        <button id="btn-site-nav" type="button" aria-label="导航菜单" data-i18n-aria="nav.menu" aria-controls="site-nav-menu" aria-expanded="false" class="whitespace-nowrap shrink-0 inline-flex h-9 min-w-9 items-center justify-center gap-1 rounded-lg px-2 hover:bg-cream-100 hover:text-charcoal-950 md:order-first xl:hidden">
-          <i data-lucide="menu" class="w-4 h-4" aria-hidden="true"></i><span class="hidden md:inline" data-i18n="nav.more">更多</span>
+        <button id="btn-site-nav" type="button" aria-label="导航菜单" data-i18n-aria="nav.menu" aria-controls="site-nav-menu" aria-expanded="false" class="whitespace-nowrap shrink-0 inline-flex h-9 min-w-9 items-center justify-center gap-1 rounded-lg px-2 hover:bg-cream-100 hover:text-charcoal-950 md:hidden">
+          <i data-lucide="menu" class="w-4 h-4" aria-hidden="true"></i>
         </button>
-        <div id="site-nav-menu" class="hidden absolute right-0 top-full mt-2 w-44 rounded-2xl border border-cream-200 bg-white p-1.5 shadow-lg md:left-0 md:right-auto xl:!hidden">
+        <div id="site-nav-menu" class="hidden absolute right-0 top-full mt-2 w-44 rounded-2xl border border-cream-200 bg-white p-1.5 shadow-lg md:!hidden">
           <div id="site-nav-destinations"></div>
         </div>
       </nav>
 
-      <div class="ml-auto flex shrink-0 items-center gap-1 sm:gap-2 md:ml-0">
+      <div class="ml-auto flex shrink-0 items-center gap-1 sm:gap-2 md:ml-0 md:gap-0.5 lg:gap-2">
 
         <div class="relative">
-          <button id="btn-lang-toggle" type="button" class="whitespace-nowrap shrink-0 inline-flex h-9 min-w-9 justify-center items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-lg text-[13.5px] font-medium text-charcoal-700 hover:text-charcoal-950 hover:bg-cream-100" aria-label="切换语言" data-i18n-aria="nav.language" aria-controls="landing-lang-menu" aria-expanded="false">
+          <button id="btn-lang-toggle" type="button" class="whitespace-nowrap shrink-0 inline-flex h-9 min-w-9 justify-center items-center gap-1.5 px-2 sm:px-2.5 md:gap-1 md:px-0.5 lg:gap-1.5 lg:px-2.5 py-1.5 rounded-lg text-[13.5px] font-medium text-charcoal-700 hover:text-charcoal-950 hover:bg-cream-100" aria-label="切换语言" data-i18n-aria="nav.language" aria-controls="landing-lang-menu" aria-expanded="false">
             <i data-lucide="globe" class="w-4 h-4 text-charcoal-700"></i>
-            <span id="lang-toggle-label" class="hidden min-[360px]:inline">简体中文</span>
-            <i data-lucide="chevron-down" class="hidden sm:block w-3.5 h-3.5 text-charcoal-400"></i>
+            <span id="lang-toggle-label" class="inline">中文</span>
+            <i data-lucide="chevron-down" class="block w-3.5 h-3.5 text-charcoal-400"></i>
           </button>
           <div id="landing-lang-menu" class="lang-menu hidden">
             <button data-land-lang="zh" type="button" class="whitespace-nowrap shrink-0 no-scale w-full text-left px-3 py-2 rounded-xl text-xs flex items-center justify-between"></button>
@@ -144,8 +144,8 @@
         </div>
 
         <button id="btn-header-console" data-member hidden type="button" data-i18n="nav.console" class="whitespace-nowrap shrink-0 inline-flex items-center gap-1 px-3 sm:px-4 py-2 rounded-xl text-[14px] font-semibold btn-primary">进入控制台</button>
-        <button id="btn-header-login" data-guest hidden type="button" data-i18n="nav.login" class="whitespace-nowrap shrink-0 inline-flex px-1.5 sm:px-2.5 py-1.5 rounded-lg text-[14px] font-medium text-charcoal-950 hover:bg-cream-100">登录</button>
-        <button id="btn-header-signup" data-guest hidden type="button" data-i18n="nav.signup" class="whitespace-nowrap shrink-0 inline-flex px-2.5 sm:px-4 py-2 rounded-xl text-[13.5px] font-semibold btn-primary">免费注册</button>
+        <button id="btn-header-login" data-guest hidden type="button" data-i18n="nav.login" class="whitespace-nowrap shrink-0 inline-flex px-1.5 sm:px-2.5 md:px-1 lg:px-2.5 py-1.5 rounded-lg text-[14px] font-medium text-charcoal-950 hover:bg-cream-100">登录</button>
+        <button id="btn-header-signup" data-guest hidden type="button" data-i18n="nav.signup" class="whitespace-nowrap shrink-0 inline-flex px-2.5 sm:px-4 md:px-2 lg:px-4 py-2 rounded-xl text-[13.5px] font-semibold btn-primary">免费注册</button>
       </div>
     </div>
   </header>
@@ -527,8 +527,8 @@
           <span class="w-1.5 h-1.5 rounded-full bg-tealcta-500"></span>
           <span data-i18n="nav.status">99.98% 在线</span>
         </button>
-        <a href="/guide" data-i18n="nav.guide">用户手册</a>
-        <a href="/downloads" data-i18n="nav.downloads">下载中心</a>
+        <a href="/guide" data-i18n="footer.guide">用户手册</a>
+        <a href="/downloads" data-i18n="footer.downloads">下载中心</a>
         <a href="/pricing" data-i18n="nav.rates">OneBridge 官方价目表</a>
         <button id="btn-open-privacy" type="button" data-i18n="footer.privacy" class="hover:text-charcoal-950">隐私政策</button>
         <button id="btn-open-terms" type="button" data-i18n="footer.terms" class="hover:text-charcoal-950">服务条款</button>
@@ -566,14 +566,14 @@
 
     const I18N = {
       zh: {
-        'nav.guide': '用户手册', 'nav.downloads': '下载中心', 'nav.rates': 'OneBridge 官方价目表',
+        'footer.guide': '用户手册', 'footer.downloads': '下载中心', 'nav.guide': '手册', 'nav.downloads': '下载', 'nav.rates': 'OneBridge 官方价目表',
         pageTitle: 'OneBridge — 直连全球顶级 AI | 3 秒接通你的编程工具',
-        'nav.landmark': '主导航', 'nav.menu': '导航菜单', 'nav.more': '更多', 'nav.language': '切换语言',
-        'nav.why': '核心优势',
-        'nav.desktop': '客户端预览',
-        'nav.pricing': '透明价目',
+        'nav.landmark': '主导航', 'nav.menu': '导航菜单', 'nav.language': '切换语言',
+        'nav.why': '特性',
+        'nav.desktop': '预览',
+        'nav.pricing': '价目',
         'nav.quickstart': '快速上手',
-        'nav.faq': '常见问题',
+        'nav.faq': 'FAQ',
         'nav.status': '99.98% 在线',
         'nav.console': '进入控制台',
         'nav.login': '登录',
@@ -751,11 +751,11 @@
         }
       },
       en: {
-        'nav.guide': 'User guide', 'nav.downloads': 'Downloads', 'nav.rates': 'Official pricing',
+        'footer.guide': 'User guide', 'footer.downloads': 'Downloads', 'nav.guide': 'Guide', 'nav.downloads': 'Downloads', 'nav.rates': 'Official pricing',
         pageTitle: 'OneBridge — Direct Access to Frontier AI | Wire Your Dev Tools in 3s',
-        'nav.landmark': 'Main navigation', 'nav.menu': 'Navigation menu', 'nav.more': 'More', 'nav.language': 'Switch language',
-        'nav.why': 'Why OneBridge',
-        'nav.desktop': 'App preview',
+        'nav.landmark': 'Main navigation', 'nav.menu': 'Navigation menu', 'nav.language': 'Switch language',
+        'nav.why': 'Features',
+        'nav.desktop': 'Preview',
         'nav.pricing': 'Pricing',
         'nav.quickstart': 'Quickstart',
         'nav.faq': 'FAQ',
@@ -1058,7 +1058,7 @@
       });
 
       const langLabel = document.getElementById('lang-toggle-label');
-      if (langLabel) langLabel.textContent = state.lang === 'zh' ? '简体中文' : 'English';
+      if (langLabel) langLabel.textContent = state.lang === 'zh' ? '中文' : 'EN';
       document.querySelectorAll('[data-land-lang]').forEach(btn => {
         const code = btn.getAttribute('data-land-lang');
         const label = code === 'zh' ? '简体中文' : 'English';
@@ -1251,7 +1251,6 @@
     document.querySelectorAll('#site-nav-inline a').forEach(item => {
       const link = item.cloneNode(true);
       link.className = 'shrink-0 whitespace-nowrap block rounded-lg px-3 py-2 hover:bg-cream-100 hover:text-charcoal-950';
-      if (item.hasAttribute('data-nav-primary')) link.classList.add('md:hidden');
       if (item.dataset.i18n === 'nav.guide') link.classList.add('mt-1','border-t','border-cream-200');
       navDestinations.append(link);
     });
@@ -1273,7 +1272,7 @@
     document.getElementById('site-header').addEventListener('focusout', event => {
       if (!event.currentTarget.contains(event.relatedTarget)) closeHeaderMenus();
     });
-    matchMedia('(min-width: 1280px)').addEventListener('change', closeHeaderMenus);
+    matchMedia('(min-width: 768px)').addEventListener('change', closeHeaderMenus);
     const landLangMenu = document.getElementById('landing-lang-menu');
     landLangMenu.querySelectorAll('[data-land-lang]').forEach(btn => {
       btn.addEventListener('click', () => {

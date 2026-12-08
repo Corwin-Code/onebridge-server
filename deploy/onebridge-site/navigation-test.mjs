@@ -10,7 +10,7 @@ const { values } = parseArgs({options:{dir:{type:'string'},target:{type:'string'
 if (Boolean(values.dir) === Boolean(values.target)) throw new Error('Supply either --dir or --target');
 const origin = values.target ? new URL(values.target).origin : 'https://onebridge.site';
 const browser = await chromium.launch({executablePath:values.browser,headless:true});
-const widths = [320,360,375,389,390,414,640,767,768,853,900,960,1024,1152,1279,1280,1440];
+const widths = [320,360,375,389,390,414,640,767,768,769,800,853,900,960,1024,1152,1180,1260,1279,1280,1440];
 const downloads = [
   'https://claude.ai/api/desktop/darwin/universal/dmg/latest/redirect',
   'https://claude.ai/api/desktop/win32/x64/setup/latest/redirect',
@@ -70,7 +70,7 @@ try {
             (i>0 && r.left<controls[i-1].right-1));
           return {inline:inline.length,multiline,overflow};
         });
-        assert.deepEqual(measurements,{inline:width>=1280?6:width>=768?2:0,multiline:[],overflow:false},lang+' '+width+' '+(member?'member':'guest')+' '+JSON.stringify(measurements));
+        assert.deepEqual(measurements,{inline:width>=768?6:0,multiline:[],overflow:false},lang+' '+width+' '+(member?'member':'guest')+' '+JSON.stringify(measurements));
         const header=page.locator('#site-header');
         assert.equal(await header.locator('#btn-header-console').isVisible(),member);
         assert.equal(await header.locator('#btn-header-login').isVisible(),!member);
@@ -78,12 +78,7 @@ try {
         assert.equal(await header.locator('#btn-status').count(),0);
         assert.deepEqual(await page.locator('#site-nav-inline a').evaluateAll(a=>a.map(x=>x.getAttribute('href'))),['#why','#desktop','#pricing','#faq','/guide','/downloads']);
         assert.ok(await header.locator('a,button').evaluateAll(items=>items.every(el=>el.classList.contains('whitespace-nowrap') && el.classList.contains('shrink-0'))));
-        if (width<1280) {
-          if (width>=768) {
-            const trigger=await menu.boundingBox();
-            const crossPage=await header.locator('a[href="/guide"]').first().boundingBox();
-            assert.ok(trigger.x+trigger.width<=crossPage.x,'chapter menu precedes cross-page links');
-          }
+        if (width<768) {
           await menu.click();
           assert.equal(await menu.getAttribute('aria-expanded'),'true');
           assert.equal(await destinations.count(),6);
@@ -99,11 +94,21 @@ try {
           assert.ok(await menu.evaluate(b=>b===document.activeElement));
         } else {
           assert.ok(await menu.isHidden());
-          assert.equal(await destinations.count(),6);
+          assert.ok(await panel.isHidden());
+          assert.deepEqual(await destinations.allTextContents(),lang==='zh'?['特性','预览','价目','FAQ','手册','下载']:['Features','Preview','Pricing','FAQ','Guide','Downloads']);
+          assert.equal(await header.locator('#lang-toggle-label').innerText(),lang==='zh'?'中文':'EN');
         }
         checked++;
       }
     }
+    await page.setViewportSize({width:767,height:844});
+    await menu.click();
+    await page.setViewportSize({width:768,height:844});
+    await page.waitForFunction(()=>document.getElementById('btn-site-nav').getAttribute('aria-expanded')==='false');
+    assert.ok(await panel.isHidden());
+    await page.locator('#btn-lang-toggle').click();
+    assert.deepEqual(await page.locator('#landing-lang-menu button').allTextContents(),['简体中文','English']);
+    await page.keyboard.press('Escape');
     await page.setViewportSize({width:390,height:844});
     await page.goto(origin+'/downloads?lang='+lang);
     const card=page.locator('#claude-desktop-download');
@@ -149,14 +154,16 @@ try {
       await writeFile(resolve(values.screenshots,name+'.png'),Buffer.from(shot.data,'base64'));
     } finally { await client.detach(); }
   };
-  for (const [width,height] of [[1280,800],[1440,900],[390,844]]) {
+  for (const [width,height] of [[1024,768],[1180,800],[1280,800],[1440,900],[390,844]]) {
     await page.setViewportSize({width,height});
     for (member of [false,true]) {
       await page.goto(origin+'/?lang=zh');
       await page.waitForFunction(role=>document.documentElement.dataset.session===role,member?'member':'guest');
       await page.evaluate(()=>document.fonts.ready);
       await capture(page.locator('#site-header'),width+'-nav-'+(member?'member':'guest'));
+      if ([1024,1180,1440].includes(width)) await capture(page,width+'-home-'+(member?'member':'guest'));
     }
+    if (width===1024 || width===1180) continue; // These two sizes cover the desktop header with a browser sidebar.
     await page.locator('#desktop').scrollIntoViewIfNeeded();
     const frame=page.frameLocator('#desktop-example');
     for (const name of ['Claude Code','Codex (CLI / Desktop)','WorkBuddy']) {
@@ -256,7 +263,8 @@ try {
       assert.deepEqual(await display.evaluate(()=>[innerWidth,devicePixelRatio]),[size.width,scale]);
       await display.locator('#page-preloader').waitFor({state:'hidden'});
       await display.evaluate(()=>document.fonts.ready);
-      assert.equal(await display.locator('#site-nav-inline a:visible').count(),2);
+      assert.equal(await display.locator('#site-nav-inline a:visible').count(),6);
+      assert.ok(await display.locator('#btn-site-nav').isHidden());
       const fits=await display.locator('#site-header').evaluate(header=>{
         const items=[...header.querySelectorAll(':scope > div > a,#site-nav-inline a,button')].filter(el=>el.offsetWidth);
         const boxes=items.map(el=>el.getBoundingClientRect()).sort((a,b)=>a.x-b.x);
