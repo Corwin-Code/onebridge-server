@@ -137,6 +137,12 @@ try {
     const chapterTitle = lang==='zh'?'5. 进阶：接入 Claude 桌面端（Developer Mode）':'5. Advanced: Claude Desktop (Developer Mode)';
     assert.equal(await desktopChapter.locator('h2').innerText(), chapterTitle);
     assert.equal(await page.locator('#toc-nav [aria-current="location"]').innerText(), chapterTitle);
+    const guideDownload = desktopChapter.getByRole('link', {name: lang === 'zh' ? '下载 Claude 桌面端' : 'Download Claude Desktop', exact:true});
+    assert.equal(await guideDownload.getAttribute('href'), 'https://claude.com/download');
+    assert.equal(await guideDownload.getAttribute('target'), '_blank');
+    assert.ok(await guideDownload.evaluate(link =>
+      link.previousElementSibling?.matches('p.doc-prose') && link.nextElementSibling?.matches('ol')
+    ), 'The official installer link precedes the configuration steps');
     assert.equal(await desktopChapter.locator('li').count(),3);
     assert.match(await desktopChapter.locator('pre').innerText(),/API Key +: <[^>]+>/);
     for (const value of ['ANTHROPIC_BASE_URL','Apply Changes','claude_desktop_config.json','https://api.onebridge.site']) assert.ok((await desktopChapter.innerText()).includes(value));
