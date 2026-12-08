@@ -29,10 +29,12 @@ def scan(root):
             continue
         count += 1
         text = f.read_text(encoding="utf-8")
+        if "Deployment and Operation Compliance Acknowledgment" in text or "ADMIN_COMPLIANCE_ACK_REQUIRED" in text:
+            raise ValueError(f"self-hosted console gate in {relative}")
         # Privileged Vue resources have separate entry points. The ordinary console
         # renderer, website, desktop and shared Vue chunks must all pass this check.
         privileged = relative.startswith("assets/") and re.match(
-            r"(?:admin-locale-(?:zh|en)|admin-compliance-document|SettingsView)-[A-Za-z0-9_-]+\.js$", f.name)
+            r"(?:admin-locale-(?:zh|en)|SettingsView)-[A-Za-z0-9_-]+\.js$", f.name)
         if not privileged and PUBLIC_WORDS.search(text):
             raise ValueError(f"internal operating terminology in {relative}")
         for name, pattern in PATTERNS.items():

@@ -150,23 +150,6 @@ apiClient.interceptors.response.use(
         })
       }
 
-      if (status === 423 && apiData.code === 'ADMIN_COMPLIANCE_ACK_REQUIRED') {
-        try {
-          window.dispatchEvent(new CustomEvent('admin-compliance-required', {
-            detail: apiData.metadata || {}
-          }))
-        } catch {
-          // ignore event failures
-        }
-
-        return Promise.reject({
-          status,
-          code: apiData.code,
-          message: apiData.message || error.message,
-          metadata: apiData.metadata,
-        })
-      }
-
       // A wrong one-time code belongs to this form. It cannot expire an existing browser session.
       if (status === 401 && url === '/client/auth/email/verify') {
         return Promise.reject({status, reason: apiData.reason, message: apiData.message})
