@@ -74,6 +74,7 @@ node deploy/onebridge-site/compare-surfaces.cjs --site "$SITE_DIST" --desktop "$
 
 - 官网和 API 域名的首页与合规页均应直接返回 200。旧入口 `/home` 永久跳转至官网。官网的 `/guide`、`/pricing`、`/downloads` 提供双语内容。
 - 官网向 API 域名的专属会话页面询问登录状态。仅该页面允许官网嵌入，仅向来源匹配的父窗口返回布尔值。账户详情、设备密钥和会话令牌始终留在 API 域名。首屏及等待登录状态时，主按钮进入控制台。收到访客状态后才显示登录与注册入口。
+- 发布前用 `session-frame-test.mjs` 加载 Vue 生产构建的 `/session-status.html`。检查访客、会员和令牌过期后续期三种情况，确认该页只加载同源会话脚本。其 CSP 禁止样式与外站脚本，HTTP 客户端须独立打包，避免引入控制台样式或支付 SDK。
 - 注册首先读取服务端支持的登录方式。邮箱验证、注册开放策略、邀请码、频率限制与已开启的 TOTP 共同生效。账号资料和安全偏好沿用已登录控制台的个人设置页。
 - `reference-prices.json` 保存按采购目录两倍换算的人民币参考报价。运维私有记录保存获价时间、计价单位和分组限制。首页估算器只纳入目录和单价均有核验记录的型号。仅有价格的型号在完整价目表列为规划参考。可用模型、真实结算与逐笔账单使用实际开通线路的不可变价目。只有报价而缺少用量回执的线路须继续暂停。
 - 签名 DMG 和经过 Authenticode 验证的 NSIS 安装程序 经对应系统安装、签名、公证（macOS）与 SHA-256 复核后，原子放入站点卷的 `installers/OneBridge-macOS-universal.dmg` 或 `installers/OneBridge-windows-x64.exe`。在同目录最后原子替换 `manifest.json`，以完整下载路径为键记录已签名文件的 `sha256` 和字节数 `bytes`。页面核对文件存在、字节数和下载响应头才开放该系统入口。签名包就绪前显示网页控制台和手动接入指南。WorkBuddy 安装入口指向官网的稳定下载页。工具安装入口来自各工具官方文档与包管理器。Claude 桌面端单列 macOS Universal、Windows x64 与 ARM64 的官方滚动下载入口，同时提供 Microsoft Store 和 macOS Homebrew。Claude Code 命令行单列安装说明。发布前从 [Claude 官方下载页](https://claude.com/download) 和 [Homebrew 桌面应用条目](https://formulae.brew.sh/cask/claude) 核对链接。

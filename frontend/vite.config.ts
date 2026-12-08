@@ -117,6 +117,9 @@ export default defineConfig(({ mode }) => {
           if (id.includes('/docs/onebridge/admin-compliance.')) return 'admin-compliance-document'
 
           if (id.includes('node_modules')) {
+            // The public session iframe refreshes credentials using Axios under a script-only CSP.
+            if (id.includes('/axios/')) return 'vendor-http'
+
             // Vue 核心库
             if (
               id.includes('/vue/') ||
