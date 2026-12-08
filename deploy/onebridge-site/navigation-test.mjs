@@ -121,7 +121,11 @@ try {
     await page.locator('[data-select-tool="claude"]').click();
     assert.ok(await page.locator('#t-open-official').getAttribute('href').then(url => url.startsWith('https://')));
     const chapterLink = page.locator('#tool-panel a[href="/guide#claude-desktop"]');
+    const downloadLink = page.locator('#tool-panel a[href="https://claude.com/download"]');
+    assert.equal(await downloadLink.innerText(), lang === 'zh' ? '下载 Claude 桌面端' : 'Download Claude Desktop');
+    assert.equal(await downloadLink.getAttribute('target'), '_blank');
     assert.ok(await chapterLink.isVisible());
+    assert.ok(await chapterLink.evaluate(link => link.previousElementSibling?.href === 'https://claude.com/download'));
     await Promise.all([page.waitForURL(/\/guide#claude-desktop$/),chapterLink.click()]);
     const desktopChapter = page.locator('article#claude-desktop');
     const chapterTitle = lang==='zh'?'5. 进阶：接入 Claude 桌面端（Developer Mode）':'5. Advanced: Claude Desktop (Developer Mode)';
@@ -132,8 +136,10 @@ try {
     for (const value of ['ANTHROPIC_BASE_URL','Apply Changes','claude_desktop_config.json','https://api.onebridge.site']) assert.ok((await desktopChapter.innerText()).includes(value));
     await page.goBack();
     await page.locator('[data-select-tool="codex"]').click();
+    assert.equal(await downloadLink.count(),0);
     assert.equal(await chapterLink.count(),0);
     await page.locator('[data-select-tool="workbuddy"]').click();
+    assert.equal(await downloadLink.count(),0);
     assert.equal(await chapterLink.count(),0);
     await page.locator('#btn-lang').click();
     assert.deepEqual(await page.locator('#lang-menu [data-lang] span:first-child').allTextContents(), ['简体中文','English']);

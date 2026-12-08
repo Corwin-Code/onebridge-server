@@ -157,7 +157,8 @@
 
     const I18N = {
       zh: {
-        'tools.claudeDesktopGuide': '需要使用 Claude 桌面端？查看 Developer Mode 手动配置指南 →',
+        'tools.claudeDesktopDownload': '下载 Claude 桌面端',
+        'tools.claudeDesktopGuide': 'Developer Mode 手动配置指南 →',
         'nav.console': '进入控制台', 'app.platforms': '桌面端', 'app.pending': '桌面端签名安装包即将开放下载。',
         'nav.why': '核心优势', 'nav.desktop': '客户端预览', 'nav.pricing': '透明价目', 'nav.guide': '用户手册', 'nav.downloads': '下载中心', 'nav.login': '登录', 'nav.signup': '免费注册',
         'hero.title': '下载中心', 'hero.sub': '安装 OneBridge 桌面客户端与配套 AI 开发工具，自动写入本地原生配置。',
@@ -177,7 +178,8 @@
         cfgTitle: 'OneBridge 自动写入的配置', cfgNoteTitle: '接入说明', officialSite: '访问官方主页'
       },
       en: {
-        'tools.claudeDesktopGuide': 'Need Claude Desktop? See the Developer Mode setup guide →',
+        'tools.claudeDesktopDownload': 'Download Claude Desktop',
+        'tools.claudeDesktopGuide': 'Developer Mode setup guide →',
         'nav.console': 'Open console', 'app.platforms': 'Desktop', 'app.pending': 'Signed desktop installers will be available soon.',
         'nav.why': 'Why OneBridge', 'nav.desktop': 'App Preview', 'nav.pricing': 'Pricing', 'nav.guide': 'User Guide', 'nav.downloads': 'Downloads', 'nav.login': 'Sign in', 'nav.signup': 'Sign up',
         'hero.title': 'Downloads', 'hero.sub': 'Install OneBridge Desktop and companion AI coding tools with automatic native configuration.',
@@ -333,7 +335,11 @@
               <div class="pt-3 border-t border-cream-200 space-y-1.5">
                 <div class="text-xs font-semibold text-charcoal-700">${d.cfgNoteTitle}</div>
                 <p class="text-[13.5px] text-charcoal-500 leading-[1.75]">${state.lang === 'zh' ? tool.noteZh : tool.noteEn}</p>
-                ${state.toolId === 'claude' ? `<a href="/guide#claude-desktop" class="inline-block text-xs font-medium text-tealcta-700 hover:underline">${d['tools.claudeDesktopGuide']}</a>` : ''}
+                ${state.toolId === 'claude' ? `
+                  <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-medium text-tealcta-700">
+                    <a href="https://claude.com/download" target="_blank" rel="noopener noreferrer" class="hover:underline">${d['tools.claudeDesktopDownload']}</a>
+                    <a href="/guide#claude-desktop" class="hover:underline">${d['tools.claudeDesktopGuide']}</a>
+                  </div>` : ''}
               </div>
             </div>
             <a id="t-open-official" href="${tool.url}" target="_blank" rel="noopener noreferrer" class="w-full py-2.5 px-4 rounded-xl btn-outline text-xs font-semibold inline-flex items-center justify-center gap-1.5"><span>${d.officialSite}</span><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-external-link w-3.5 h-3.5 text-charcoal-400" aria-hidden="true"><path d="M15 3h6v6"></path><path d="M10 14 21 3"></path><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path></svg></a>
