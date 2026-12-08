@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="170" viewBox="0 0 960 170" fill="none">
+  <rect width="960" height="170" rx="22" fill="#FFFFFF" stroke="#E8E6DF"/>
+  <rect x="22" y="42" width="242" height="86" rx="16" fill="#F4F3EE" stroke="#DDDAD0"/>
+  <text x="143" y="78" text-anchor="middle" fill="#141413" font-family="sans-serif" font-size="15" font-weight="700">Claude Code / Codex / WorkBuddy</text>
+  <text x="143" y="102" text-anchor="middle" fill="#6E6D68" font-family="monospace" font-size="12">0600 Native Config</text>
+  <path d="M264 85 H364" stroke="#0F766E" stroke-width="2.5" stroke-dasharray="6 5"/>
+  <circle cx="364" cy="85" r="4.5" fill="#0F766E"/>
+  <rect x="372" y="34" width="216" height="102" rx="18" fill="#141413"/>
+  <text x="480" y="76" text-anchor="middle" fill="#FAF9F5" font-family="sans-serif" font-size="16" font-weight="700">OneBridge Gateway</text>
+  <text x="480" y="100" text-anchor="middle" fill="#F1C7B5" font-family="monospace" font-size="12">Sticky Cache · 10^-8 Ledger</text>
+  <path d="M588 85 H708" stroke="#D97757" stroke-width="2.5" stroke-dasharray="6 5"/>
+  <circle cx="708" cy="85" r="4.5" fill="#D97757"/>
+  <rect x="716" y="42" width="210" height="86" rx="16" fill="#FDF5F2" stroke="#F1C7B5"/>
+  <text x="821" y="78" text-anchor="middle" fill="#141413" font-family="sans-serif" font-size="15" font-weight="700">Frontier AI Models</text>
+  <text x="821" y="102" text-anchor="middle" fill="#A54E32" font-family="monospace" font-size="12">/v1/messages · /v1/responses</text>
+</svg>

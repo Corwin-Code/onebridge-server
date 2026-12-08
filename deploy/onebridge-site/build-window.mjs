@@ -20,7 +20,7 @@ export async function buildWindow(dest) {
   }
   if (example.source === "illustration") {
     const {models} = JSON.parse(await readFile(join(here, "reference-prices.json"), "utf8"));
-    const band = models.find(model => model.name === example.model)?.bands[0];
+    const band = models.find(model => model.estimate && model.name === example.model)?.bands[0];
     if (!band || example.cache_read_tokens > example.input_tokens) throw Error("Invalid example tariff");
     const counts = [example.input_tokens - example.cache_read_tokens, example.cache_read_tokens, example.output_tokens];
     const rates = [band.input, band.read, band.output];
