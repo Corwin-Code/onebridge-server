@@ -95,7 +95,7 @@ func (s *Store) Conversation(ctx context.Context, actor SupportActor, adminID st
 	if e != nil {
 		return page, e
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		var m SupportMessage
 		if e = rows.Scan(&m.ID, &m.Role, &m.Content, &m.Created); e != nil {
@@ -173,7 +173,7 @@ func (s *Store) SupportInbox(ctx context.Context, offset int) ([]SupportSession,
 	if e != nil {
 		return nil, e
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	list := []SupportSession{}
 	for rows.Next() {
 		var v SupportSession

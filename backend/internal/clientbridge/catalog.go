@@ -82,7 +82,7 @@ func readCatalogDraft(ctx context.Context, tx *sql.Tx) (Catalog[AdminPrice], err
 	if e != nil {
 		return out, e
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		var p AdminPrice
 		if err := rows.Scan(&p.Model, &p.Protocol, pq.Array(&p.Tools), &p.Input, &p.Read, &p.Output, &p.Public, &p.Available, &p.Mean, &p.SuggestedInput, &p.SuggestedRead, &p.SuggestedOutput); err != nil {
@@ -97,7 +97,7 @@ func (s *Store) AdminCatalog(ctx context.Context) (Catalog[AdminPrice], error) {
 	if e != nil {
 		return Catalog[AdminPrice]{}, e
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	return readCatalogDraft(ctx, tx)
 }
 
