@@ -74,13 +74,6 @@ CREATE VIEW ob_effective_routes AS
     LEFT JOIN ob_catalog_tariffs p ON p.base_version=r.tariff_version AND p.pricing_version=c.pricing_version
     WHERE c.model_id IS NULL OR (c.is_public AND p.tariff_version IS NOT NULL) OR (NOT c.is_public AND g.is_exclusive);
 
-CREATE VIEW ob_catalog_candidates AS
-    SELECT t.model AS model_id FROM ob_tariff_versions t
-    UNION SELECT model_id FROM public_pricing_catalog
-    UNION SELECT m FROM groups g CROSS JOIN LATERAL jsonb_array_elements_text(
-        CASE WHEN jsonb_typeof(g.model_allowlist->'models')='array' THEN g.model_allowlist->'models' ELSE '[]'::jsonb END) m
-        WHERE g.deleted_at IS NULL AND m ~ '^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$';
-
 CREATE VIEW ob_catalog_route_costs AS
     SELECT DISTINCT ON(t.model,t.group_id) t.model,t.group_id,
       CASE WHEN (t.source_quote->>'input_per_million') ~ '^[0-9]{1,12}([.][0-9]{1,12})?$'

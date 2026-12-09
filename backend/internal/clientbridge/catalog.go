@@ -56,7 +56,13 @@ func (s *Store) PublicCatalog(ctx context.Context) (Catalog[Price], error) {
 	return result, err
 }
 
-const adminPricesSQL = `WITH meta AS (
+const adminPricesSQL = `WITH candidates(model_id) AS (
+    SELECT model FROM ob_tariff_versions
+    UNION SELECT model_id FROM public_pricing_catalog
+    UNION SELECT m FROM groups g CROSS JOIN LATERAL jsonb_array_elements_text(
+        CASE WHEN jsonb_typeof(g.model_allowlist->'models')='array' THEN g.model_allowlist->'models' ELSE '[]'::jsonb END) m
+        WHERE g.deleted_at IS NULL AND m ~ '^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$'
+), meta AS (
     SELECT t.model AS id,string_agg(DISTINCT t.protocol,' / ' ORDER BY t.protocol) AS protocol,
         array_agg(DISTINCT t.tool ORDER BY t.tool) AS tools,
         bool_or(r.enabled AND NOT g.is_exclusive AND g.status='active' AND g.deleted_at IS NULL AND t.effective_at<=now()
@@ -70,7 +76,7 @@ const adminPricesSQL = `WITH meta AS (
 SELECT m.model_id,coalesce(meta.protocol,p.protocol,''),coalesce(meta.tools,p.tools,ARRAY[]::text[]),
  p.input_price_cny::text,p.cache_read_price_cny::text,p.output_price_cny::text,coalesce(p.is_public,false),
  coalesce(meta.can_publish,false),round(cost.i,6)::text,round(cost.i*2,2)::text,round(cost.c*2,2)::text,round(cost.o*2,2)::text
- FROM ob_catalog_candidates m LEFT JOIN meta ON meta.id=m.model_id LEFT JOIN cost ON cost.model=m.model_id
+ FROM candidates m LEFT JOIN meta ON meta.id=m.model_id LEFT JOIN cost ON cost.model=m.model_id
  LEFT JOIN public_pricing_catalog p USING(model_id) ORDER BY m.model_id`
 
 func readCatalogDraft(ctx context.Context, tx *sql.Tx) (Catalog[AdminPrice], error) {
