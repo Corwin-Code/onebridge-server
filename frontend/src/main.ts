@@ -52,6 +52,11 @@ async function bootstrap() {
 
   await initI18n()
 
+  window.addEventListener('storage', event => {
+    if(event.key==='auth_token' && event.newValue===null && !localStorage.getItem('auth_token') && router.currentRoute.value.meta.requiresAuth) {
+      window.location.replace('/login')
+    }
+  })
   app.use(router)
   app.use(i18n)
 

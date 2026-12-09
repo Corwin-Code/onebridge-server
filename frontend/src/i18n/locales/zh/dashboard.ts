@@ -17,7 +17,7 @@ export default {
     day: '按天',
     hour: '按小时',
     modelDistribution: '模型分布',
-    groupDistribution: '分组使用分布',
+    groupDistribution: '各方案用量',
     platformBreakdown: '按平台拆分',
     platformBreakdownEmpty: '暂无平台用量',
     platformCount: '{count} 个平台',
@@ -34,8 +34,8 @@ export default {
     tokenUsageTrend: 'Token 使用趋势',
     noDataAvailable: '暂无数据',
     model: '模型',
-    group: '分组',
-    noGroup: '无分组',
+    group: '服务方案',
+    noGroup: '无服务方案',
     requests: '请求',
     tokens: 'Token',
     actual: '实际',
@@ -77,7 +77,7 @@ export default {
       clickToCopy: '点击可复制此端点',
       speedTest: '测速',
     },
-    allGroups: '全部分组',
+    allGroups: '全部服务方案',
     allStatus: '全部状态',
     columnSettings: '列设置',
     columnAlwaysVisible: '该列固定显示，不可隐藏',
@@ -102,11 +102,11 @@ export default {
     deleteConfirmMessage: "确定要删除 '{name}' 吗？此操作无法撤销。",
     id: 'ID',
     apiKey: 'API 密钥',
-    group: '分组',
+    group: '服务方案',
     currentConcurrency: '当前并发',
-    noGroup: '无分组',
-    searchGroup: '搜索分组...',
-    noGroupFound: '未找到匹配的分组',
+    noGroup: '无服务方案',
+    searchGroup: '搜索服务方案...',
+    noGroupFound: '未找到匹配的服务方案',
     created: '创建时间',
     copyToClipboard: '复制到剪贴板',
     copied: '已复制！',
@@ -115,7 +115,7 @@ export default {
     disable: '禁用',
     nameLabel: '名称',
     namePlaceholder: '我的 API 密钥',
-    groupLabel: '分组',
+    groupLabel: '服务方案',
     providerLabel: '厂商',
     providers: {
       anthropic: 'Anthropic',
@@ -124,12 +124,12 @@ export default {
       other: '其他'
     },
     providerHints: {
-      anthropic: '选择 Anthropic / Claude 的可用分组',
-      openai: '选择 OpenAI / GPT 的可用分组',
+      anthropic: '选择 Anthropic / Claude 的可用服务方案',
+      openai: '选择 OpenAI / GPT 的可用服务方案',
       domestic: '包含 DeepSeek、Kimi、智谱 GLM、MiniMax',
-      other: '包含 Gemini、Grok、Antigravity、OpenCode 和混合分组'
+      other: '包含 Gemini、Grok、Antigravity、OpenCode 和混合服务方案'
     },
-    selectGroup: '选择分组',
+    selectGroup: '选择服务方案',
     statusLabel: '状态',
     selectStatus: '选择状态',
     saving: '保存中...',
@@ -144,10 +144,10 @@ export default {
     failedToSave: '保存 API 密钥失败',
     failedToDelete: '删除 API 密钥失败',
     failedToUpdateStatus: '更新 API 密钥状态失败',
-    clickToChangeGroup: '点击更换分组',
-    groupChangedSuccess: '分组更换成功',
-    failedToChangeGroup: '更换分组失败',
-    groupRequired: '请选择分组',
+    clickToChangeGroup: '点击更换服务方案',
+    groupChangedSuccess: '服务方案更换成功',
+    failedToChangeGroup: '更换服务方案失败',
+    groupRequired: '请选择服务方案',
     usage: '用量',
     today: '今日',
     total: '近30天',
@@ -162,16 +162,16 @@ export default {
       copied: '已复制',
       note: '这些环境变量将在当前终端会话中生效。如需永久配置，请将其添加到 ~/.bashrc、~/.zshrc 或相应的配置文件中。',
       claudeSettingsHint: '用户级持久配置。此文件包含 API 密钥，请勿提交到项目仓库。',
-      noGroupTitle: '请先分配分组',
+      noGroupTitle: '请先分配服务方案',
       noGroupDescription:
-        '此 API 密钥尚未分配分组，请先在密钥列表中点击分组列进行分配，然后才能查看使用配置。',
+        '此 API 密钥尚未分配服务方案，请先在密钥列表中点击服务方案列进行分配，然后才能查看使用配置。',
       openai: {
         description: '将以下配置文件添加到 Codex CLI 配置目录中。',
         authModeTitle: 'Codex 认证模式',
         authModeDescription: '配置默认启用实时联网搜索；API Key 模式支持 Codex 原生生图，旧版客户端可选择兼容模式。',
         authModeLegacy: '兼容模式',
         authModeApiKey: 'API Key 模式（推荐）',
-        authModeApiKeyRestartNotice: '此配置包含 API 密钥，请勿共享或提交到仓库。保存后新建会话验证；若配置未加载，再重启 Codex。生图仍需分组权限、可用余额和模型服务支持。',
+        authModeApiKeyRestartNotice: '此配置包含 API 密钥，请勿共享或提交到仓库。保存后新建会话验证；若配置未加载，再重启 Codex。生图仍需服务方案权限、可用余额和模型服务支持。',
         configTomlHint: '请确保以下内容位于 config.toml 文件的开头部分',
         note: '请确保配置目录存在。macOS/Linux 用户可运行 mkdir -p ~/.codex 创建目录。',
         noteWindows:
@@ -191,7 +191,7 @@ export default {
         note: 'System One 不支持流式请求，也不兼容 Chat Completions、Responses、Claude Code 或 Codex 客户端。'
       },
       antigravity: {
-        description: '为 Antigravity 分组配置 API 访问。请根据您使用的客户端选择对应的配置方式。',
+        description: '为 Antigravity 服务方案配置 API 访问。请根据您使用的客户端选择对应的配置方式。',
         claudeCode: 'Claude Code',
         geminiCli: 'Gemini CLI',
         claudeNote:
@@ -207,9 +207,9 @@ export default {
       },
       grok: {
         description:
-          '配置 Grok CLI、Claude Code、Codex 或 OpenCode，让请求通过当前 OneBridge Grok 分组发送。文本模型走 Responses；图片/视频使用 Imagine 模型 ID 与媒体端点。',
-        claudeDescription: '配置 Claude Code，让 Messages API 请求通过当前 OneBridge Grok 分组发送。',
-        codexDescription: '配置 Codex，让 Responses API 请求通过当前 OneBridge Grok 分组发送。',
+          '配置 Grok CLI、Claude Code、Codex 或 OpenCode，让请求通过当前 OneBridge Grok 服务方案发送。文本模型走 Responses；图片/视频使用 Imagine 模型 ID 与媒体端点。',
+        claudeDescription: '配置 Claude Code，让 Messages API 请求通过当前 OneBridge Grok 服务方案发送。',
+        codexDescription: '配置 Codex，让 Responses API 请求通过当前 OneBridge Grok 服务方案发送。',
         configTomlHint:
           '官方路径：~/.grok/config.toml（或 $GROK_HOME）。请填写 [endpoints]（models_base_url / models_list_url / xai_api_base_url / cli_chat_proxy_base_url）、[auth] preferred_method=api_key、[models]、[session]、[features] 图片/视频覆盖。优先 env_key，勿硬编码 api_key；文本模型必须 api_backend=responses。合并前备份，保存后运行 grok inspect。',
         codexConfigTomlHint:
@@ -226,25 +226,25 @@ export default {
           '设置 $env:ONEBRIDGE_API_KEY，将 config.toml 保存到 %USERPROFILE%\\.codex。优先 env_key，勿提交密钥。'
       },
       deepseek: {
-        description: '通过当前 DeepSeek 分组配置 Claude Code、Codex 或 OpenCode。',
-        codexDescription: '使用 API Key 配置 Codex，并通过当前 DeepSeek 分组发送请求。',
+        description: '通过当前 DeepSeek 服务方案配置 Claude Code、Codex 或 OpenCode。',
+        codexDescription: '使用 API Key 配置 Codex，并通过当前 DeepSeek 服务方案发送请求。',
         codexConfigTomlHint: '保存 config.toml 后重启 Codex，客户端会加载远程目录。使用本地文件模式时，还需下载目录并保存到配置中的路径。',
         codexNote: '启动 Codex 前先导出 ONEBRIDGE_API_KEY。下载的目录只包含模型元数据，不包含 API Key。'
       },
       minimax: {
-        description: '通过当前 MiniMax 分组配置 Claude Code、Codex 或 OpenCode。',
-        codexDescription: '使用 API Key 配置 Codex，并通过当前 MiniMax 分组发送请求。',
+        description: '通过当前 MiniMax 服务方案配置 Claude Code、Codex 或 OpenCode。',
+        codexDescription: '使用 API Key 配置 Codex，并通过当前 MiniMax 服务方案发送请求。',
         codexConfigTomlHint: '保存 config.toml 后重启 Codex，客户端会加载远程目录。使用本地文件模式时，还需下载目录并保存到配置中的路径。',
         codexNote: '启动 Codex 前先导出 ONEBRIDGE_API_KEY。下载的目录只包含模型元数据，不包含 API Key。'
       },
       composite: {
-        description: '通过当前 Composite 路由分组配置受支持的客户端。',
-        codexDescription: '使用 API Key 和当前 Composite 分组的完整模型目录配置 Codex。',
+        description: '通过当前 Composite 模型服务配置受支持的客户端。',
+        codexDescription: '使用 API Key 和当前 Composite 服务方案的完整模型目录配置 Codex。',
         codexConfigTomlHint: '保存 config.toml 后重启 Codex，客户端会加载远程目录。使用本地文件模式时，还需下载目录并保存到配置中的路径。',
-        codexNote: '启动 Codex 前先导出 ONEBRIDGE_API_KEY；分组会根据目录中选中的模型路由请求。'
+        codexNote: '启动 Codex 前先导出 ONEBRIDGE_API_KEY；服务方案会根据目录中选中的模型路由请求。'
       },
       routedCodex: {
-        description: '使用当前路由分组的完整模型目录配置 Codex。',
+        description: '使用当前模型服务的完整模型目录配置 Codex。',
         configTomlHint: '保存 config.toml 后重启 Codex，客户端会加载远程目录。使用本地文件模式时，还需下载目录并保存到配置中的路径。',
         note: '启动 Codex 前先导出 ONEBRIDGE_API_KEY。下载的目录只包含模型元数据，不包含 API Key。'
       },
@@ -594,7 +594,7 @@ export default {
     columns: {
       name: '名称',
       provider: '供应商',
-      groupName: '分组',
+      groupName: '服务方案',
       primaryModel: '主模型',
       availability7d: '7 天可用率',
       latency: '延迟 (ms)'
@@ -624,13 +624,13 @@ export default {
     noPricing: '未配置定价',
     exclusive: '专属',
     public: '公开',
-    exclusiveTooltip: '管理员授权给你的专属分组',
-    publicTooltip: '对所有用户公开的分组',
+    exclusiveTooltip: '管理员授权给你的专属服务方案',
+    publicTooltip: '对所有用户公开的服务方案',
     columns: {
       name: '渠道名',
       description: '描述',
       platform: '平台',
-      groups: '我可访问的分组',
+      groups: '我可访问的服务方案',
       supportedModels: '支持模型'
     },
     pricing: {
@@ -660,29 +660,29 @@ export default {
   // Model Plaza (public group/model pricing showcase)
   modelPlaza: {
     title: '模型广场',
-    description: '按分组浏览可用模型与价格',
+    description: '按服务方案浏览可用模型与价格',
     loading: '加载中...',
-    empty: '暂无可展示的分组',
+    empty: '暂无可展示的服务方案',
     loadFailed: '加载模型广场失败',
     noSearchResult: '没有匹配的模型',
     anonymousHint: '登录后查看账号可用的模型和人民币单价',
     filters: {
       platformLabel: '平台',
-      groupLabel: '分组',
+      groupLabel: '服务方案',
       rateLabel: '系数',
       modelLabel: '模型',
       searchPlaceholder: '搜索模型名称',
       all: '全部'
     },
     badges: {
-      exclusive: '专属分组',
+      exclusive: '专属服务方案',
       subscription: '订阅'
     },
     detail: {
-      noModels: '该分组暂未配置模型',
+      noModels: '该服务方案暂未配置模型',
       noPricing: '未配置定价',
       peakNote: '{window} 适用高峰时段单价',
-      longContextDisabledNote: '该分组未启用长上下文阶梯计费，超阈值请求仍按基础档计费，官方阶梯仅供参考'
+      longContextDisabledNote: '该服务方案未启用长上下文阶梯计费，超阈值请求仍按基础档计费，官方阶梯仅供参考'
     },
     table: {
       model: '模型',

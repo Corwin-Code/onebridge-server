@@ -24,11 +24,11 @@ export default {
     currentUser: '当前用户',
     ranges: { '90m': '90m', '24h': '24h', '7d': '7d', '30d': '30d' },
     filters: {
-      platform: '平台', allPlatforms: '全部', group: '分组', allGroups: '全部', model: '模型', allModels: '全部',
+      platform: '平台', allPlatforms: '全部', group: '服务方案', allGroups: '全部', model: '模型', allModels: '全部',
       empty: '暂无可选项', selectedCount: '{count} 项', labelValue: '{label}：{value}'
     },
     groupBy: {
-      label: '展示维度', platform: '平台', platformGroup: '平台 / 分组', platformModel: '平台 / 模型', platformGroupModel: '平台 / 分组 / 模型'
+      label: '展示维度', platform: '平台', platformGroup: '平台 / 服务方案', platformModel: '平台 / 模型', platformGroupModel: '平台 / 服务方案 / 模型'
     },
     trendView: { label: '趋势视图', pulse: '色块矩阵', line: '折线图' },
     healthMode: { label: '健康显示', overall: '综合', success: '错误率', ttft: '首 Token', cache: '缓存率' },
@@ -67,7 +67,7 @@ export default {
     },
     errorDetail: { http: 'HTTP {code}', upstream: '模型服务 {code}', noMessage: '无错误消息', empty: '仅展示分类占比（样本消息仅管理员可见）' },
     errorCategories: {
-      content_policy: '内容策略', authentication: '认证失败', context_limit: '上下文超限', invalid_request: '请求格式', model_unsupported: '模型不支持', group_access: '分组权限', quota_or_balance: '额度或余额', account_pool_unavailable: '账号池不可用', rate_or_capacity: '限流或容量', timeout: '超时', transport_or_stream: '传输或流', upstream_forbidden: '模型服务拒绝', not_found: '资源不存在', client_cancelled: '客户端取消', upstream_5xx: '模型服务 5xx', internal: '内部错误', other: '其他'
+      content_policy: '内容策略', authentication: '认证失败', context_limit: '上下文超限', invalid_request: '请求格式', model_unsupported: '模型不支持', group_access: '服务方案权限', quota_or_balance: '额度或余额', account_pool_unavailable: '账号池不可用', rate_or_capacity: '限流或容量', timeout: '超时', transport_or_stream: '传输或流', upstream_forbidden: '模型服务拒绝', not_found: '资源不存在', client_cancelled: '客户端取消', upstream_5xx: '模型服务 5xx', internal: '内部错误', other: '其他'
     },
     rank: {
       gold: '第 1 名 金',
@@ -79,7 +79,7 @@ export default {
     settings: {
       title: 'V2 数据监控配置',
       description:
-        '配置被动用量汇总维度（平台 / 模型 / 分组）与刷新频率。健康色与明细在用户端 /monitor 以比例、RPM/TPM 展示，不暴露绝对请求量。',
+        '配置被动用量汇总维度（平台 / 模型 / 服务方案）与刷新频率。健康色与明细在用户端 /monitor 以比例、RPM/TPM 展示，不暴露绝对请求量。',
       save: '保存',
       loading: '加载中...',
       loadFailed: 'V2 配置加载失败',
@@ -102,10 +102,10 @@ export default {
       modelsPlaceholder: '留空=全部真实模型；或填写主流模型名单（其余归其他）',
       badgeAllModels: '全部模型',
       badgeOther: '+ 其他',
-      groupsTitle: '监控分组',
-      groupsSelected: '已选择 {count} 个分组',
-      groupsAll: '全部分组',
-      groupsEmpty: '没有可选择的分组',
+      groupsTitle: '监控服务方案',
+      groupsSelected: '已选择 {count} 个服务方案',
+      groupsAll: '全部服务方案',
+      groupsEmpty: '没有可选择的服务方案',
       errorsTitle: '错误分类与忽略',
       errorsHint:
         '勾选「忽略」的类别不计入错误率与健康分，仍在错误原因列表中以灰色显示并标记忽略。未匹配的错误归入「其他」。',

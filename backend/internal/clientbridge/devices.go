@@ -33,7 +33,7 @@ type Binding struct {
 	Tool         string     `json:"tool"`
 	State        string     `json:"status"`
 	Label        string     `json:"label,omitempty"`
-	Expires      time.Time  `json:"expires_at"`
+	Expires      *time.Time `json:"expires_at,omitempty"`
 	LastUsed     *time.Time `json:"last_used_at,omitempty"`
 }
 type DevicesPage struct {
@@ -73,7 +73,7 @@ func (s *Store) Bind(ctx context.Context, user int64, op string, in DeviceBind) 
 		var prior, ciphertext []byte
 		var usable bool
 		e := tx.QueryRowContext(ctx, `SELECT o.fingerprint,b.id,b.tool,o.sealed_key,
-          b.state='active' AND b.expires_at>now() AND o.replay_until>now()
+          b.state='active' AND (b.expires_at IS NULL OR b.expires_at>now()) AND o.replay_until>now()
           FROM ob_bind_operations o JOIN ob_device_bindings b ON (b.user_id,b.id)=(o.user_id,o.binding_id)
           WHERE o.user_id=$1 AND o.idempotency_key=$2`, user, op).Scan(&prior, &result.ID, &result.Tool, &ciphertext, &usable)
 		if e == nil {
@@ -122,7 +122,7 @@ func (s *Store) Bind(ctx context.Context, user int64, op string, in DeviceBind) 
 		}
 		id := uuid.NewString()
 		_, e = tx.ExecContext(ctx, `INSERT INTO ob_device_bindings(id,user_id,installation_id,tool,label,key_digest,state,expires_at)
-          VALUES ($1,$2,$3,$4,$5,$6,'active',now()+interval '90 days')`, id, user, in.Installation, in.Tool, in.Label, digest(raw))
+          VALUES ($1,$2,$3,$4,$5,$6,'active',NULL)`, id, user, in.Installation, in.Tool, in.Label, digest(raw))
 		if e != nil {
 			return e
 		}
@@ -192,7 +192,7 @@ func (s *Store) AuthenticateDevice(ctx context.Context, key string) (DeviceIdent
 		return d, fault(403, "invalid_device_key")
 	}
 	err := s.db.QueryRowContext(ctx, `SELECT b.user_id,b.id,b.tool FROM ob_device_bindings b JOIN users u ON b.user_id=u.id
-        WHERE b.key_digest=$1 AND b.state='active' AND b.expires_at>now() AND u.status='active' AND u.deleted_at IS NULL`, digest(key)).Scan(&d.User, &d.ID, &d.Tool)
+        WHERE b.key_digest=$1 AND b.state='active' AND (b.expires_at IS NULL OR b.expires_at>now()) AND u.status='active' AND u.deleted_at IS NULL`, digest(key)).Scan(&d.User, &d.ID, &d.Tool)
 	if errors.Is(err, sql.ErrNoRows) {
 		return d, fault(403, "invalid_device_key")
 	}

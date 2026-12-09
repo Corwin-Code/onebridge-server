@@ -8,6 +8,7 @@ import (
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/handler"
+	ratelimit "github.com/Wei-Shaw/sub2api/internal/middleware"
 	middleware2 "github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/server/routes"
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -132,6 +133,22 @@ func registerRoutes(
 
 	if b := h.ClientBridge; b != nil {
 		v1.GET("/onebridge/prices", panelRateLimiter.Global(), b.PublicPrices)
+		r.GET("/api/public/pricing", panelRateLimiter.Global(), b.Catalog)
+		visitor := r.Group("/api/support", gin.HandlerFunc(optionalJWTAuth))
+		limiter := ratelimit.NewRateLimiter(redisClient)
+		visitor.GET("/messages", panelRateLimiter.PublicIP(), b.SupportMessages)
+		visitor.POST("/messages", limiter.LimitWithOptions("support-send", 20, time.Minute, ratelimit.RateLimitOptions{FailureMode: ratelimit.RateLimitFailClose}), b.SupportSend)
+		v1.GET("/client/session/capabilities", gin.HandlerFunc(jwtAuth), b.PortalCapabilities)
+		v1.POST("/client/session/activity", gin.HandlerFunc(jwtAuth), func(c *gin.Context) { c.Status(204) })
+		operator := r.Group("/api/admin", gin.HandlerFunc(jwtAuth), middleware2.AdminOnly(), b.OperatorOnly)
+		operator.GET("/support/sessions", b.SupportInbox)
+		operator.GET("/support/sessions/:session/messages", b.SupportMessages)
+		operator.POST("/support/sessions/:session/messages", b.SupportSend)
+		operator.POST("/support/sessions/:session/read", b.SupportRead)
+		operator.POST("/support/sessions/:session/close", b.SupportClose)
+		operator.GET("/portal", b.OperatorView)
+		operator.GET("/pricing", b.CatalogDraft)
+		operator.POST("/pricing/publish", b.CatalogPublish)
 	}
 	// 注册各模块路由
 	routes.RegisterAuthRoutes(v1, h, jwtAuth, auditLog, redisClient, settingService, panelRateLimiter)

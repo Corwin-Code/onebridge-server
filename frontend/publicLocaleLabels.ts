@@ -44,7 +44,13 @@ export function publicLocaleLabels(): Plugin {
         }
         target[path[path.length-1]] = value
       }
-      return 'export default ' + JSON.stringify(labels)
+      // These entries intentionally reuse admin translation keys in older views.
+      // Apply public terminology only to the copied values, including nested labels.
+      const publicNames: Record<string, string> = lang === 'zh'
+        ? { '分组': '服务方案', '分组使用分布': '各方案用量', '无分组': '未指定方案', '全部分组': '全部方案' }
+        : { Group: 'Plan', Groups: 'Plans', 'No group': 'No plan', 'All groups': 'All plans', 'Group distribution': 'Plan usage' }
+      return 'export default ' + JSON.stringify(labels, (_key, text) =>
+        typeof text === 'string' ? (publicNames[text] ?? text) : text)
     }
   }
 }

@@ -535,7 +535,11 @@ func (h *UserHandler) buildUserProfileResponse(ctx context.Context, userID int64
 	if err != nil {
 		return userProfileResponse{}, err
 	}
-	return userProfileResponseFromService(user, identities), nil
+	view := userProfileResponseFromService(user, identities)
+	if h.authService.ManagedConsole() {
+		view.AllowedGroups, view.APIKeys, view.Subscriptions = nil, nil, nil
+	}
+	return view, nil
 }
 
 func userProfileResponseFromService(user *service.User, identities service.UserIdentitySummarySet) userProfileResponse {

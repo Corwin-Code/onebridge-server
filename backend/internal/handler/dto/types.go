@@ -19,7 +19,7 @@ type User struct {
 	FrozenBalance    float64    `json:"frozen_balance"`
 	Concurrency      int        `json:"concurrency"`
 	Status           string     `json:"status"`
-	AllowedGroups    []int64    `json:"allowed_groups"`
+	AllowedGroups    *[]int64   `json:"allowed_groups,omitempty"`
 	LastActiveAt     *time.Time `json:"last_active_at,omitempty"`
 	CreatedAt        time.Time  `json:"created_at"`
 	UpdatedAt        time.Time  `json:"updated_at"`

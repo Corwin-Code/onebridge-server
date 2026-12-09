@@ -45,9 +45,9 @@ func (s *Store) Reserve(ctx context.Context, a Admission) (id string, err error)
 			return e
 		}
 		var trialRoute bool
-		e = tx.QueryRowContext(ctx, `SELECT r.trial_available FROM ob_routes r JOIN ob_tariff_versions t ON t.version=r.tariff_version
+		e = tx.QueryRowContext(ctx, `SELECT r.trial_available FROM ob_effective_routes r JOIN ob_tariff_versions t ON t.version=r.tariff_version
             JOIN groups g ON g.id=t.group_id JOIN ob_device_bindings b ON b.tool=t.tool WHERE r.enabled AND t.effective_at<=now() AND t.version=$1
-            AND b.user_id=$2 AND b.id=$3 AND b.state='active' AND b.expires_at>now() AND g.status='active' AND g.deleted_at IS NULL
+            AND b.user_id=$2 AND b.id=$3 AND b.state='active' AND (b.expires_at IS NULL OR b.expires_at>now()) AND g.status='active' AND g.deleted_at IS NULL
             AND (NOT g.is_exclusive OR EXISTS (SELECT 1 FROM user_allowed_groups a WHERE a.user_id=$2 AND a.group_id=g.id))`, a.TariffVersion, a.UserID, a.BindingID).Scan(&trialRoute)
 		if errors.Is(e, sql.ErrNoRows) {
 			return fault(503, "route_budget_unverified")
@@ -98,8 +98,9 @@ func (s *Store) Dispatch(ctx context.Context, id string, finalHash []byte, final
 		err := tx.QueryRowContext(ctx, `SELECT t.model,g.model_allowlist FROM ob_reservations r
         JOIN ob_device_bindings b ON (r.user_id,r.binding_id)=(b.user_id,b.id)
         JOIN users u ON u.id=b.user_id JOIN ob_tariff_versions t ON t.version=r.tariff_version
-        JOIN groups g ON g.id=t.group_id JOIN ob_routes a ON a.tariff_version=t.version
-        WHERE r.id=$1 AND b.state='active' AND b.expires_at>now() AND u.status='active' AND u.deleted_at IS NULL
+        JOIN groups g ON g.id=t.group_id LEFT JOIN ob_catalog_tariffs ct ON ct.tariff_version=t.version
+        JOIN ob_routes a ON a.tariff_version=COALESCE(ct.base_version,t.version)
+        WHERE r.id=$1 AND b.state='active' AND (b.expires_at IS NULL OR b.expires_at>now()) AND u.status='active' AND u.deleted_at IS NULL
         AND g.status='active' AND g.deleted_at IS NULL AND g.subscription_type='standard' AND a.enabled
         AND (NOT g.is_exclusive OR EXISTS(SELECT 1 FROM user_allowed_groups ag WHERE ag.user_id=u.id AND ag.group_id=g.id))
         FOR SHARE OF b,u,g,a`, id).Scan(&model, &allow)
@@ -116,7 +117,7 @@ func (s *Store) Dispatch(ctx context.Context, id string, finalHash []byte, final
 		var sent string
 		err = tx.QueryRowContext(ctx, `UPDATE ob_reservations r SET state='dispatching',attempt_id=$2
             WHERE r.id=$1 AND r.state='reserved' AND r.deadline>now() AND r.fingerprint=$3 AND r.output_cap=$4
-            AND EXISTS (SELECT 1 FROM ob_routes a WHERE a.tariff_version=r.tariff_version AND a.enabled) RETURNING attempt_id`, id, uuid.NewString(), finalHash, finalCap).Scan(&sent)
+            RETURNING attempt_id`, id, uuid.NewString(), finalHash, finalCap).Scan(&sent)
 		if errors.Is(err, sql.ErrNoRows) {
 			return fault(409, "dispatch_unavailable")
 		}
@@ -211,7 +212,7 @@ func (s *Store) Settle(ctx context.Context, id string, receipt *Receipt) error {
 			reported = receipt.RetailUnits
 			if amount < receipt.RetailUnits || (m.Output != nil && *m.Output > cap) {
 				anomaly = "supplier_bound_exceeded"
-				_, err = tx.ExecContext(ctx, "UPDATE ob_routes SET enabled=false WHERE tariff_version=$1", version)
+				_, err = tx.ExecContext(ctx, "UPDATE ob_routes SET enabled=false WHERE tariff_version=coalesce((SELECT base_version FROM ob_catalog_tariffs WHERE tariff_version=$1),$1)", version)
 				if err != nil {
 					return err
 				}

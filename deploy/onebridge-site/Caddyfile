@@ -91,6 +91,13 @@ http://www.onebridge.site, https://www.onebridge.site {
 }
 
 onebridge.site {
+	@catalog {
+		method GET HEAD
+		path /api/public/pricing
+	}
+	handle @catalog {
+		reverse_proxy app:8080
+	}
 	header X-Content-Type-Options nosniff
 	header Referrer-Policy strict-origin-when-cross-origin
 	import public_site

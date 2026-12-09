@@ -24,6 +24,9 @@ func RegisterModelPlazaRoutes(
 	plaza.Use(panelRateLimiter.PublicIP())
 	plaza.Use(gin.HandlerFunc(optionalJWT))
 	plaza.Use(middleware.BackendModeUserGuard(settingService))
+	if b := h.ClientBridge; b != nil {
+		plaza.Use(b.OperatorOnly)
+	}
 	{
 		plaza.GET("", h.ModelPlaza.Get)
 	}

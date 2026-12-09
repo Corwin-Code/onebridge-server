@@ -97,6 +97,12 @@ func jwtAuth(
 			return
 		}
 
+		if service.IsSessionActivity(c.Request.Method, c.Request.URL.Path) {
+			if err := authService.CheckSession(c.Request.Context(), claims, true); err != nil {
+				AbortWithError(c, 401, "INVALID_SESSION", "Session unavailable")
+				return
+			}
+		}
 		c.Set(string(ContextKeyUser), AuthSubject{
 			UserID:      user.ID,
 			Concurrency: user.Concurrency,

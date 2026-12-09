@@ -21,7 +21,7 @@ try {
   };
   const press = sel => page.locator(sel).click();
   const eqText = async (sel,str) => assert.equal(await page.locator(sel).innerText(),str);
-  const folded = () => page.locator("#modal-overlay").isHidden();
+  const folded = () => page.locator("#chat-drawer").isHidden();
   const sessionUrl = api + "/session-status.html";
   const slowFrame = route => route.fulfill({contentType:"text/html",body:"<title>Waiting for session</title>"});
   await page.route(sessionUrl, slowFrame);
@@ -56,8 +56,8 @@ try {
   await page.waitForFunction(()=>new DOMMatrix(getComputedStyle(document.querySelector(".skill-tag")).transform).b>0.045 && getComputedStyle(document.querySelector(".skill-tag")).backgroundColor==="rgb(217, 119, 87)");
   await page.locator(".claude-dark-card.lift-card").first().hover();
   await page.waitForFunction(()=>new DOMMatrix(getComputedStyle(document.querySelector(".claude-dark-card.lift-card")).transform).f < -7.8);
-  await page.locator("#btn-footer-mail").hover();
-  await page.waitForFunction(()=>getComputedStyle(document.querySelector("#btn-footer-mail .contact-icon")).animationName!=="none");
+  await page.locator("#footer-copy-mail").hover();
+  await page.waitForFunction(()=>getComputedStyle(document.querySelector("#footer-copy-mail .contact-icon")).animationName!=="none");
   await page.locator("#faq").scrollIntoViewIfNeeded();
   await page.waitForFunction(()=>document.querySelector("#faq .reveal-on-scroll.is-visible"));
   checked.push("header order, preloader, scroll glass, button, badge, card, reveal, footer motion");
@@ -71,7 +71,9 @@ try {
   await windowView.locator('[data-request]').getByText('¥0.00854400',{exact:true}).waitFor();
   await press('#mock-btn-simple');
   await windowView.getByRole('heading',{name:'WorkBuddy'}).waitFor();
-  const estimates = [["gpt-6.2-astra",3.2,.16],["gpt-6.1-terra",.4,.02],["deepseek-v4.1-flash",1,.02]];
+  const published=await page.evaluate(async()=>{const r=await fetch('/api/public/pricing',{cache:'no-store'});return (await r.json()).data.items;});
+  const estimates=published.map(p=>[p.model_id,Number(p.input_price_cny),Number(p.cache_read_price_cny)]);
+  if(!estimates.length)await eqText('#res-ours','—');
   assert.deepEqual(await page.locator('[data-model]').evaluateAll(nodes=>nodes.map(n=>n.dataset.model)),estimates.map(row=>row[0]));
   for (const [id,rate,read] of estimates) {
     await press('[data-model="'+id+'"]');
@@ -87,7 +89,7 @@ try {
   await press('[data-faq-idx="1"]');
   assert.ok(await page.locator('[data-faq-idx="1"] + div').isVisible());
   await press('[data-faq-idx="1"]');assert.equal(await page.locator('[data-faq-idx="1"] + div').count(),0);
-  checked.push("language persistence, both desktop modes, three directory-verified model estimates at both slider limits, FAQ");
+  checked.push("language persistence, both desktop modes, all published model estimates at both slider limits, FAQ");
 
   for (const id of ["btn-cta-support"]) {
     await press("#"+id);assert.ok(!await folded());await page.keyboard.press("Escape");assert.ok(await folded());
@@ -112,10 +114,10 @@ try {
   }
   await page.setViewportSize({width:390,height:844});
   await open("/?lang=zh");
-  assert.equal(await page.locator("footer #btn-status").count(),1);assert.ok(await page.locator("#btn-header-console").isHidden());
+  assert.equal(await page.locator("footer span[data-portal-copy=status]").count(),1);assert.ok(await page.locator("#btn-header-console").isHidden());
   assert.ok(await page.locator("#btn-header-signup").isVisible());
   await press("#btn-lang-toggle");await press('[data-land-lang="en"]');await eqText("#lang-toggle-label","EN");
-  await press("#mock-btn-pro");await press('[data-model="gpt-6.2-astra"]');await press('[data-faq-idx="1"]');
+  await press("#mock-btn-pro");if(estimates.length)await page.locator('[data-model]').first().click();await press('[data-faq-idx="1"]');
   checked.push("independent bilingual policy routes, original mobile breakpoints and interactions");
   assert.deepEqual(errors,[]);
   console.log(JSON.stringify({target:args.target,passed:checked,consoleErrors:errors.length}));

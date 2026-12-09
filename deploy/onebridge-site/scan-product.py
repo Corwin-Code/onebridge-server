@@ -12,7 +12,7 @@ PATTERNS = {
     "retired tool in product copy": re.compile(r"(?<=>)\s*Cursor\s*(?=<)|(?:Claude Code|Codex|WorkBuddy)\s*[/·、,&]\s*Cursor\b|\bCursor IDE\b"),
 }
 
-PUBLIC_WORDS = re.compile(r"上游|采购|倍率|开通线路|第三方供应商")
+PUBLIC_WORDS = re.compile(r"上游|分组|采购|倍率|开通线路|第三方供应商")
 
 def scan(root):
     count = 0

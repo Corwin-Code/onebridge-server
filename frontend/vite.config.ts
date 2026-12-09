@@ -148,6 +148,10 @@ export default defineConfig(({ mode }) => {
             if (id.includes('/@stripe/stripe-js/')) {
               return 'vendor-stripe'
             }
+            // This SDK loads its remote payment widgets on import. Only its checkout route needs it.
+            if (id.includes('/@airwallex/') || id.includes('/@airwallex+')) {
+              return 'vendor-airwallex'
+            }
 
             // 其他小型第三方库合并
             return 'vendor-misc'

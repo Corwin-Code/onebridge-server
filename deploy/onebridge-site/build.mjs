@@ -1,4 +1,3 @@
-import { renderResource } from "./resource-pages.mjs";
 import { buildWindow } from "./build-window.mjs";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -16,14 +15,16 @@ const api = "https://api.onebridge.site";
 const fragment = name => readFile(join(here, name), "utf8");
 const footer = (await fragment("public-footer.html")).trim();
 const session = await fragment("public-session.js");
+const avatar = (await fragment("member-menu.html")).trim();
+const widget = (await fragment("support-widget.html")).trim();
+const priceMain = (await fragment("pricing-main.html")).trim();
 const source = (await fragment("landing-source.html"))
-  .replace("<!-- public-footer -->", footer)
+  .replace("<!-- public-footer -->", footer).replace("<!-- member-menu -->",avatar)
   .replace("/* public session observer */", session);
 const resourceSources = Object.fromEntries(await Promise.all(["guide","downloads"].map(async name =>
   [name, await fragment(name + "-source.html")])));
 const controls = await fragment("resource-controls.js");
 const publication = await fragment("installers.js");
-const prices = JSON.parse(await readFile(join(here,"reference-prices.json"),"utf8"));
 const legal = JSON.parse(await readFile(join(here, "legal-copy.json"), "utf8"));
 const escape = (value) => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 
@@ -47,7 +48,11 @@ await copyFile(join(here, "architecture.svg"), join(assets, "architecture.svg"))
 await buildWindow(join(assets,"window"));
 const consoleDir=join(assets,"console");
 await mkdir(consoleDir,{recursive:true});
-for(const file of ["index.html","console.js"])await copyFile(join(here,"console",file),join(consoleDir,file));
+const consoleHTML=(await fragment("console/index.html")).replace("<!-- public-footer -->",footer).replace("<!-- support-widget -->",widget);
+await writeFile(join(consoleDir,"index.html"),consoleHTML.replace("</body>",'<script src="./portal-session.js"></script><script src="./portal.js" defer></script></body>'));
+for(const file of ["console.js","management.js"])await copyFile(join(here,"console",file),join(consoleDir,file));
+await copyFile(join(here,"public-session.js"),join(consoleDir,"portal-session.js"));
+await copyFile(join(here,"portal.js"),join(consoleDir,"portal.js"));
 const consoleCss=execFileSync(process.execPath,[require.resolve("tailwindcss/lib/cli.js"),"-c",join(here,"tailwind.config.cjs"),"-i",join(here,"tailwind-input.css")],{cwd:here,env:{...process.env,ONEBRIDGE_SURFACE:"console-source.html",BROWSERSLIST_IGNORE_OLD_DATA:"true"}});
 await writeFile(join(consoleDir,"utilities.css"),new (require("clean-css"))({level:0,rebase:false}).minify(consoleCss.toString()).styles);
 const chart=join(dirname(require.resolve("chart.js")),"chart.umd.js");
@@ -65,18 +70,13 @@ if (css.errors.length) throw new Error(css.errors.join("\n"));
 const stylesheet = await asset("landing", "css", css.styles);
 const lucide = await readFile(join(dirname(require.resolve("lucide/package.json")), "dist/umd/lucide.min.js"));
 const icons = await asset("lucide", "js", lucide);
+const portal = await asset("portal","js",await fragment("portal.js"));
 await copyFile(join(dirname(require.resolve("lucide/package.json")), "dist/umd/lucide.min.js.map"), join(assets, "lucide.min.js.map"));
 await copyFile(require.resolve("lucide/LICENSE"), join(assets, "lucide-LICENSE.txt"));
 await cp(join(here, "fonts"), join(assets, "fonts"), { recursive: true });
 
 function wireEntries(html) {
-  const estimates = prices.models.filter(m => m.estimate === true);
-  const buttons = [...html.matchAll(/<button[^>]+data-model="([^"]+)"[^>]*>([^<]+)<\/button>/g)];
-  if (!estimates.length || buttons.length !== estimates.length ||
-      buttons.some((m, i) => m[1] !== estimates[i].id || m[2] !== estimates[i].name)) {
-    throw new Error("Calculator choices differ from the verified price list");
-  }
-  let page = replaceOnce(html,"/* published reference rates */ []",JSON.stringify(estimates));
+  let page=html;
   // Keep the summary modal and its copy. Its existing title also links to the full policy.
   page = replaceOnce(page, '<div class="font-heading text-lg font-bold text-charcoal-950">${title}</div>',
     '<div class="font-heading text-lg font-bold text-charcoal-950" role="link" tabindex="0" data-policy-link="/${type}">${title}</div>');
@@ -131,7 +131,7 @@ layout = replaceOnce(layout, "      try { localStorage.setItem('ob_landing_lang'
   "\n      const url = new URL(location.href); if (url.searchParams.has('lang')) { url.searchParams.set('lang', state.lang); history.replaceState(null, '', url); }");
 
 function legalMain(kind, lang) {
-  if (kind === "pricing") return renderResource(kind,lang,prices,legal);
+  if (kind === "pricing") return priceMain;
   const words = (key) => '<span data-i18n="legal.' + key + '">' + escape(legal[key][lang]) + '</span>';
   const groups = kind === "privacy"
     ? [["pv1", "pv1b"], ["pv2", "pv2b", "pv2c"], ["pv3", "pv3b"], ["pv4", "pv4b"], ["pv5", "pv5b"]]
@@ -191,6 +191,7 @@ function prototypePage(kind, lang) {
   let page = original.replace(/<head>[\s\S]*?(?=<style>)/, () => "<head>\n" + head + "\n  ");
   page = replaceOnce(page, "</head>", '<link rel="stylesheet" href="' + stylesheet + '" /></head>');
   page = replaceOnce(page, "<!-- public-footer -->", footer);
+  page = replaceOnce(page, "<!-- member-menu -->", avatar);
   page = replaceOnce(page, "/* resource controls */", session + "\n" + controls);
   if (kind === "downloads") page = replaceOnce(page, "/* installer publication */", publication);
   return page;
@@ -205,6 +206,8 @@ for (const lang of [0, 1]) {
       .map(([locale, query]) => '<link rel="alternate" hreflang="' + locale + '" href="' + canonical + query + '" />').join("\n");
     html = replaceOnce(html, "</head>", alternates + "\n</head>");
     if (lang) html = replaceOnce(html, '<html lang="zh-CN"', '<html lang="en"');
+    if(!html.includes('src="'+icons+'"'))html=html.replace('</head>','<script defer src="'+icons+'"></script></head>');
+    html=html.replace('</body>',widget+'<script defer src="'+portal+'"></script></body>');
     await writeFile(join(dest, page + suffix), html);
   }
 }

@@ -1381,6 +1381,15 @@ func buildEmailSuffixNotAllowedError(whitelist []string) error {
 
 // ValidateToken 验证JWT token并返回用户声明
 func (s *AuthService) ValidateToken(tokenString string) (*JWTClaims, error) {
+	claims, e := s.parseToken(tokenString)
+	if claims != nil && (e == nil || errors.Is(e, ErrTokenExpired)) {
+		if err := s.CheckSession(context.Background(), claims, false); err != nil {
+			return nil, err
+		}
+	}
+	return claims, e
+}
+func (s *AuthService) parseToken(tokenString string) (*JWTClaims, error) {
 	// 先做长度校验，尽早拒绝异常超长 token，降低 DoS 风险。
 	if len(tokenString) > maxTokenLength {
 		return nil, ErrTokenTooLarge
@@ -1403,7 +1412,7 @@ func (s *AuthService) ValidateToken(tokenString string) (*JWTClaims, error) {
 	})
 
 	if err != nil {
-		if errors.Is(err, jwt.ErrTokenExpired) {
+		if errors.Is(err, jwt.ErrTokenExpired) && !errors.Is(err, jwt.ErrTokenSignatureInvalid) && token != nil {
 			// token 过期但仍返回 claims（用于 RefreshToken 等场景）
 			// jwt-go 在解析时即使遇到过期错误，token.Claims 仍会被填充
 			if claims, ok := token.Claims.(*JWTClaims); ok {
@@ -1454,13 +1463,7 @@ func (s *AuthService) GenerateToken(ctx context.Context, user *User) (string, er
 // generateAccessToken 生成带会话 ID 与绑定指纹的 access token。
 func (s *AuthService) generateAccessToken(user *User, sessionID, bindingHash string) (string, error) {
 	now := time.Now()
-	var expiresAt time.Time
-	if s.cfg.JWT.AccessTokenExpireMinutes > 0 {
-		expiresAt = now.Add(time.Duration(s.cfg.JWT.AccessTokenExpireMinutes) * time.Minute)
-	} else {
-		// 向后兼容：使用旧的expire_hour配置
-		expiresAt = now.Add(time.Duration(s.cfg.JWT.ExpireHour) * time.Hour)
-	}
+	expiresAt := now.Add(time.Second * time.Duration(s.GetAccessTokenExpiresIn()))
 
 	claims := &JWTClaims{
 		UserID:       user.ID,
@@ -1488,6 +1491,9 @@ func (s *AuthService) generateAccessToken(user *User, sessionID, bindingHash str
 // GetAccessTokenExpiresIn 返回Access Token的有效期（秒）
 // 用于前端设置刷新定时器
 func (s *AuthService) GetAccessTokenExpiresIn() int {
+	if s.cfg.OneBridge.Enabled {
+		return 15 * 60
+	}
 	if s.cfg.JWT.AccessTokenExpireMinutes > 0 {
 		return s.cfg.JWT.AccessTokenExpireMinutes * 60
 	}
@@ -1512,6 +1518,9 @@ func (s *AuthService) CheckPassword(password, hashedPassword string) bool {
 // RefreshToken 刷新token
 func (s *AuthService) RefreshToken(ctx context.Context, oldTokenString string) (string, error) {
 	// 验证旧token（即使过期也允许，用于刷新）
+	if s.sliding() != nil {
+		return "", ErrRefreshTokenInvalid
+	}
 	claims, err := s.ValidateToken(oldTokenString)
 	if err != nil && !errors.Is(err, ErrTokenExpired) {
 		return "", err
@@ -1789,6 +1798,14 @@ func (s *AuthService) generateRefreshToken(ctx context.Context, user *User, fami
 		ExpiresAt:    now.Add(ttl),
 	}
 
+	if cache := s.sliding(); cache != nil {
+		deadline, _ := ctx.Value(previousSessionDeadline{}).(time.Time)
+		data.ExpiresAt = now.Add(webInactivity)
+		if err := cache.StoreSlidingRefresh(ctx, tokenHash, data, webInactivity, deadline); err != nil {
+			return "", err
+		}
+		return rawToken, nil
+	}
 	// 存储Token数据
 	if err := s.refreshTokenCache.StoreRefreshToken(ctx, tokenHash, data, ttl); err != nil {
 		return "", fmt.Errorf("store refresh token: %w", err)
@@ -1848,7 +1865,7 @@ func (s *AuthService) RefreshTokenPair(ctx context.Context, refreshToken string)
 	if err != nil {
 		if errors.Is(err, ErrUserNotFound) {
 			// 用户已删除，撤销整个Token家族
-			_ = s.refreshTokenCache.DeleteTokenFamily(ctx, data.FamilyID)
+			_ = s.RevokeSessionFamily(ctx, data.FamilyID)
 			return nil, ErrRefreshTokenInvalid
 		}
 		logger.LegacyPrintf("service.auth", "[Auth] Database error getting user for token refresh: %v", err)
@@ -1858,14 +1875,14 @@ func (s *AuthService) RefreshTokenPair(ctx context.Context, refreshToken string)
 	// 检查用户状态
 	if !user.IsActive() {
 		// 用户被禁用，撤销整个Token家族
-		_ = s.refreshTokenCache.DeleteTokenFamily(ctx, data.FamilyID)
+		_ = s.RevokeSessionFamily(ctx, data.FamilyID)
 		return nil, ErrUserNotActive
 	}
 
 	// 检查TokenVersion（密码更改后所有Token失效）
 	if data.TokenVersion != resolvedTokenVersion(user) {
 		// TokenVersion不匹配，撤销整个Token家族
-		_ = s.refreshTokenCache.DeleteTokenFamily(ctx, data.FamilyID)
+		_ = s.RevokeSessionFamily(ctx, data.FamilyID)
 		return nil, ErrTokenRevoked
 	}
 
@@ -1873,7 +1890,7 @@ func (s *AuthService) RefreshTokenPair(ctx context.Context, refreshToken string)
 	// data.BindingHash 为空表示功能开启前签发的旧会话，放行并在轮转时补齐绑定。
 	if s.settingService != nil && s.settingService.IsSessionBindingEnabled(ctx) && data.BindingHash != "" {
 		if current := sessionBindingHashFromContext(ctx); current != "" && current != data.BindingHash {
-			_ = s.refreshTokenCache.DeleteTokenFamily(ctx, data.FamilyID)
+			_ = s.RevokeSessionFamily(ctx, data.FamilyID)
 			logger.LegacyPrintf("service.auth", "[Auth] Session binding mismatch on refresh for user %d, family revoked", data.UserID)
 			return nil, ErrSessionBindingMismatch
 		}
@@ -1891,6 +1908,7 @@ func (s *AuthService) RefreshTokenPair(ctx context.Context, refreshToken string)
 	}
 
 	// 生成新的Token对，保持同一个家族ID
+	ctx = context.WithValue(ctx, previousSessionDeadline{}, data.ExpiresAt)
 	pair, err := s.GenerateTokenPair(ctx, user, data.FamilyID)
 	if err != nil {
 		return nil, err
@@ -1920,6 +1938,11 @@ func (s *AuthService) RevokeSessionFamily(ctx context.Context, familyID string) 
 	if s.refreshTokenCache == nil || familyID == "" {
 		return nil
 	}
+	if cache := s.sliding(); cache != nil {
+		if err := cache.EndSession(ctx, familyID); err != nil {
+			return err
+		}
+	}
 	return s.refreshTokenCache.DeleteTokenFamily(ctx, familyID)
 }
 
@@ -1928,6 +1951,9 @@ func (s *AuthService) RevokeSessionFamily(ctx context.Context, familyID string) 
 func (s *AuthService) RevokeAllUserSessions(ctx context.Context, userID int64) error {
 	if s.refreshTokenCache == nil {
 		return nil // No-op if cache not configured
+	}
+	if cache := s.sliding(); cache != nil {
+		return cache.EndUserSessions(ctx, userID)
 	}
 	return s.refreshTokenCache.DeleteUserRefreshTokens(ctx, userID)
 }

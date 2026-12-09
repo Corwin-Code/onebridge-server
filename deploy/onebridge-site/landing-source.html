@@ -108,7 +108,7 @@
     <div class="max-w-7xl mx-auto h-16 px-2 min-[430px]:px-3 sm:px-5 lg:px-8 flex items-center gap-1 min-[430px]:gap-2 sm:gap-4 whitespace-nowrap">
       <a href="#top" aria-label="OneBridge" class="whitespace-nowrap shrink-0 flex items-center gap-1 min-[430px]:gap-2 sm:gap-3">
         <span id="nav-logo-slot" class="inline-flex items-center justify-center"></span>
-        <span class="hidden min-[390px]:inline font-heading font-bold text-[16px] min-[430px]:text-[19px] tracking-[-0.02em] text-charcoal-950">OneBridge</span>
+        <span data-brand-wordmark class="hidden min-[390px]:inline font-heading font-bold text-[16px] min-[430px]:text-[19px] tracking-[-0.02em] text-charcoal-950">OneBridge</span>
       </a>
 
       <nav id="site-navigation" aria-label="主导航" data-i18n-aria="nav.landmark" class="relative order-last flex shrink-0 items-center gap-3 lg:order-none lg:mx-auto text-[14.5px] font-medium text-charcoal-500">
@@ -147,6 +147,7 @@
         </div>
 
         <button id="btn-header-console" data-member hidden type="button" data-i18n="nav.console" class="whitespace-nowrap shrink-0 inline-flex items-center gap-1 px-3 sm:px-4 py-2 rounded-xl text-[14px] font-semibold btn-primary">进入控制台</button>
+        <!-- member-menu -->
         <button id="btn-header-login" data-guest hidden type="button" data-i18n="nav.login" class="whitespace-nowrap shrink-0 inline-flex px-1.5 sm:px-2.5 py-1.5 rounded-lg text-[14px] font-medium text-charcoal-950 hover:bg-cream-100">登录</button>
         <button id="btn-header-signup" data-guest hidden type="button" data-i18n="nav.signup" class="whitespace-nowrap shrink-0 inline-flex px-2.5 sm:px-4 py-2 rounded-xl text-[13.5px] font-semibold btn-primary">免费注册</button>
       </div>
@@ -347,11 +348,7 @@
         <!-- Calculator Card -->
         <div class="claude-card lift-card reveal-on-scroll rounded-3xl p-8 sm:p-11 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
           <div class="lg:col-span-6 space-y-7">
-            <div class="flex flex-wrap items-center gap-2.5" role="group" aria-label="Model selector">
-              <button id="model-gpt-6.2-astra" type="button" data-model="gpt-6.2-astra" class="px-3.5 py-1.5 rounded-lg text-xs font-medium">GPT-6.2 Astra</button>
-              <button id="model-gpt-6.1-terra" type="button" data-model="gpt-6.1-terra" class="px-3.5 py-1.5 rounded-lg text-xs font-medium">GPT-6.1 Terra</button>
-              <button id="model-deepseek-v4.1-flash" type="button" data-model="deepseek-v4.1-flash" class="px-3.5 py-1.5 rounded-lg text-xs font-medium">DeepSeek V4.1 Flash</button>
-            </div>
+            <div id="estimate-models" class="flex flex-wrap items-center gap-2.5" role="group" aria-label="Model selector"></div>
 
             <div class="space-y-3">
               <div class="flex justify-between items-center text-[15px]">
@@ -718,8 +715,8 @@
           termsBody: 'OneBridge 提供面向开发者的透明 AI API 网关与本地配置工具。充值余额永久有效且按实际 Token 用量结算，新用户赠送的体验金仅用于平台内技术验证，不可提现或转让。',
           supportTitle: '专属技术售后支持',
           supportBody: '遇到 CLI 配置、边缘加速节点连接或对账疑问？点击下方复制官方支持邮箱，或提交脱敏诊断回执，核心研发团队直接响应。',
-          copyEmail: '复制支持邮箱 support@onebridge.site',
-          copied: '已复制 support@onebridge.site'
+          copyEmail: '复制支持邮箱 superagi.ai@gmail.com',
+          copied: '已复制 superagi.ai@gmail.com'
         }
       },
       en: {
@@ -903,8 +900,8 @@
           termsBody: 'OneBridge provides a transparent AI API gateway and local desktop configurator. Topped-up CNY credits never expire and settle per actual token usage; promotional trial credits are for technical evaluation only and non-withdrawable.',
           supportTitle: 'Engineering Support',
           supportBody: 'Need help with CLI setup, edge connectivity, or billing reconciliation? Copy our direct engineering support email below.',
-          copyEmail: 'Copy support@onebridge.site',
-          copied: 'Copied support@onebridge.site'
+          copyEmail: 'Copy superagi.ai@gmail.com',
+          copied: 'Copied superagi.ai@gmail.com'
         }
       }
     };
@@ -915,7 +912,7 @@
       toolsConnected: true,
       proActiveNode: 1,
       openFaq: 0,
-      activeModel: 'gpt-6.2-astra',
+      activeModel: '',
       isLoggedIn: null
     };
 
@@ -1049,7 +1046,13 @@
       frame.src = '/site-assets/window/index.html?preview=' + view().tab + '&lang=' + state.lang;
     }
 
-    const modelRates = /* published reference rates */ [];
+    let modelRates = [];
+    window.addEventListener("onebridge-pricing", ({detail}) => {
+      const group=document.getElementById("estimate-models"); if(!group)return;
+      modelRates=detail.items;state.activeModel=modelRates[0]?.model_id||"";
+      group.replaceChildren(...modelRates.map(row=>{const b=document.createElement("button");b.type="button";b.dataset.model=row.model_id;b.textContent=row.model_id;b.onclick=()=>{state.activeModel=row.model_id;updateCalculator()};return b}));
+      updateCalculator();
+    });
     function updateCalculator() {
       const mSlider = document.getElementById('calc-m-slider');
       const cSlider = document.getElementById('calc-c-slider');
@@ -1059,7 +1062,13 @@
       document.getElementById('calc-m-val').textContent = `${mVal}M Tokens`;
       document.getElementById('calc-c-val').textContent = `${cVal}%`;
 
-      const band = modelRates.find(model => model.id === state.activeModel).bands[0];
+      const price=modelRates.find(model=>model.model_id===state.activeModel);
+      if(!price){
+        document.getElementById('estimate-models').textContent=state.lang==='zh'?'暂无已开放模型':'No models published yet';
+        for(const id of ['res-official','res-ours','res-saved'])document.getElementById(id).textContent='—';
+        return;
+      }
+      const band={input:Number(price.input_price_cny),read:Number(price.cache_read_price_cny)};
       document.querySelectorAll('[data-model]').forEach(btn => {
         const isAct = btn.getAttribute('data-model') === state.activeModel;
         btn.className = isAct
@@ -1280,7 +1289,7 @@
     document.getElementById('btn-hero-trial').addEventListener('click', () => location.assign(apiOrigin + (state.isLoggedIn === false ? '/register' : '/dashboard')));
     document.getElementById('btn-hero-dl').addEventListener('click', () => location.assign('/downloads'));
     document.getElementById('btn-cta-dl').addEventListener('click', () => location.assign('/downloads'));
-    document.getElementById('btn-cta-support').addEventListener('click', () => openModal('support'));
+
     document.getElementById('modal-overlay').addEventListener('click', (e) => {
       if (e.target === document.getElementById('modal-overlay')) closeModal();
     });

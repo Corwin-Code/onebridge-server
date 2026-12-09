@@ -6,6 +6,8 @@ OneBridge 的网关、Web 控制台和共享契约在此仓库维护。桌面端
 
 当前官网与 API 网关部署在加州。官网、用户和管理员控制台的最新原型、双域名部署和回归入口见[官网发布手册](public-site.md)。WorkBuddy 使用专属设备绑定，经 Chat Completions 转换到严格计费的 Responses 线路。[三工具契约](../../contracts/onebridge/v1/draft.4/openapi.json)
 
+官网与网页控制台的登录期限、在线咨询、模型价目发布和验收入口见[官网与控制台运行手册](portal-support-pricing.md)。
+
 ## 初始 V1 阶段验收记录
 
 | 阶段 | 已有证据 | 下一项验收 |

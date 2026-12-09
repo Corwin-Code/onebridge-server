@@ -101,8 +101,15 @@ func RegisterUserRoutes(
 			}
 		}
 
+		// The managed console exposes its own device, usage and price DTOs. Keep
+		// historical account/routing metadata on the operator side of that boundary.
+		legacy := authenticated.Group("")
+		if b := h.ClientBridge; b != nil {
+			legacy.Use(b.OperatorOnly)
+		}
+
 		// API Key管理
-		keys := authenticated.Group("/keys")
+		keys := legacy.Group("/keys")
 		{
 			keys.GET("", h.APIKey.List)
 			keys.GET("/:id", h.APIKey.GetByID)
@@ -112,20 +119,20 @@ func RegisterUserRoutes(
 		}
 
 		// 用户可用分组（非管理员接口）
-		groups := authenticated.Group("/groups")
+		groups := legacy.Group("/groups")
 		{
 			groups.GET("/available", h.APIKey.GetAvailableGroups)
 			groups.GET("/rates", h.APIKey.GetUserGroupRates)
 		}
 
 		// 用户可用渠道（非管理员接口）
-		channels := authenticated.Group("/channels")
+		channels := legacy.Group("/channels")
 		{
 			channels.GET("/available", h.AvailableChannel.List)
 		}
 
 		// 使用记录（聚合统计属重查询，叠加更严格的按用户限流）
-		usage := authenticated.Group("/usage")
+		usage := legacy.Group("/usage")
 		usage.Use(panelRateLimiter.Heavy())
 		{
 			usage.GET("", h.Usage.List)
@@ -156,7 +163,7 @@ func RegisterUserRoutes(
 		}
 
 		// 用户订阅
-		subscriptions := authenticated.Group("/subscriptions")
+		subscriptions := legacy.Group("/subscriptions")
 		{
 			subscriptions.GET("", h.Subscription.List)
 			subscriptions.GET("/active", h.Subscription.GetActive)
@@ -165,14 +172,14 @@ func RegisterUserRoutes(
 		}
 
 		// 渠道监控（用户只读）
-		monitors := authenticated.Group("/channel-monitors")
+		monitors := legacy.Group("/channel-monitors")
 		{
 			monitors.GET("", h.ChannelMonitor.List)
 			monitors.GET("/:id/status", h.ChannelMonitor.GetStatus)
 		}
 
 		// V2 passive views require feature on + mode=v2.
-		monitorV2 := authenticated.Group("/channel-monitor-v2")
+		monitorV2 := legacy.Group("/channel-monitor-v2")
 		monitorV2.Use(panelRateLimiter.Heavy())
 		monitorV2.Use(channelMonitorModeV2Guard(settingService))
 		{

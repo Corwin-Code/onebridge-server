@@ -197,6 +197,14 @@ const smtpIOTimeout = 20 * time.Second
 
 // SendEmailWithConfig 使用指定配置发送邮件
 func (s *EmailService) SendEmailWithConfig(config *SMTPConfig, to, subject, body string) error {
+	if config != nil && (strings.EqualFold(strings.TrimSpace(config.FromName), "OneBridge") || strings.HasSuffix(strings.ToLower(config.From), "@mail.onebridge.site")) && !strings.Contains(body, "superagi.ai@gmail.com") {
+		footer := `<p>技术支持 / Support · <a href="mailto:superagi.ai@gmail.com">superagi.ai@gmail.com</a></p>`
+		if end := strings.LastIndex(strings.ToLower(body), "</body>"); end >= 0 {
+			body = body[:end] + footer + body[end:]
+		} else {
+			body += footer
+		}
+	}
 	message, err := buildSMTPMessage(config, to, subject, body)
 	if err != nil {
 		return err

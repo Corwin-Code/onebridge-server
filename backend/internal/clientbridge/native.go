@@ -204,7 +204,7 @@ func (s *Store) PrepareNative(ctx context.Context, d DeviceIdentity, protocol st
 	var low, trialRoute bool
 	e = s.db.QueryRowContext(ctx, `SELECT t.version,t.group_id,t.rules,t.retail_bands,r.trial_available,
       COALESCE(w.available_paid+w.available_grant,0),COALESCE(w.available_paid,0),COALESCE(w.available_grant+w.held_grant>0 OR w.available_paid+w.held_paid<=500000000,true)
-      FROM ob_tariff_versions t JOIN ob_routes r ON r.tariff_version=t.version JOIN groups g ON g.id=t.group_id
+      FROM ob_tariff_versions t JOIN ob_effective_routes r ON r.tariff_version=t.version JOIN groups g ON g.id=t.group_id
       LEFT JOIN ob_wallets w ON w.user_id=$1 WHERE t.protocol=$2 AND t.model=$3 AND t.tool=$4 AND r.enabled AND t.effective_at<=now()
       AND t.purchase_unit IN ('USD','CNY') AND g.status='active' AND g.deleted_at IS NULL AND g.subscription_type='standard'
       AND (NOT g.is_exclusive OR EXISTS(SELECT 1 FROM user_allowed_groups a WHERE a.user_id=$1 AND a.group_id=g.id))
