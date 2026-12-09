@@ -21,7 +21,7 @@ try {
   };
   const press = sel => page.locator(sel).click();
   const eqText = async (sel,str) => assert.equal(await page.locator(sel).innerText(),str);
-  const folded = () => page.locator("#modal-overlay").isHidden();
+  const folded = () => page.locator("#chat-drawer").isHidden();
   const sessionUrl = api + "/session-status.html";
   const slowFrame = route => route.fulfill({contentType:"text/html",body:"<title>Waiting for session</title>"});
   await page.route(sessionUrl, slowFrame);

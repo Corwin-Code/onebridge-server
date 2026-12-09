@@ -1289,7 +1289,7 @@
     document.getElementById('btn-hero-trial').addEventListener('click', () => location.assign(apiOrigin + (state.isLoggedIn === false ? '/register' : '/dashboard')));
     document.getElementById('btn-hero-dl').addEventListener('click', () => location.assign('/downloads'));
     document.getElementById('btn-cta-dl').addEventListener('click', () => location.assign('/downloads'));
-    document.getElementById('btn-cta-support').addEventListener('click', () => openModal('support'));
+
     document.getElementById('modal-overlay').addEventListener('click', (e) => {
       if (e.target === document.getElementById('modal-overlay')) closeModal();
     });

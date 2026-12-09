@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/testutil/onebridgefixture"
 	"github.com/google/uuid"
@@ -68,8 +69,8 @@ func TestPortalConversations(t *testing.T) {
 }
 
 func TestPortalCatalogPublication(t *testing.T) {
-	db := onebridgefixture.Database(t)
-	s := &Store{db: db}
+	s := integrationStore(t)
+	db := s.db
 	ctx := context.Background()
 	_, e := db.Exec(`INSERT INTO groups(id) VALUES(2),(3);
     INSERT INTO ob_tariff_versions SELECT 'p'||n,CASE n WHEN 4 THEN 1 ELSE n END,CASE n WHEN 4 THEN 'workbuddy' ELSE 'codex_cli' END,'responses','quoted','USD',
@@ -109,6 +110,16 @@ func TestPortalCatalogPublication(t *testing.T) {
 	// Existing usage keeps its immutable rate even after another publication.
 	var old string
 	require.NoError(t, db.QueryRow("SELECT tariff_version FROM ob_effective_routes WHERE base_version='p1'").Scan(&old))
+	seedFunds(t, s, 1, 20*UnitsPerYuan, 0)
+	device := testDevice(t, s, 1, "codex_cli")
+	payload := digest("catalog-publication-fixture")
+	reserve := func(version string) string {
+		id, err := s.Reserve(ctx, Admission{UserID: 1, BindingID: device.ID, RequestID: uuid.NewString(),
+			TariffVersion: version, Hold: 6 * UnitsPerYuan, OutputCap: 4096, BodyHash: payload, EvidenceDeadline: time.Now().Add(time.Hour)})
+		require.NoError(t, err)
+		return id
+	}
+	alreadyHeld := reserve(old)
 	in.Expected = v
 	in.Changes[0].Input = "5.20"
 	v, e = s.PublishCatalog(ctx, 1, in)
@@ -118,6 +129,26 @@ func TestPortalCatalogPublication(t *testing.T) {
 	require.NoError(t, db.QueryRow("SELECT retail_bands->0->>'input_units_per_million' FROM ob_tariff_versions WHERE version=$1", old).Scan(&historical))
 	require.Equal(t, "520000000", actual)
 	require.Equal(t, "401000000", historical)
+	var fresh string
+	require.NoError(t, db.QueryRow("SELECT tariff_version FROM ob_effective_routes WHERE base_version='p1'").Scan(&fresh))
+	for _, reservation := range []struct {
+		id   string
+		want int64
+	}{{alreadyHeld, 401000000}, {reserve(fresh), 520000000}} {
+		require.NoError(t, s.Dispatch(ctx, reservation.id, payload, 4096))
+		var bands []byte
+		require.NoError(t, db.QueryRow(`SELECT t.retail_bands FROM ob_reservations r JOIN ob_tariff_versions t ON t.version=r.tariff_version WHERE r.id=$1`, reservation.id).Scan(&bands))
+		tariff, err := ParseTariff(bands)
+		require.NoError(t, err)
+		charged, _, err := tariff.Actual(Tokens{Uncached: 1000000})
+		require.NoError(t, err)
+		require.Equal(t, reservation.want, charged)
+		require.NoError(t, s.Settle(ctx, reservation.id, &Receipt{Reference: "catalog/" + reservation.id, RetailUnits: charged}))
+	}
+	wallet, err := s.Summary(ctx, 1)
+	require.NoError(t, err)
+	require.Equal(t, "1079000000", wallet.Available)
+	require.Equal(t, "0", wallet.Held)
 	in.Expected = v
 	in.Changes[0].Public = false
 	_, e = s.PublishCatalog(ctx, 1, in)

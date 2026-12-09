@@ -75,7 +75,7 @@
   if(chatBox){
     const status=document.createElement('span');status.id='chat-feedback';status.setAttribute('role','status');status.className='text-xs text-clay-600 px-4';chatBox.before(status);
     chatBox.addEventListener('submit',e=>{e.preventDefault();void send(by('chat-input').value);});
-    for(const id of ['chat-fab','footer-open-chat','footer-icon-chat'])by(id)?.addEventListener('click',()=>toggleChat(id==='chat-fab'?!open:true));
+    for(const id of ['chat-fab','footer-open-chat','footer-icon-chat','btn-cta-support'])by(id)?.addEventListener('click',()=>toggleChat(id==='chat-fab'?!open:true));
     by('chat-close').onclick=()=>toggleChat(false);
     document.addEventListener('visibilitychange',()=>{clearTimeout(timer);if(!document.hidden)void poll();});
   }
@@ -86,16 +86,23 @@
     by('pricing-version').textContent=prices?'v'+prices.pricing_version:'…';
     document.querySelectorAll('#proto-filters [data-filter]').forEach(b=>{
       const selected=filter===b.dataset.filter;
-      b.className='no-scale px-3.5 py-1.5 rounded-lg text-xs font-semibold transition '+(selected?'bg-white text-charcoal-950 shadow-sm':'text-charcoal-500 hover:text-charcoal-950');
+      b.className='no-scale px-3.5 py-1.5 rounded-lg text-xs font-semibold transition '+(selected?'bg-charcoal-950 text-cream-50 shadow-sm':'text-charcoal-500 hover:text-charcoal-950');
       b.setAttribute('aria-pressed',String(selected));
     });
     body.replaceChildren();
     for(const p of items){
-      const row=body.insertRow();
-      const fields=[[p.model_id,'py-4 pl-7 pr-4 font-mono font-bold text-charcoal-950'],[p.protocol.split(' / ').map(x=>'/v1/'+x).join(' · '),'py-4 px-4 font-mono text-xs text-charcoal-500'],
-        ['¥'+p.input_price_cny,'py-4 px-4 text-right font-mono tabular-nums'],['¥'+p.cache_read_price_cny,'py-4 px-4 text-right font-mono tabular-nums text-clay-600'],
-        ['¥'+p.output_price_cny,'py-4 px-4 text-right font-mono tabular-nums'],[p.tools.map(x=>toolNames[x]||x).join(' · '),'py-4 pl-4 pr-7 text-right text-xs text-charcoal-500']];
-      for(const [text,cls] of fields){const td=row.insertCell();td.className=cls;td.textContent=text;}
+      const row=body.insertRow();row.className='hover:bg-cream-50/80 transition';
+      function cell(text,classes){const td=row.insertCell();td.className=classes;td.textContent=text;return td;}
+      cell(p.model_id,'py-4 pl-7 pr-4 font-mono font-bold text-charcoal-950 whitespace-nowrap');
+      const protocols=cell('','py-4 px-4');
+      for(const proto of p.protocol.split(' / ')){
+        const pill=document.createElement('span');pill.className='px-2.5 py-0.5 rounded-md claude-well font-mono text-xs text-charcoal-700 whitespace-nowrap';
+        pill.textContent='/v1/'+proto;protocols.append(pill);
+      }
+      cell('¥'+p.input_price_cny,'py-4 px-4 text-right font-mono font-semibold text-charcoal-950 tabular-nums whitespace-nowrap');
+      cell('¥'+p.cache_read_price_cny,'py-4 px-4 text-right font-mono font-bold text-clay-600 tabular-nums whitespace-nowrap');
+      cell('¥'+p.output_price_cny,'py-4 px-4 text-right font-mono text-charcoal-700 tabular-nums whitespace-nowrap');
+      cell(p.tools.map(x=>toolNames[x]||x).join(' · '),'py-4 pl-4 pr-7 text-right text-xs text-charcoal-500 whitespace-nowrap');
     }
     if(!items.length){const cell=body.insertRow().insertCell();cell.colSpan=6;cell.className='py-6 text-center text-charcoal-500';
       cell.textContent=priceError?t('价目暂时无法加载，请刷新重试。','Prices could not be loaded. Refresh to retry.'):prices?t('暂无已开放模型','No models published for this selection'):t('正在加载价目…','Loading prices…');}
