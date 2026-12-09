@@ -144,10 +144,17 @@ func respondWithWalletMode(c *gin.Context, authService *service.AuthService, use
 	}
 
 	dtoUser := dto.UserFromService(user)
+	if authService.ManagedConsole() && dtoUser != nil {
+		dtoUser.AllowedGroups, dtoUser.APIKeys, dtoUser.Subscriptions = nil, nil, nil
+	}
 	dtoUser.OneBridgeManaged = mode
 	tokenPair, err := authService.GenerateTokenPair(c.Request.Context(), user, "")
 	if err != nil {
 		slog.Error("failed to generate token pair", "error", err, "user_id", user.ID)
+		if mode != nil {
+			response.Error(c, 503, "Session storage unavailable")
+			return
+		}
 		// 回退到只返回Access Token
 		token, tokenErr := authService.GenerateToken(c.Request.Context(), user)
 		if tokenErr != nil {
@@ -488,6 +495,9 @@ func (h *AuthHandler) GetCurrentUser(c *gin.Context) {
 		return
 	}
 	view.OneBridgeManaged = mode
+	if h.bridge != nil {
+		view.AllowedGroups, view.APIKeys, view.Subscriptions = nil, nil, nil
+	}
 	response.Success(c, UserResponse{
 		userProfileResponse: view,
 		RunMode:             runMode,
@@ -764,12 +774,13 @@ func (h *AuthHandler) Logout(c *gin.Context) {
 	// 允许空请求体（向后兼容）
 	_ = c.ShouldBindJSON(&req)
 
-	// 如果提供了Refresh Token，撤销它
-	if req.RefreshToken != "" {
-		if err := h.authService.RevokeRefreshToken(c.Request.Context(), req.RefreshToken); err != nil {
-			slog.Debug("failed to revoke refresh token", "error", err)
-			// 不影响登出流程
-		}
+	access := ""
+	if scheme, value, ok := strings.Cut(c.GetHeader("Authorization"), " "); ok && strings.EqualFold(scheme, "Bearer") {
+		access = strings.TrimSpace(value)
+	}
+	if err := h.authService.LogoutSession(c.Request.Context(), access, req.RefreshToken); err != nil {
+		response.Error(c, 503, "Unable to end session")
+		return
 	}
 	h.consumePendingOAuthSessionOnLogout(c)
 	clearOAuthLogoutCookies(c)

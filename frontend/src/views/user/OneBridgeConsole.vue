@@ -2,6 +2,7 @@
 import { onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import QRCode from 'qrcode'
+import { endWebSession } from '@/api/webSession'
 import api from '@/api/client'
 import { getCurrentUser } from '@/api/auth'
 import { useAuthStore } from '@/stores/auth'
@@ -16,6 +17,8 @@ let account = 0, admin = false, revision = 0, paying = false
 type Product = { product_id: string; amount_cny_fen: string; methods: string[] }
 let products: Product[] = []
 const get = async (url:string) => (await api.get(url,{headers:{'OneBridge-Contract':'0.1.0-draft.4'}})).data
+const portalGet = async (url:string) => (await api.get(url,{baseURL:'/api'})).data
+const portalPost = async (url:string,body:unknown) => (await api.post(url,body,{baseURL:'/api'})).data
 const notice = (message:string) => channel?.postMessage({notice:message})
 const english = () => localStorage.getItem('onebridge.console.lang') === 'en'
 const words = (zh:string,en:string) => english()?en:zh
@@ -23,7 +26,9 @@ async function load() {
   const version=++revision
   const {data:me}=await getCurrentUser()
   if(version!==revision)return
-  account=me.id;admin=me.role==='admin'
+  const caps=me.role==='admin' ? await get('/client/session/capabilities') : undefined
+  if(version!==revision)return
+  account=me.id;admin=caps?.manage_console===true
   const role=route.name==='AdminDashboard'?'admin':'user'
   if(role==='admin' && !admin){await router.replace('/dashboard');return}
   const snapshot:Record<string,unknown>={role,isAdmin:admin,person:{
@@ -31,14 +36,14 @@ async function load() {
     balanceAlerts:me.balance_notify_enabled
   }}
   if(role==='admin'){
-    const [ops,tickets]=await Promise.all([get('/admin/onebridge/operations'),get('/admin/onebridge/refund-requests')])
+    const [ops,tickets,view]=await Promise.all([get('/admin/onebridge/operations'),get('/admin/onebridge/refund-requests'),portalGet('/admin/portal')])
     if(version!==revision)return
-    Object.assign(snapshot,{ops,tickets});products=[]
+    Object.assign(snapshot,{ops,tickets,managementView:view.template});products=[]
   }else{
     const [profile,summary,activity,devices,referral,orders,denominations]=await Promise.all([get('/client/profile'),get('/client/billing/summary'),get('/client/billing/activity'),get('/client/devices'),get('/user/aff').catch(()=>undefined),get('/client/billing/orders'),get('/client/billing/denominations')])
-    const commission=await get('/client/referrals/balance')
+    const [commission,catalog]=await Promise.all([get('/client/referrals/balance'),portalGet('/public/pricing')])
     if(version!==revision)return
-    Object.assign(snapshot,{profile,summary,activity,devices,orders,denominations,commission,referral:referral && {aff_count:referral.aff_count,aff_code:referral.aff_code}})
+    Object.assign(snapshot,{profile,summary,activity,devices,orders,denominations,commission,catalog,referral:referral && {aff_count:referral.aff_count,aff_code:referral.aff_code}})
     products=profile.topup_products || []
   }
   if(version===revision)channel?.postMessage({snapshot})
@@ -82,7 +87,7 @@ function loaded(){
         case 'user': await router.push('/dashboard');break
         case 'admin': if(admin)await router.push('/admin/dashboard');break
         case 'profile': await router.push('/profile');break
-        case 'logout': await auth.logout();await router.replace('/login');break
+        case 'logout': await endWebSession();location.replace('https://onebridge.site/?signed_out=1');break
         case 'referralTransfer': {
           if (!account) return
           const key='onebridge:referral:'+account
@@ -104,6 +109,27 @@ function loaded(){
           if(data.fields.download){const link=document.createElement('a');link.href=url;link.download='OneBridge-invoice.pdf';link.click()}
           else channel?.postMessage({invoicePdf:url})
           setTimeout(()=>URL.revokeObjectURL(url),120000)
+          break
+        }
+        case 'manage': {
+          if(!admin || route.name!=='AdminDashboard')return
+          const args=data.fields, id=String(args.session||'')
+          const endpoint='/admin/'
+          const path=endpoint+'support/sessions/'+encodeURIComponent(id)
+          let value
+          try{
+            switch(args.action){
+              case 'inbox': value=await portalGet(endpoint+'support/sessions?offset='+Math.max(0,Number(args.offset)||0));break
+              case 'messages': value=await portalGet(path+'/messages?after='+Math.max(0,Number(args.after)||0));break
+              case 'read': value=await portalPost(path+'/read',{through_id:args.through});break
+              case 'reply': value=await portalPost(path+'/messages',{operation_id:args.operation,content:args.content});break
+              case 'close': value=await portalPost(path+'/close',{});break
+              case 'prices': value=await portalGet(endpoint+'pricing');break
+              case 'publish': value=await portalPost(endpoint+'pricing/publish',args.publication);break
+              default:return
+            }
+            channel?.postMessage({rpc:args.call,ok:true,value})
+          }catch{channel?.postMessage({rpc:args.call,ok:false})}
           break
         }
         case 'orders': await router.push('/onebridge');break

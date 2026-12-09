@@ -75,6 +75,18 @@ func (c *refreshTokenCache) GetRefreshToken(ctx context.Context, tokenHash strin
 	if err := json.Unmarshal([]byte(val), &data); err != nil {
 		return nil, fmt.Errorf("unmarshal refresh token data: %w", err)
 	}
+	if current, err := c.rdb.Get(ctx, currentFamily+data.FamilyID).Result(); err == nil && current == tokenHash {
+		ttl, err := c.rdb.PTTL(ctx, key).Result()
+		if err != nil {
+			return nil, err
+		}
+		if ttl <= 0 {
+			return nil, service.ErrRefreshTokenNotFound
+		}
+		data.ExpiresAt = time.Now().Add(ttl)
+	} else if err != nil && err != redis.Nil {
+		return nil, err
+	}
 	return &data, nil
 }
 

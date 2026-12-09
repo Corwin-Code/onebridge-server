@@ -24,11 +24,11 @@ export default {
     currentUser: 'Current user',
     ranges: { '90m': '90m', '24h': '24h', '7d': '7d', '30d': '30d' },
     filters: {
-      platform: 'Platform', allPlatforms: 'All', group: 'Group', allGroups: 'All', model: 'Model', allModels: 'All',
+      platform: 'Platform', allPlatforms: 'All', group: 'Plan', allGroups: 'All', model: 'Model', allModels: 'All',
       empty: 'No options', selectedCount: '{count}', labelValue: '{label}: {value}'
     },
     groupBy: {
-      label: 'Group by', platform: 'Platform', platformGroup: 'Platform / Group', platformModel: 'Platform / Model', platformGroupModel: 'Platform / Group / Model'
+      label: 'Plan by', platform: 'Platform', platformGroup: 'Platform / Plan', platformModel: 'Platform / Model', platformGroupModel: 'Platform / Plan / Model'
     },
     trendView: { label: 'Trend view', pulse: 'Pulse matrix', line: 'Line chart' },
     healthMode: { label: 'Health display', overall: 'Overall', success: 'Error rate', ttft: 'First token', cache: 'Cache rate' },
@@ -67,7 +67,7 @@ export default {
     },
     errorDetail: { http: 'HTTP {code}', upstream: 'model service {code}', noMessage: 'No error message', empty: 'Category rates only (sample messages are admin-only)' },
     errorCategories: {
-      content_policy: 'Content policy', authentication: 'Authentication', context_limit: 'Context limit', invalid_request: 'Invalid request', model_unsupported: 'Unsupported model', group_access: 'Group access', quota_or_balance: 'Quota or balance', account_pool_unavailable: 'Account pool unavailable', rate_or_capacity: 'Rate or capacity', timeout: 'Timeout', transport_or_stream: 'Transport or stream', upstream_forbidden: 'model service forbidden', not_found: 'Not found', client_cancelled: 'Client cancelled', upstream_5xx: 'model service 5xx', internal: 'Internal', other: 'Other'
+      content_policy: 'Content policy', authentication: 'Authentication', context_limit: 'Context limit', invalid_request: 'Invalid request', model_unsupported: 'Unsupported model', group_access: 'Plan access', quota_or_balance: 'Quota or balance', account_pool_unavailable: 'Account pool unavailable', rate_or_capacity: 'Rate or capacity', timeout: 'Timeout', transport_or_stream: 'Transport or stream', upstream_forbidden: 'model service forbidden', not_found: 'Not found', client_cancelled: 'Client cancelled', upstream_5xx: 'model service 5xx', internal: 'Internal', other: 'Other'
     },
     rank: {
       gold: 'Rank 1 gold',
@@ -79,7 +79,7 @@ export default {
     settings: {
       title: 'V2 data monitor config',
       description:
-        'Configure passive usage aggregation dimensions (platform / model / group) and refresh cadence. Health colors and details on the user /monitor page show rates, RPM, and TPM — not absolute request volume.',
+        'Configure passive usage aggregation dimensions (platform / model / plan) and refresh cadence. Health colors and details on the user /monitor page show rates, RPM, and TPM — not absolute request volume.',
       save: 'Save',
       loading: 'Loading…',
       loadFailed: 'Failed to load V2 config',
@@ -104,10 +104,10 @@ export default {
       modelsPlaceholder: 'Empty = all real models; or list popular models (rest → Other)',
       badgeAllModels: 'All models',
       badgeOther: '+ Other',
-      groupsTitle: 'Monitored groups',
-      groupsSelected: '{count} groups selected',
-      groupsAll: 'All groups',
-      groupsEmpty: 'No groups available',
+      groupsTitle: 'Monitored plans',
+      groupsSelected: '{count} plans selected',
+      groupsAll: 'All plans',
+      groupsEmpty: 'No plans available',
       errorsTitle: 'Error categories and ignores',
       errorsHint:
         'Checked “ignore” categories are excluded from error rate and health score, but still appear greyed in the error breakdown. Unmatched errors roll into “Other”.',

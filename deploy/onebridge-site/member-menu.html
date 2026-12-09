@@ -1,0 +1,15 @@
+<style>.pop-menu{position:absolute;right:0;top:calc(100% + 8px);min-width:176px;background:#FFF;border:1px solid #E8E6DF;border-radius:16px;padding:6px;box-shadow:0 16px 40px -12px rgba(20,20,19,.16);z-index:60;animation:fadeIn .16s ease-out}.pop-menu::before{content:'';position:absolute;top:-5px;right:18px;width:9px;height:9px;background:#FFF;border-left:1px solid #E8E6DF;border-top:1px solid #E8E6DF;transform:rotate(45deg)}</style>
+<div data-member hidden class="relative">
+            <button id="btn-user-menu" aria-label="Account" aria-expanded="false" type="button" class="whitespace-nowrap shrink-0 inline-flex items-center gap-2 px-2.5 max-[439px]:gap-0 max-[439px]:px-1 py-1.5 rounded-xl bg-cream-100 border border-cream-300/80 text-xs font-semibold text-charcoal-950 hover:bg-cream-200/70">
+              <span class="w-5 h-5 rounded-full bg-charcoal-950 text-cream-50 text-[10px] font-bold flex items-center justify-center" id="member-initial">•</span>
+              <i data-lucide="chevron-down" class="w-3.5 h-3.5 text-charcoal-500 max-[439px]:hidden"></i>
+            </button>
+            <div id="user-dropdown" class="pop-menu hidden">
+              <div class="px-3 py-2 border-b border-cream-100 mb-1">
+                <div class="text-xs font-bold text-charcoal-950 truncate"><span id="member-email"></span></div>
+                <div class="text-[11px] text-charcoal-400"><span data-portal-copy="session">30 天滑动续期</span></div>
+              </div>
+              <button id="u-menu-profile" type="button" class="whitespace-nowrap shrink-0 no-scale w-full text-left px-3 py-2 rounded-xl text-xs text-charcoal-700 hover:bg-cream-50 flex items-center gap-2"><i data-lucide="user" class="w-3.5 h-3.5"></i><span><span data-portal-copy="console">进入控制台</span></span></button>
+              <button id="u-menu-logout" type="button" class="whitespace-nowrap shrink-0 no-scale w-full text-left px-3 py-2 rounded-xl text-xs font-semibold text-clay-700 hover:bg-clay-50 flex items-center gap-2"><i data-lucide="log-out" class="w-3.5 h-3.5"></i><span><span data-portal-copy="logout">退出登录</span></span></button>
+            </div>
+          </div>

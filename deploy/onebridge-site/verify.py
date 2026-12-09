@@ -58,10 +58,11 @@ def inspect_html(body, path, lang):
     require(all(doc.attributes(t) for t in ("header", "main", "section", "footer")), f"{path} page structure")
     require(all("alt" in im and im.get("loading") == "lazy" for im in doc.attributes("img")), f"{path} images")
     scripts = [x["src"] for x in doc.attributes("script") if "src" in x]
-    if path in ("/downloads", "/guide"):
-        require(not scripts and doc.attributes("svg"), f"{path} static SVG icons")
-    else:
-        require(len(scripts) == 1 and re.fullmatch(r"/site-assets/lucide\.[0-9a-f]{16}\.js", scripts[0]), "local Lucide")
+    require(len(scripts) == 2 and
+            {re.sub(r"\.[0-9a-f]{16}\.js$", "", x) for x in scripts} == {"/site-assets/lucide", "/site-assets/portal"} and
+            all(re.fullmatch(r"/site-assets/(lucide|portal)\.[0-9a-f]{16}\.js", x) for x in scripts), "local icons and session/support UI")
+    require(doc.attributes("div", id="chat-drawer") and doc.attributes("button", id="footer-open-chat"), "support entry")
+    require(not any("github.com" in x.get("href","") for x in doc.attributes("a", id="btn-footer-github")), "retired repository link")
     styles = [x["href"] for x in doc.attributes("link", rel="stylesheet")]
     require(len(styles) == 2 and all(x.startswith("/site-assets/") for x in styles), "local CSS")
     require(not re.search(r"cdn\.tailwindcss\.com|unpkg\.com|fonts\.(?:googleapis|gstatic)\.com", html), "external runtime dependency")
@@ -112,6 +113,7 @@ def verify_source(directory):
     if not (source_dir / "landing-source.html").is_file():
         return
     source = (source_dir / "landing-source.html").read_text().replace("<!-- public-footer -->", (source_dir / "public-footer.html").read_text().strip())
+    source = source.replace("<!-- member-menu -->",(source_dir / "member-menu.html").read_text().strip())
     built = (directory / "index.html").read_text()
     public_copy = {
         "experienceMode 仅控制": "切换模式仅控制",
@@ -139,7 +141,7 @@ def verify_source(directory):
     sitemap = (source_dir / "sitemap-source.xml").read_text()
     require((directory / "sitemap.xml").read_text() == sitemap.replace("https://api.onebridge.site/", "https://onebridge.site/"), "sitemap source changed")
     fonts = directory / "site-assets" / "fonts"
-    for name, extension in (("landing", "css"), ("lucide", "js")):
+    for name, extension in (("landing", "css"), ("lucide", "js"), ("portal", "js")):
         pattern = rf'/site-assets/({name}\.([0-9a-f]{{16}})\.{extension})'
         match = re.search(pattern, built)
         require(match, f"missing {name} reference")

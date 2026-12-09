@@ -18,9 +18,9 @@ type Route struct {
 }
 
 func (s *Store) Routes(ctx context.Context, user int64) ([]Route, error) {
-	rows, e := s.db.QueryContext(ctx, `SELECT t.tool,t.protocol,t.model,t.version,r.trial_available,r.active_test_allowed,t.retail_bands
-        FROM ob_routes r JOIN ob_tariff_versions t ON t.version=r.tariff_version JOIN groups g ON g.id=t.group_id
-        WHERE r.enabled AND t.purchase_unit IN ('USD','CNY') AND t.effective_at<=now() AND g.status='active' AND g.deleted_at IS NULL AND g.subscription_type='standard'
+	rows, e := s.db.QueryContext(ctx, `SELECT DISTINCT ON (t.tool,t.model) t.tool,t.protocol,t.model,t.version,r.trial_available,r.active_test_allowed,t.retail_bands
+        FROM ob_effective_routes r JOIN ob_tariff_versions t ON t.version=r.tariff_version JOIN groups g ON g.id=t.group_id
+        WHERE r.enabled AND EXISTS(SELECT 1 FROM public_pricing_catalog c WHERE c.model_id=t.model AND c.is_public) AND t.purchase_unit IN ('USD','CNY') AND t.effective_at<=now() AND g.status='active' AND g.deleted_at IS NULL AND g.subscription_type='standard'
         AND (NOT g.is_exclusive OR EXISTS(SELECT 1 FROM user_allowed_groups a WHERE a.group_id=g.id AND a.user_id=$1))
         ORDER BY t.tool,t.model,t.effective_at DESC,t.version`, user)
 	if e != nil {

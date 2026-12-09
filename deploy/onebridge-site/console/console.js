@@ -129,7 +129,7 @@
     };
 
     const languages=[{code:'zh',label:'简体中文'},{code:'en',label:'English'}];
-    const state = {role:'user', lang:'zh', userTab:'overview',adminTab:'profit',balance:'—',held:'—',keys:[],ledger:[],tariffs:[],pools:[],adminUsers:[],tickets:[],daily:[],guardrails:{stickySession:true,lowBalCap:true,strictFreeze:true},methods:[],products:[],method:'',product:''};
+    const state = {role:'user', lang:'zh', userTab:'overview',adminTab:'chats',balance:'—',held:'—',keys:[],ledger:[],tariffs:[],pools:[],adminUsers:[],tickets:[],daily:[],guardrails:{stickySession:true,lowBalCap:true,strictFreeze:true},methods:[],products:[],method:'',product:''};
     const esc=v=>String(v??'—').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     const units=v=>{if(!/^-?\d+$/.test(v??''))return '—';const n=BigInt(v),a=n<0n?-n:n;return (n<0n?'−¥':'¥')+a/100000000n+'.'+(a%100000000n).toString().padStart(8,'0').replace(/0+$/,'').padEnd(2,'0');};
     const tools={claude_code:'Claude Code',codex_cli:'Codex (CLI / Desktop)',workbuddy:'WorkBuddy'};
@@ -146,7 +146,8 @@
       state.count=x.referral?.aff_count??'—';state.ref=x.referral?.aff_code?'https://api.onebridge.site/register?aff='+encodeURIComponent(x.referral.aff_code):'';
       state.ledger=(x.summary?.recent_usage||[]).map(r=>({id:esc(r.request_id),tool:esc(tools[r.tool]),model:esc(r.model),inTok:esc(r.input_tokens),outTok:esc(r.output_tokens),cacheRead:esc(r.cache_read_tokens),cost:units(r.charged_units),tariff:esc(r.tariff_version),time:esc(new Date(r.occurred_at).toLocaleString())}));
       state.keys=(x.devices?.items||[]).map(k=>({id:esc(k.binding_id),name:esc(k.label||tools[k.tool]),status:esc(k.status),tool:esc(tools[k.tool])}));
-      state.tariffs=(x.profile?.routes||[]).flatMap(r=>(r.retail_token_bands||[]).map(b=>({model:esc(r.model),proto:'/v1/'+esc(r.protocol),input:units(b.input_units_per_million),output:units(b.output_units_per_million),cacheRead:units(b.cache_read_units_per_million),ver:esc(r.tariff_version)})));
+      state.tariffs=(x.catalog?.items||[]).map(r=>({model:esc(r.model_id),proto:esc(r.protocol),input:'¥'+esc(r.input_price_cny),output:'¥'+esc(r.output_price_cny),cacheRead:'¥'+esc(r.cache_read_price_cny),ver:esc(x.catalog.pricing_version)}));
+      state.managementView=state.isAdmin?x.managementView:'';
       state.products=x.profile?.topup_products||[];state.claimable=x.profile?.capabilities?.includes('trial')===true;
       state.pools=(ops.channels||[]).map(p=>({id:esc(p.tariff_version),name:esc(p.model),proto:'/v1/'+esc(p.protocol),enabled:p.enabled}));
       state.adminUsers=(ops.wallets||[]).map(w=>({email:esc(w.email),avail:units(w.available),frozen:units(w.held),trial:units(w.trial),status:w.low_balance?'low_cap':'normal'}));
@@ -166,6 +167,9 @@
 
     function updateHeader() {
       const dict = I18N[state.lang];
+      document.getElementById('console-email').textContent=state.person?.email||'';
+      document.getElementById('console-initial').textContent=(state.person?.email?.[0]||'•').toUpperCase();
+      document.getElementById('console-role').textContent=state.isAdmin?label('系统管理员','Administrator'):label('个人账号','Personal account');
       document.querySelectorAll('[data-i18n]').forEach(el => {
         const k = el.getAttribute('data-i18n');
         if (dict[k]) el.textContent = dict[k];
@@ -198,6 +202,7 @@
       const root = document.getElementById('console-root');
       if (state.role === 'user') renderUserPortal(root);
       else renderAdminPortal(root);
+      operatorUI.mount(document.getElementById('managed-content'),state,act);
       if (window.lucide) lucide.createIcons();
     }
 
@@ -209,7 +214,7 @@
         { id: 'keys', label: u.navKeys, icon: 'key-round' },
         { id: 'tariffs', label: u.navTariffs, icon: 'tag' },
         { id: 'referral', label: u.navReferral, icon: 'gift' },
-        { id: 'account', label: label('账号信息','Account settings'), icon: 'user-round' }
+        { id: 'account', label: label('账号与安全','Account & security'), icon: 'user-round' }
       ];
 
       let content = '';
@@ -217,45 +222,21 @@
         content = `
           <div class="space-y-6 fade-in">
             <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
-              <article class="lg:col-span-5 claude-dark-card rounded-3xl p-7 text-cream-50 flex flex-col justify-between gap-6">
+              <article class="lg:col-span-6 claude-dark-card rounded-3xl p-7 text-cream-50 flex flex-col justify-between gap-6">
                 <div class="space-y-2">
-                  <div class="flex items-center justify-between gap-2">
-                    <span class="text-xs font-medium text-stone-400">${u.avail}</span>
-                    <button id="u-trial" type="button" ${state.claimable?"":"disabled"} class="skill-tag px-2.5 py-0.5 rounded-full bg-clay-500/20 border border-clay-500/30 text-clay-200 text-[11px] font-medium">${u.trialBadge}</button>
-                  </div>
-                  <div class="text-4xl font-extrabold font-mono tracking-tight text-white tabular-nums whitespace-nowrap">${state.balance}</div>
-                  <div class="text-xs text-stone-400 font-mono tabular-nums">${u.frozen}: ${state.held}</div>
+                  <div class="flex items-center justify-between"><span class="text-xs text-stone-400">${u.avail}</span><span class="px-2.5 py-0.5 rounded-full bg-clay-500/20 text-clay-200 text-[11px]">${u.trialBadge}</span></div>
+                  <div class="text-4xl font-extrabold font-mono text-white tabular-nums">${state.balance}</div>
+                  <div class="text-xs text-stone-400 font-mono">${label('冻结中','On hold')} · ${state.held}</div>
                 </div>
                 <div class="flex flex-wrap gap-2.5">
-                  <button id="u-btn-topup" type="button" class="px-4 py-2.5 rounded-xl btn-primary text-xs font-semibold flex items-center gap-1.5"><i data-lucide="qr-code" class="w-3.5 h-3.5"></i>${u.quickTopup}</button>
-                  <button id="u-btn-newkey" type="button" class="px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-white text-xs font-medium">${u.quickKey}</button>
+                  <button id="u-btn-topup" type="button" class="px-4 py-2.5 rounded-xl btn-primary text-xs font-semibold">${u.quickTopup}</button>${state.claimable?`<button id="u-trial" class="px-4 py-2.5 rounded-xl btn-outline text-xs font-semibold">${label('领取体验金','Claim trial credit')}</button>`:''}
                 </div>
               </article>
-              <div class="lg:col-span-7 grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <article class="claude-card lift-card rounded-3xl p-6 flex flex-col justify-between">
-                  <span class="text-xs font-medium text-charcoal-500">${u.monthSpent}</span>
-                  <div class="text-2xl font-extrabold font-mono text-charcoal-950 mt-4 tabular-nums whitespace-nowrap">${state.month}</div>
-                  <span class="text-xs text-charcoal-400 mt-3">Claude Code · Codex · WorkBuddy</span>
-                </article>
-                <article class="claude-card lift-card rounded-3xl p-6 flex flex-col justify-between">
-                  <span class="text-xs font-medium text-charcoal-500">${u.cacheSaved}</span>
-                  <div class="text-2xl font-extrabold font-mono text-clay-600 mt-4 tabular-nums whitespace-nowrap">${state.saved}</div>
-                  <span class="text-xs text-clay-600 font-medium mt-3">Cache Read</span>
-                </article>
-                <article class="claude-card lift-card rounded-3xl p-6 flex flex-col justify-between">
-                  <span class="text-xs font-medium text-charcoal-500">${u.cacheRate}</span>
-                  <div class="text-2xl font-extrabold font-mono text-tealcta-600 mt-4 tabular-nums whitespace-nowrap">${state.hitRate||"—"}</div>
-                  <span class="text-xs text-charcoal-400 mt-3">Prompt Cache</span>
-                </article>
+              <div class="lg:col-span-6 grid grid-cols-2 gap-4">
+                <article class="claude-card rounded-3xl p-6 flex flex-col justify-between"><span class="text-xs text-charcoal-500">${u.monthSpent}</span><div class="text-2xl font-extrabold font-mono text-charcoal-950 mt-4">${state.month}</div><span class="text-xs text-charcoal-400 mt-2">Claude Code · Codex · WorkBuddy</span></article>
+                <article class="claude-card rounded-3xl p-6 flex flex-col justify-between"><span class="text-xs text-charcoal-500">${label('可转入余额的返佣','Available commission')}</span><div class="text-2xl font-extrabold font-mono text-clay-600 mt-4">${units(state.commission?.available_units)}</div><button id="u-quick-ref" type="button" class="text-left text-xs font-semibold text-tealcta-600 mt-2">${label('转入可用余额 →','Transfer to balance →')}</button></article>
               </div>
             </div>
-            <article class="claude-card rounded-3xl p-6 sm:p-8 space-y-5">
-              <div class="flex flex-wrap items-center justify-between gap-2">
-                <div><h2 class="font-heading text-lg font-bold text-charcoal-950">${u.chartTitle}</h2><p class="text-xs text-charcoal-500 mt-0.5">${u.chartSub}</p></div>
-                <span class="skill-tag px-3 py-1 rounded-full claude-well text-xs font-mono text-charcoal-700">${state.role==="admin"?(state.pools[0]?.id||"—"):(state.tariffs[0]?.ver||"—")}</span>
-              </div>
-              <div class="relative h-64"><canvas id="console-chart"></canvas></div>
-            </article>
           </div>`;
       } else if (state.userTab === 'ledger') {
         content = invoiceOrders() + `
@@ -272,6 +253,13 @@
               </table>
             </div>
           </article>`;
+        content += `            <article class="claude-card rounded-3xl p-6 sm:p-8 space-y-5">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div><h2 class="font-heading text-lg font-bold text-charcoal-950">${u.chartTitle}</h2><p class="text-xs text-charcoal-500 mt-0.5">${u.chartSub}</p></div>
+                <span class="skill-tag px-3 py-1 rounded-full claude-well text-xs font-mono text-charcoal-700">${state.role==="admin"?(state.pools[0]?.id||"—"):(state.tariffs[0]?.ver||"—")}</span>
+              </div>
+              <div class="relative h-64"><canvas id="console-chart"></canvas></div>
+            </article>`;
       } else if (state.userTab === 'keys') {
         content = `
           <article class="claude-card rounded-3xl p-6 sm:p-8 space-y-6 fade-in">
@@ -331,9 +319,11 @@
           [label('账号状态','Account status'),person.status==='active'?label('正常','Active'):person.status],
           [label('账号权限','Role'),state.isAdmin?label('管理员','Administrator'):label('用户','User')],
           [label('注册日期','Joined'),person.created && new Date(person.created).toLocaleDateString(state.lang)],
+          [label('网页会话','Web session'),label('30 天滑动续期；连续 30 天未使用后需重新登录。','Each active visit renews the session. Sign in again after 30 days of inactivity.')],
+          [label('技术支持','Technical support'),'superagi.ai@gmail.com'],
           [label('低余额提醒','Balance alerts'),person.balanceAlerts?label('已开启','On'):label('已关闭','Off')]
         ];
-        content=`<article class="claude-card rounded-3xl p-7 space-y-6"><h2 class="font-heading text-xl font-bold">${label('账号信息','Account settings')}</h2>
+        content=`<article class="claude-card rounded-3xl p-7 space-y-6"><h2 class="font-heading text-xl font-bold">${label('账号与安全','Account & security')}</h2>
           <dl class="grid grid-cols-1 sm:grid-cols-2 gap-4">${info.map(([k,v])=>`<div class="claude-well rounded-2xl p-5"><dt class="text-xs text-charcoal-500">${k}</dt><dd class="font-semibold">${esc(v||'—')}</dd></div>`).join('')}</dl>
           <button type="button" id="u-profile" class="px-4 py-2 rounded-xl btn-primary">${label('编辑资料与安全设置','Edit profile and security')}</button>
           <button type="button" id="u-logout" class="px-4 py-2 rounded-xl btn-outline">${label('退出登录','Sign out')}</button></article>`;
@@ -358,6 +348,7 @@
         </div>`;
 
       root.querySelectorAll('[data-u-tab]').forEach(b => b.addEventListener('click', () => { state.userTab = b.getAttribute('data-u-tab'); render(); }));
+      document.getElementById('u-quick-ref')?.addEventListener('click',()=>{state.userTab='referral';render();});
       for(const [id,fn] of Object.entries({'u-btn-topup':()=>openModal('topup'),'u-trial':()=>act('trial'),'u-btn-newkey':()=>act('createClaudeKey'),'u-btn-newkey-2':()=>act('createClaudeKey'),'u-dl-desk':()=>act('download'),'u-back-site':()=>act('site'),'u-copy-ref':()=>state.ref && navigator.clipboard.writeText(state.ref).catch(()=>showToast(state.ref))}))document.getElementById(id)?.addEventListener('click',fn);
       root.querySelectorAll('[data-rot-k]').forEach(b=>b.onclick=()=>act('deviceHelp'));
       root.querySelectorAll('[data-rev-k]').forEach(b=>b.onclick=()=>{if(confirm(state.lang==='zh'?'吊销此设备的密钥？':'Revoke this device key?'))act('revoke',{id:b.dataset.revK});});
@@ -368,7 +359,7 @@
       }
       root.querySelectorAll('[data-invoice]').forEach(b=>b.onclick=()=>act(b.dataset.invoice==='apply'?'invoice':'invoiceFile',{id:b.dataset.order,download:b.dataset.invoice==='download'}));
       document.getElementById('u-export')?.addEventListener('click',()=>act('export'));
-      if (state.userTab === 'overview') mountChart('user');
+      if (state.userTab === 'ledger') mountChart('user');
     }
 
     function invoiceOrders(){
@@ -388,6 +379,8 @@
     function renderAdminPortal(root) {
       const a = I18N[state.lang].a;
       const nav = [
+        { id: 'chats', label: label('客户咨询会话','Customer conversations'), icon:'message-square' },
+        { id: 'pricing_mgr', label: label('价目表管理与发布','Pricing & publication'), icon:'tag' },
         { id: 'profit', label: a.navProfit, icon: 'trending-up' },
         { id: 'pool', label: a.navPool, icon: 'server' },
         { id: 'routing', label: a.navRouting, icon: 'git-branch' },
@@ -397,7 +390,7 @@
       ];
 
       let content = '';
-      if (state.adminTab === 'profit') {
+      if (['chats','pricing_mgr'].includes(state.adminTab)) {content='<div id="managed-content"></div>';} else if (state.adminTab === 'profit') {
         content = `
           <div class="space-y-6 fade-in">
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -577,7 +570,13 @@
     document.getElementById('btn-lang-toggle').onclick=e=>{e.stopPropagation();menu.classList.toggle('hidden');};
     document.addEventListener('click',()=>menu.classList.add('hidden'));
     document.addEventListener('keydown',e=>{if(e.key==='Escape'){menu.classList.add('hidden');closeModal();}});
-    document.getElementById('btn-status').onclick=()=>openModal('status');
+    const accountMenu=document.getElementById('account-dropdown'),accountButton=document.getElementById('btn-account-menu');
+    accountButton.onclick=()=>{accountMenu.classList.toggle('hidden');accountButton.setAttribute('aria-expanded',String(!accountMenu.classList.contains('hidden')));};
+    document.addEventListener('click',e=>{if(!accountMenu.contains(e.target)&&!accountButton.contains(e.target))accountMenu.classList.add('hidden');});
+    document.addEventListener('keydown',e=>{if(e.key==='Escape')accountMenu.classList.add('hidden');});
+    document.getElementById('menu-go-account').onclick=()=>{accountMenu.classList.add('hidden');if(state.role==='admin'){location.assign('https://api.onebridge.site/dashboard?tab=account');return;}state.userTab='account';render();};
+    document.getElementById('menu-logout').onclick=()=>act('logout');
+    document.getElementById('footer-logo-slot').innerHTML=buildLogoSvg(24);
     document.getElementById('btn-topup-header').onclick=()=>openModal('topup');
     document.getElementById('modal-overlay').onclick=e=>{if(e.target===e.currentTarget)closeModal();};
     document.getElementById('role-admin').hidden=true;
@@ -587,7 +586,9 @@
       if (dashboard.pathname === '/dashboard' && new URLSearchParams(dashboard.search).get('tab') === 'keys') {
         state.userTab = 'keys';
       }
+      if(dashboard.pathname==='/dashboard' && new URLSearchParams(dashboard.search).get('tab')==='account')state.userTab='account';
       port?.close();port=e.ports[0];port.onmessage=({data})=>{
+        if(data.rpc)operatorUI.resolve(data);
         if(data.snapshot) ingest(data.snapshot);
         if(data.notice){closeModal();showToast(data.notice);}
         if(typeof data.invoicePdf==='string' && data.invoicePdf.startsWith('blob:'+location.origin+'/')){

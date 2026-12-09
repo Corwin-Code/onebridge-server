@@ -1,0 +1,65 @@
+<main id="top" class="flex-1">
+    <div class="border-b border-cream-200/80 bg-cream-50">
+      <div class="max-w-6xl mx-auto px-5 sm:px-8 pt-7 pb-6 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div class="space-y-1.5">
+          <h1 class="font-heading text-2xl sm:text-[32px] font-extrabold tracking-[-0.02em] text-charcoal-950 leading-tight" data-zh="OneBridge 官方价目表" data-en="OneBridge Official Pricing">OneBridge 官方价目表</h1>
+          <p class="text-[15.5px] text-charcoal-500" data-zh="仅展示当前已正式开放的模型；每个模型统一单一人民币单价，按请求发起时刻锁定版本实时结算。" data-en="Only active models are listed. One unified CNY rate per model, locked at request start.">仅展示当前已正式开放的模型；每个模型统一单一人民币单价，按请求发起时刻锁定版本实时结算。</p>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <span class="px-3 py-1 rounded-full bg-cream-100 border border-cream-300/80 font-mono text-xs font-semibold text-charcoal-700"><span id="pricing-version">…</span></span>
+          <span class="px-3 py-1 rounded-full bg-teal-50 border border-teal-200/70 text-xs font-medium text-tealcta-700" data-zh="单位：元 / 百万 Token" data-en="Unit: CNY / 1M Tokens">单位：元 / 百万 Token</span>
+        </div>
+      </div>
+    </div>
+    <section class="py-8 sm:py-10 px-5 sm:px-8">
+      <div class="max-w-6xl mx-auto space-y-6">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="inline-flex items-center p-1 rounded-xl bg-cream-100 border border-cream-300/80" id="proto-filters">
+            <button data-filter="all" type="button" class="no-scale px-3.5 py-1.5 rounded-lg text-xs font-semibold transition" data-zh="全部已开放模型" data-en="All Active Models">全部已开放模型</button>
+            <button data-filter="messages" type="button" class="no-scale px-3.5 py-1.5 rounded-lg text-xs font-semibold transition">Claude / Messages</button>
+            <button data-filter="responses" type="button" class="no-scale px-3.5 py-1.5 rounded-lg text-xs font-semibold transition">Codex / Responses</button>
+          </div>
+          <span class="text-xs text-charcoal-400" data-zh="未开放模型不在此表展示 · 实时同步后台发布版本" data-en="Inactive models are hidden · Synced live from admin catalog">未开放模型不在此表展示 · 实时同步后台发布版本</span>
+        </div>
+        <div class="claude-card rounded-[24px] overflow-hidden">
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse table-fixed min-w-[780px]">
+              <colgroup>
+                <col class="w-[26%]" />
+                <col class="w-[16%]" />
+                <col class="w-[14%]" />
+                <col class="w-[15%]" />
+                <col class="w-[14%]" />
+                <col class="w-[15%]" />
+              </colgroup>
+              <thead>
+                <tr class="bg-cream-50/90 border-b border-cream-200 text-xs font-semibold text-charcoal-500">
+                  <th class="py-4 pl-7 pr-4" data-zh="模型名称" data-en="Model">模型名称</th>
+                  <th class="py-4 px-4" data-zh="接入协议" data-en="Protocol">接入协议</th>
+                  <th class="py-4 px-4 text-right" data-zh="输入 (¥/1M)" data-en="Input (¥/1M)">输入 (¥/1M)</th>
+                  <th class="py-4 px-4 text-right" data-zh="缓存读取 (¥/1M)" data-en="Cache Read (¥/1M)">缓存读取 (¥/1M)</th>
+                  <th class="py-4 px-4 text-right" data-zh="输出 (¥/1M)" data-en="Output (¥/1M)">输出 (¥/1M)</th>
+                  <th class="py-4 pl-4 pr-7 text-right" data-zh="适用工具" data-en="Tools">适用工具</th>
+                </tr>
+              </thead>
+              <tbody id="pricing-tbody" class="divide-y divide-cream-100 text-sm"></tbody>
+            </table>
+          </div>
+        </div>
+        <div id="rules" class="grid grid-cols-1 md:grid-cols-3 gap-5 pt-2">
+          <article class="claude-card rounded-2xl p-6 space-y-2">
+            <div class="font-heading font-bold text-base text-charcoal-950" data-zh="单一透明人民币单价" data-en="Unified CNY Pricing">单一透明人民币单价</div>
+            <p class="text-[14px] text-charcoal-500 leading-[1.75]" data-zh="每个在售模型对外仅保留唯一标准价，按实际 Token 精确至 10⁻⁸ 元实时结算，无月费门槛、余额永久有效。" data-en="One transparent price per active model with 10⁻⁸ CNY settlement, zero monthly fees, and permanent balance.">每个在售模型对外仅保留唯一标准价，按实际 Token 精确至 10⁻⁸ 元实时结算，无月费门槛、余额永久有效。</p>
+          </article>
+          <article class="claude-card rounded-2xl p-6 space-y-2">
+            <div class="font-heading font-bold text-base text-charcoal-950" data-zh="粘性缓存自动省费" data-en="Sticky Prompt Cache Savings">粘性缓存自动省费</div>
+            <p class="text-[14px] text-charcoal-500 leading-[1.75]" data-zh="长代码库多轮对话自动锚定推理节点，缓存命中按表中读取价计费，控制台逐笔公开明细。" data-en="Cached reads use the published cache-read rate. Review actual token counts on each bill.">长代码库多轮对话自动锚定推理节点，缓存命中按表中读取价计费，控制台逐笔公开明细。</p>
+          </article>
+          <article class="claude-card rounded-2xl p-6 space-y-2">
+            <div class="font-heading font-bold text-base text-charcoal-950" data-zh="在线开具电子发票" data-en="Automated E-Invoicing">在线开具电子发票</div>
+            <p class="text-[14px] text-charcoal-500 leading-[1.75]" data-zh="单笔实付超过 ¥500，可在控制台账单中查看开票资格。已开具的电子发票支持查看和下载。" data-en="For payments over ¥500, check eligibility in Billing. Issued e-invoices can be viewed and downloaded.">单笔实付超过 ¥500，可在控制台账单中查看开票资格。已开具的电子发票支持查看和下载。</p>
+          </article>
+        </div>
+      </div>
+    </section>
+  </main>

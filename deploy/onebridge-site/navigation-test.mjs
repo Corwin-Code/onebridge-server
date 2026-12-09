@@ -20,6 +20,7 @@ try {
       const dir=resolve(values.dir);
       await context.route(origin+'/**',async route=>{
         const url=new URL(route.request().url());
+        if(url.pathname==='/api/public/pricing')return route.fulfill({json:{code:0,data:{pricing_version:0,items:[]}}});
         if (url.pathname==='/installers/manifest.json') return route.fulfill({contentType:'application/json',body:'{}'});
         const name=url.pathname.slice(1);
         const filename=['','downloads','guide','pricing','privacy','terms'].includes(name)
@@ -32,7 +33,7 @@ try {
       });
     }
     await context.route('https://api.onebridge.site/session-status.html',r=>r.fulfill({contentType:'text/html',
-      body:"<script>onmessage=e=>e.source.postMessage({type:'onebridge-session',authenticated:"+member+"},e.origin)</script>"}));
+      body:"<script>onmessage=e=>{if(e.data==='onebridge-session-check')e.source.postMessage({type:'onebridge-session',authenticated:"+member+"},e.origin);else e.ports[0]?.postMessage({ok:true,data:{}})}</script>"}));
   }
   const context=await browser.newContext({permissions:['clipboard-read','clipboard-write']});
   await configure(context);
@@ -213,7 +214,7 @@ try {
         const copy = el.querySelector('[data-i18n="footer.copy"]');
         const range = new Range();
         range.selectNodeContents(copy);
-        const centers = [copy, ...el.querySelectorAll('#btn-footer-mail,#btn-footer-github')].map(item => {
+        const centers = [copy, ...el.querySelectorAll('#footer-copy-mail,#footer-icon-chat')].map(item => {
           const rect = item.getBoundingClientRect();
           return rect.y + rect.height / 2;
         });
@@ -316,7 +317,7 @@ try {
         assert.equal(await page.locator('[data-i18n="calc.perMonth"]').first().evaluate(e=>getComputedStyle(e).whiteSpace),'nowrap');
         assert.match(await page.locator('#why img[src$="architecture.svg"]').getAttribute('alt'),/WorkBuddy/);
       }
-      if(path==='/pricing')assert.ok(await page.getByText(lang==='zh'?'规划参考':'Planned',{exact:true}).count()>=4);
+      if(path==='/pricing'){assert.equal(await page.locator('#pricing-tbody').count(),1);assert.equal(await page.locator('table.table-fixed th').count(),6);assert.equal(await page.locator('footer a[href*="github.com"]').count(),0);}
     }
   }
   page.off('console',recordError);

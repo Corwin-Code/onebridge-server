@@ -17,7 +17,7 @@ export default {
     day: 'Day',
     hour: 'Hour',
     modelDistribution: 'Model Distribution',
-    groupDistribution: 'Group Usage Distribution',
+    groupDistribution: 'Plan Usage Distribution',
     platformBreakdown: 'Per-platform Breakdown',
     platformBreakdownEmpty: 'No platform usage yet',
     platformCount: '{count} platforms',
@@ -34,8 +34,8 @@ export default {
     tokenUsageTrend: 'Token Usage Trend',
     noDataAvailable: 'No data available',
     model: 'Model',
-    group: 'Group',
-    noGroup: 'No Group',
+    group: 'Plan',
+    noGroup: 'No Plan',
     requests: 'Requests',
     tokens: 'Tokens',
     actual: 'Actual',
@@ -77,7 +77,7 @@ export default {
       clickToCopy: 'Click to copy this endpoint',
       speedTest: 'Speed Test',
     },
-    allGroups: 'All Groups',
+    allGroups: 'All Plans',
     allStatus: 'All Status',
     columnSettings: 'Column Settings',
     columnAlwaysVisible: 'This column is always visible',
@@ -102,11 +102,11 @@ export default {
     deleteConfirmMessage: "Are you sure you want to delete '{name}'? This action cannot be undone.",
     id: 'ID',
     apiKey: 'API Key',
-    group: 'Group',
+    group: 'Plan',
     currentConcurrency: 'Current Concurrency',
-    noGroup: 'No group',
-    searchGroup: 'Search groups...',
-    noGroupFound: 'No groups found',
+    noGroup: 'No plan',
+    searchGroup: 'Search plans...',
+    noGroupFound: 'No plans found',
     created: 'Created',
     copyToClipboard: 'Copy to clipboard',
     copied: 'Copied!',
@@ -115,7 +115,7 @@ export default {
     disable: 'Disable',
     nameLabel: 'Name',
     namePlaceholder: 'My API Key',
-    groupLabel: 'Group',
+    groupLabel: 'Plan',
     providerLabel: 'Provider',
     providers: {
       anthropic: 'Anthropic',
@@ -124,12 +124,12 @@ export default {
       other: 'Other'
     },
     providerHints: {
-      anthropic: 'Choose an available Anthropic / Claude group',
-      openai: 'Choose an available OpenAI / GPT group',
+      anthropic: 'Choose an available Anthropic / Claude plan',
+      openai: 'Choose an available OpenAI / GPT plan',
       domestic: 'Includes DeepSeek, Kimi, Zhipu GLM and MiniMax',
-      other: 'Includes Gemini, Grok, Antigravity, OpenCode and mixed groups'
+      other: 'Includes Gemini, Grok, Antigravity, OpenCode and mixed plans'
     },
-    selectGroup: 'Select a group',
+    selectGroup: 'Select a plan',
     statusLabel: 'Status',
     selectStatus: 'Select status',
     saving: 'Saving...',
@@ -144,10 +144,10 @@ export default {
     failedToSave: 'Failed to save API key',
     failedToDelete: 'Failed to delete API key',
     failedToUpdateStatus: 'Failed to update API key status',
-    clickToChangeGroup: 'Click to change group',
-    groupChangedSuccess: 'Group changed successfully',
-    failedToChangeGroup: 'Failed to change group',
-    groupRequired: 'Please select a group',
+    clickToChangeGroup: 'Click to change plan',
+    groupChangedSuccess: 'Plan changed successfully',
+    failedToChangeGroup: 'Failed to change plan',
+    groupRequired: 'Please select a plan',
     usage: 'Usage',
     today: 'Today',
     total: 'Last 30d',
@@ -163,15 +163,15 @@ export default {
       copied: 'Copied',
       note: 'These environment variables will be active in the current terminal session. For permanent configuration, add them to ~/.bashrc, ~/.zshrc, or the appropriate configuration file.',
       claudeSettingsHint: 'User-level persistent configuration. Do not commit this file containing your API key to a project repository.',
-      noGroupTitle: 'Please assign a group first',
-      noGroupDescription: 'This API key has not been assigned to a group. Please click the group column in the key list to assign one before viewing the configuration.',
+      noGroupTitle: 'Please assign a plan first',
+      noGroupDescription: 'This API key has not been assigned to a plan. Please click the plan column in the key list to assign one before viewing the configuration.',
       openai: {
         description: 'Add the following configuration files to your Codex CLI config directory.',
         authModeTitle: 'Codex authentication mode',
         authModeDescription: 'The configuration enables live web search. API Key mode supports native Codex image generation by default. Choose compatibility mode for older clients.',
         authModeLegacy: 'Compatibility mode',
         authModeApiKey: 'API Key Mode (recommended)',
-        authModeApiKeyRestartNotice: 'This configuration contains your API key; do not share it or commit it. Save it and test in a new conversation; restart Codex if it has not loaded. Image generation still requires group permission, available balance, and model service support.',
+        authModeApiKeyRestartNotice: 'This configuration contains your API key; do not share it or commit it. Save it and test in a new conversation; restart Codex if it has not loaded. Image generation still requires plan permission, available balance, and model service support.',
         configTomlHint: 'Make sure the following content is at the beginning of the config.toml file',
         note: 'Make sure the config directory exists. macOS/Linux users can run mkdir -p ~/.codex to create it.',
         noteWindows: 'Press Win+R and enter %userprofile%\\.codex to open the config directory. Create it manually if it does not exist.',
@@ -190,7 +190,7 @@ export default {
         note: 'System One is non-streaming and is not compatible with Chat Completions, Responses, Claude Code, or Codex clients.',
       },
       antigravity: {
-        description: 'Configure API access for Antigravity group. Select the configuration method based on your client.',
+        description: 'Configure API access for Antigravity plan. Select the configuration method based on your client.',
         claudeCode: 'Claude Code',
         geminiCli: 'Gemini CLI',
         claudeNote: 'These environment variables will be active in the current terminal session. For permanent configuration, add them to ~/.bashrc, ~/.zshrc, or the appropriate configuration file.',
@@ -203,9 +203,9 @@ export default {
       },
       grok: {
         description:
-          'Configure Grok CLI, Claude Code, Codex, or OpenCode to send requests through your OneBridge Grok group. Text models use Responses; image/video use Imagine model IDs on media endpoints.',
-        claudeDescription: 'Configure Claude Code to send Messages API traffic through your OneBridge Grok group.',
-        codexDescription: 'Configure Codex to send Responses API traffic through your OneBridge Grok group.',
+          'Configure Grok CLI, Claude Code, Codex, or OpenCode to send requests through your OneBridge Grok plan. Text models use Responses; image/video use Imagine model IDs on media endpoints.',
+        claudeDescription: 'Configure Claude Code to send Messages API traffic through your OneBridge Grok plan.',
+        codexDescription: 'Configure Codex to send Responses API traffic through your OneBridge Grok plan.',
         configTomlHint:
           'Official path: ~/.grok/config.toml (or $GROK_HOME). Fill [endpoints] (models_base_url / models_list_url / xai_api_base_url / cli_chat_proxy_base_url), [auth] preferred_method=api_key, [models], [session], and [features] image/video overrides. Prefer env_key over api_key; every text model needs api_backend=responses. Back up before merge, then run grok inspect.',
         codexConfigTomlHint:
@@ -222,25 +222,25 @@ export default {
           'Set $env:ONEBRIDGE_API_KEY, save config.toml under %USERPROFILE%\\.codex. Prefer env_key auth; do not commit secrets.',
       },
       deepseek: {
-        description: 'Configure Claude Code, Codex, or OpenCode through the current DeepSeek group.',
-        codexDescription: 'Configure Codex with API key authentication through the current DeepSeek group.',
+        description: 'Configure Claude Code, Codex, or OpenCode through the current DeepSeek plan.',
+        codexDescription: 'Configure Codex with API key authentication through the current DeepSeek plan.',
         codexConfigTomlHint: 'Save config.toml and restart Codex to load the remote catalog. In local file mode, also download the catalog to the configured path.',
         codexNote: 'Export ONEBRIDGE_API_KEY before starting Codex. The downloaded catalog contains model metadata only, not your API key.',
       },
       minimax: {
-        description: 'Configure Claude Code, Codex, or OpenCode through the current MiniMax group.',
-        codexDescription: 'Configure Codex with API key authentication through the current MiniMax group.',
+        description: 'Configure Claude Code, Codex, or OpenCode through the current MiniMax plan.',
+        codexDescription: 'Configure Codex with API key authentication through the current MiniMax plan.',
         codexConfigTomlHint: 'Save config.toml and restart Codex to load the remote catalog. In local file mode, also download the catalog to the configured path.',
         codexNote: 'Export ONEBRIDGE_API_KEY before starting Codex. The downloaded catalog contains model metadata only, not your API key.',
       },
       composite: {
-        description: 'Configure supported clients through the current Composite routing group.',
-        codexDescription: 'Configure Codex with API key authentication and the complete model catalog for this Composite group.',
+        description: 'Configure supported clients through the current Composite routing plan.',
+        codexDescription: 'Configure Codex with API key authentication and the complete model catalog for this Composite plan.',
         codexConfigTomlHint: 'Save config.toml and restart Codex to load the remote catalog. In local file mode, also download the catalog to the configured path.',
         codexNote: 'Export ONEBRIDGE_API_KEY before starting Codex. Model requests are routed by the selected catalog slug.',
       },
       routedCodex: {
-        description: 'Configure Codex with the complete model catalog for the current routed group.',
+        description: 'Configure Codex with the complete model catalog for the current routed plan.',
         configTomlHint: 'Save config.toml and restart Codex to load the remote catalog. In local file mode, also download the catalog to the configured path.',
         note: 'Export ONEBRIDGE_API_KEY before starting Codex. The downloaded catalog contains model metadata only, not your API key.',
       },
@@ -589,7 +589,7 @@ export default {
     columns: {
       name: 'Name',
       provider: 'Provider',
-      groupName: 'Group',
+      groupName: 'Plan',
       primaryModel: 'Primary Model',
       availability7d: '7d Availability',
       latency: 'Latency (ms)'
@@ -619,13 +619,13 @@ export default {
     noPricing: 'Pricing not configured',
     exclusive: 'Exclusive',
     public: 'Public',
-    exclusiveTooltip: 'Exclusive groups granted to you by an admin',
-    publicTooltip: 'Groups open to all users',
+    exclusiveTooltip: 'Exclusive plans granted to you by an admin',
+    publicTooltip: 'Plans open to all users',
     columns: {
       name: 'Channel',
       description: 'Description',
       platform: 'Platform',
-      groups: 'Your Accessible Groups',
+      groups: 'Your Accessible Plans',
       supportedModels: 'Supported Models'
     },
     pricing: {
@@ -655,15 +655,15 @@ export default {
   // Model Plaza (public group/model pricing showcase)
   modelPlaza: {
     title: 'Model Plaza',
-    description: 'Browse available models and pricing by group',
+    description: 'Browse available models and pricing by plan',
     loading: 'Loading...',
-    empty: 'No groups to display',
+    empty: 'No plans to display',
     loadFailed: 'Failed to load model plaza',
     noSearchResult: 'No matching models',
-    anonymousHint: 'Sign in to see your exclusive groups and personal rates',
+    anonymousHint: 'Sign in to see your exclusive plans and personal rates',
     filters: {
       platformLabel: 'Platform',
-      groupLabel: 'Group',
+      groupLabel: 'Plan',
       rateLabel: 'Rate',
       modelLabel: 'Model',
       searchPlaceholder: 'Search models',
@@ -674,10 +674,10 @@ export default {
       subscription: 'Subscription'
     },
     detail: {
-      noModels: 'No models configured for this group',
+      noModels: 'No models configured for this plan',
       noPricing: 'Pricing not configured',
       peakNote: 'Peak hours {window}: billing rate ×{multiplier}',
-      longContextDisabledNote: 'Long-context tier pricing is disabled for this group: requests above the threshold are billed at the base tier; official tiers are for reference only'
+      longContextDisabledNote: 'Long-context tier pricing is disabled for this plan: requests above the threshold are billed at the base tier; official tiers are for reference only'
     },
     table: {
       model: 'Model',
