@@ -20,7 +20,12 @@ try {
       const dir=resolve(values.dir);
       await context.route(origin+'/**',async route=>{
         const url=new URL(route.request().url());
-        if(url.pathname==='/api/public/pricing')return route.fulfill({json:{code:0,data:{pricing_version:0,items:[]}}});
+        if(url.pathname==='/api/public/pricing'){
+          const data={pricing_version:0,items:[]};
+          if(url.searchParams.get('view')==='website')data.reference_prices={reference_version:1,
+            items:[{model_id:'example-preview',input_price_cny:'1.00',cache_read_price_cny:'0.00',output_price_cny:'2.00'}]};
+          return route.fulfill({json:{code:0,data}});
+        }
         if (url.pathname==='/installers/manifest.json') return route.fulfill({contentType:'application/json',body:'{}'});
         const name=url.pathname.slice(1);
         const filename=['','downloads','guide','pricing','privacy','terms'].includes(name)
@@ -316,6 +321,11 @@ try {
       if(path==='/'){
         assert.equal(await page.locator('[data-i18n="calc.perMonth"]').first().evaluate(e=>getComputedStyle(e).whiteSpace),'nowrap');
         assert.match(await page.locator('#why img[src$="architecture.svg"]').getAttribute('alt'),/WorkBuddy/);
+      }
+      if(path==='/pricing'&&values.dir){
+        const row=page.locator('#pricing-tbody tr').filter({hasText:'example-preview'});
+        await row.getByText(lang==='en'?'Not available for use':'暂未开放调用',{exact:true}).waitFor();
+        assert.equal(await row.getByText('¥0.00',{exact:true}).count(),1);
       }
       if(path==='/pricing'){assert.equal(await page.locator('#pricing-tbody').count(),1);assert.equal(await page.locator('table.table-fixed th').count(),6);assert.equal(await page.locator('footer a[href*="github.com"]').count(),0);}
     }

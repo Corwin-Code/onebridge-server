@@ -17,6 +17,7 @@
             <button data-filter="all" type="button" class="no-scale px-3.5 py-1.5 rounded-lg text-xs font-semibold transition" data-zh="全部模型" data-en="All models">全部模型</button>
           </div>
         </div>
+        <p id="reference-price-note" hidden class="text-sm text-charcoal-500" data-zh="标准参考价适用于标准时段、短上下文。标注「暂未开放调用」的模型仅供查价。" data-en="Reference prices cover standard hours and short contexts. Models marked “Not available for use” are shown for reference only.">标准参考价适用于标准时段、短上下文。标注「暂未开放调用」的模型仅供查价。</p>
         <div class="claude-card rounded-[24px] overflow-hidden">
           <div class="overflow-x-auto">
             <table class="w-full text-left border-collapse table-fixed min-w-[780px]">
@@ -35,7 +36,7 @@
                   <th class="py-4 px-4 text-right" data-zh="输入 (¥/1M)" data-en="Input (¥/1M)">输入 (¥/1M)</th>
                   <th class="py-4 px-4 text-right" data-zh="缓存读取 (¥/1M)" data-en="Cache Read (¥/1M)">缓存读取 (¥/1M)</th>
                   <th class="py-4 px-4 text-right" data-zh="输出 (¥/1M)" data-en="Output (¥/1M)">输出 (¥/1M)</th>
-                  <th class="py-4 pl-4 pr-7 text-right" data-zh="适用工具" data-en="Tools">适用工具</th>
+                  <th class="py-4 pl-4 pr-7 text-right" data-zh="适用工具 / 状态" data-en="Tools / status">适用工具 / 状态</th>
                 </tr>
               </thead>
               <tbody id="pricing-tbody" class="divide-y divide-cream-100 text-sm"></tbody>

@@ -149,6 +149,8 @@ func registerRoutes(
 		operator.GET("/portal", b.OperatorView)
 		operator.GET("/pricing", b.CatalogDraft)
 		operator.POST("/pricing/publish", b.CatalogPublish)
+		operator.GET("/pricing/references", b.ReferencePrices)
+		operator.POST("/pricing/references/publish", b.ReferencePublish)
 	}
 	// 注册各模块路由
 	routes.RegisterAuthRoutes(v1, h, jwtAuth, auditLog, redisClient, settingService, panelRateLimiter)

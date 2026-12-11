@@ -104,7 +104,11 @@
   document.addEventListener('keydown',e=>{if(e.key==='Escape'){menuOpen(false);if(open)toggleChat(false);}});
   function drawPrices(){
     const body=by('pricing-tbody');if(!body)return;
-    const all=prices?.items||[];
+    const announced=prices?.reference_prices?.items||[];
+    const referenceIds=new Set(announced.map(p=>p.model_id));
+    const all=[...(prices?.items||[]),...announced];
+    const note=by('reference-price-note');
+    if(note)note.hidden=announced.length===0;
     const family=id=>{
       const model=id.toLowerCase().split('/').pop();
       if(model.startsWith('claude'))return 'Claude';
@@ -129,12 +133,13 @@
     for(const p of items){
       const row=body.insertRow();row.className='hover:bg-cream-50/80 transition';
       function cell(text,classes){const td=row.insertCell();td.className=classes;td.textContent=text;return td;}
-      cell(p.model_id,'py-4 pl-7 pr-4 font-mono font-bold text-charcoal-950 whitespace-nowrap');
+      cell(p.model_id,'py-4 pl-7 pr-4 font-mono font-bold text-charcoal-950 break-words');
       cell(name(family(p.model_id)),'py-4 px-4 text-sm text-charcoal-700');
       cell('¥'+p.input_price_cny,'py-4 px-4 text-right font-mono font-semibold text-charcoal-950 tabular-nums whitespace-nowrap');
       cell('¥'+p.cache_read_price_cny,'py-4 px-4 text-right font-mono font-bold text-clay-600 tabular-nums whitespace-nowrap');
       cell('¥'+p.output_price_cny,'py-4 px-4 text-right font-mono text-charcoal-700 tabular-nums whitespace-nowrap');
-      cell(p.tools.map(x=>toolNames[x]||x).join(' · '),'py-4 pl-4 pr-7 text-right text-xs text-charcoal-500 whitespace-nowrap');
+      const label=referenceIds.has(p.model_id)?t('暂未开放调用','Not available for use'):p.tools.map(x=>toolNames[x]||x).join(' · ');
+      cell(label,'py-4 pl-4 pr-7 text-right text-xs text-charcoal-500');
     }
     if(!items.length){const cell=body.insertRow().insertCell();cell.colSpan=6;cell.className='py-6 text-center text-charcoal-500';
       cell.textContent=priceError?t('价目暂时无法加载，请刷新重试。','Prices could not be loaded. Refresh to retry.'):prices?t('模型价目准备中。需要报价可联系在线咨询。','Pricing will be available here. Contact support for a quote.'):t('正在加载价目…','Loading prices…');}
@@ -142,7 +147,8 @@
   async function loadPrices(){
     if(!by('pricing-tbody')&&!by('estimate-models'))return;
     try{
-      const res=await fetch('/api/public/pricing',{cache:'no-store',credentials:'omit'});
+      const url=by('pricing-tbody')?'/api/public/pricing?view=website':'/api/public/pricing';
+      const res=await fetch(url,{cache:'no-store',credentials:'omit'});
       if(!res.ok)throw Error();
       const json=await res.json();if(json.code!==0||!Array.isArray(json.data?.items))throw Error();
       prices=json.data;priceError=false;window.dispatchEvent(new CustomEvent('onebridge-pricing',{detail:prices}));

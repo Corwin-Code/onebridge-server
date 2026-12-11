@@ -90,6 +90,11 @@ func (h *ClientBridgeHandler) SupportClose(c *gin.Context) {
 	portalReply(c, gin.H{}, h.store.SupportMark(c.Request.Context(), c.Param("session"), 0, true))
 }
 func (h *ClientBridgeHandler) Catalog(c *gin.Context) {
+	if c.Query("view") == "website" {
+		page, e := h.store.WebsiteCatalog(c.Request.Context())
+		portalReply(c, page, e)
+		return
+	}
 	page, e := h.store.PublicCatalog(c.Request.Context())
 	portalReply(c, page, e)
 }
@@ -103,14 +108,39 @@ func (h *ClientBridgeHandler) CatalogPublish(c *gin.Context) {
 		return
 	}
 	var in clientbridge.PricePublication
-	d := json.NewDecoder(http.MaxBytesReader(c.Writer, c.Request.Body, 256<<10))
-	d.DisallowUnknownFields()
-	if d.Decode(&in) != nil || d.Decode(new(any)) != io.EOF {
-		bridgeFailure(c, &clientbridge.Fault{Status: 400, Reason: "invalid_publication"})
+	if !decodePricePublication(c, &in) {
 		return
 	}
 	v, e := h.store.PublishCatalog(c.Request.Context(), user, in)
 	portalReply(c, gin.H{"pricing_version": v}, e)
+}
+
+func (h *ClientBridgeHandler) ReferencePrices(c *gin.Context) {
+	edition, err := h.store.ReferenceEdition(c.Request.Context())
+	portalReply(c, edition, err)
+}
+
+func (h *ClientBridgeHandler) ReferencePublish(c *gin.Context) {
+	user, ok := bridgeUser(c)
+	if !ok {
+		return
+	}
+	var in clientbridge.ReferencePublication
+	if !decodePricePublication(c, &in) {
+		return
+	}
+	version, err := h.store.PublishReferencePrices(c.Request.Context(), user, in)
+	portalReply(c, gin.H{"reference_version": version}, err)
+}
+
+func decodePricePublication(c *gin.Context, out any) bool {
+	d := json.NewDecoder(http.MaxBytesReader(c.Writer, c.Request.Body, 256<<10))
+	d.DisallowUnknownFields()
+	if d.Decode(out) != nil || d.Decode(new(any)) != io.EOF {
+		bridgeFailure(c, &clientbridge.Fault{Status: 400, Reason: "invalid_publication"})
+		return false
+	}
+	return true
 }
 
 //go:embed portal_operator.html
