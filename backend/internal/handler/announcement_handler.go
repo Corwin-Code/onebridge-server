@@ -1,8 +1,10 @@
 package handler
 
 import (
+	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/handler/dto"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
@@ -69,6 +71,59 @@ func (h *AnnouncementHandler) MarkRead(c *gin.Context) {
 	}
 
 	response.Success(c, gin.H{"message": "ok"})
+}
+
+// ConsoleList uses the same targeting and read receipts as the native editor.
+func (h *AnnouncementHandler) ConsoleList(c *gin.Context) {
+	user, ok := bridgeUser(c)
+	if !ok {
+		return
+	}
+	items, err := h.announcementService.ListForUser(c.Request.Context(), user, false)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	type notice struct {
+		ID        int64     `json:"id"`
+		Title     string    `json:"title"`
+		Category  string    `json:"category"`
+		Content   string    `json:"content"`
+		Published time.Time `json:"published_at"`
+		Read      bool      `json:"read"`
+	}
+	out := make([]notice, 0, len(items))
+	for _, item := range items {
+		a := item.Announcement
+		when := a.CreatedAt
+		if a.PublishedAt != nil {
+			when = *a.PublishedAt
+		}
+		if a.StartsAt != nil && a.StartsAt.After(when) {
+			when = *a.StartsAt
+		}
+		out = append(out, notice{a.ID, a.Title, a.Category, a.Content, when, item.ReadAt != nil})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Published.Equal(out[j].Published) {
+			return out[i].ID > out[j].ID
+		}
+		return out[i].Published.After(out[j].Published)
+	})
+	c.Header("Cache-Control", "private, no-store")
+	response.Success(c, gin.H{"items": out})
+}
+
+func (h *AnnouncementHandler) ReadAllConsole(c *gin.Context) {
+	user, ok := bridgeUser(c)
+	if !ok {
+		return
+	}
+	if err := h.announcementService.MarkAllVisibleRead(c.Request.Context(), user); err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	h.ConsoleList(c)
 }
 
 func parseBoolQuery(v string) bool {

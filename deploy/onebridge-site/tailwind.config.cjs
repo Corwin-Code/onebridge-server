@@ -11,7 +11,7 @@ const config = JSON5.parse(match[1].replace(/([{,]\s*)(\d+):/g, '$1"$2":'));
 
 const surface = process.env.ONEBRIDGE_SURFACE;
 const extra = surface === "console-source.html"
-  ? ["console/index.html", "console/console.js","console/management.js","../../backend/internal/handler/portal_operator.html","public-footer.html","support-widget.html","portal.js"]
+  ? ["console/index.html", "console/console.js","console/management.js","console/commerce.js","console/operator-commerce.js","../../backend/internal/handler/portal_operator.html","public-footer.html","support-widget.html","portal.js"]
   : surface === "window/desktop-source.html" ? ["window/index.html", "window/window.js"] : ["resource-pages.mjs", "downloads-source.html", "guide-source.html", "public-footer.html","pricing-main.html","member-menu.html","support-widget.html","portal.js"];
 
 module.exports = { ...config, content: [source, ...extra.map((name) => join(__dirname, name))] };

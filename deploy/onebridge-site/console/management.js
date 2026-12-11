@@ -17,6 +17,9 @@ const operatorUI=(()=>{
   function mount(root,state,send){
     const current=++generation;clearTimeout(timer);
     if(!root||!state.isAdmin||state.role!=='admin'||!state.managementView)return;
+    if(state.adminTab==='notices'||state.adminTab==='codes'){
+      operatorCommerce(root,state.adminTab,(action,data)=>rpc(send,action,data),state.lang);return;
+    }
     const templates=document.createElement('template');templates.innerHTML=state.managementView;
     const chat=state.adminTab==='chats';
     root.replaceChildren(templates.content.querySelector(chat?'#operator-chat':'#operator-prices').content.cloneNode(true));

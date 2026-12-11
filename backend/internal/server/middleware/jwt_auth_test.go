@@ -145,6 +145,7 @@ func TestJWTAuth_ValidToken_TouchesLastActive(t *testing.T) {
 	userRepo := &stubJWTUserRepo{users: map[int64]*service.User{1: user}}
 	authSvc := service.NewAuthService(nil, userRepo, nil, nil, cfg, nil, nil, nil, nil, nil, nil, nil, nil)
 	userSvc := service.NewUserService(userRepo, nil, nil, nil)
+	cfg.OneBridge.Enabled = true
 	toucher := &recordingActivityToucher{}
 
 	r := gin.New()
@@ -163,6 +164,14 @@ func TestJWTAuth_ValidToken_TouchesLastActive(t *testing.T) {
 
 	require.Equal(t, http.StatusOK, w.Code)
 	require.Equal(t, []int64{1}, toucher.userIDs)
+
+	r.GET("/api/v1/client/announcements", func(c *gin.Context) { c.Status(http.StatusOK) })
+	passive := httptest.NewRequest(http.MethodGet, "/api/v1/client/announcements", nil)
+	passive.Header.Set("Authorization", "Bearer "+token)
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, passive)
+	require.Equal(t, http.StatusOK, w.Code)
+	require.Equal(t, []int64{1}, toucher.userIDs, "background polling must not count as account activity")
 }
 
 func TestJWTAuth_MissingAuthorizationHeader(t *testing.T) {

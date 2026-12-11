@@ -7,6 +7,7 @@ import (
 	dbent "github.com/Wei-Shaw/sub2api/ent"
 	"github.com/Wei-Shaw/sub2api/ent/announcementread"
 	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/lib/pq"
 )
 
 type announcementReadRepository struct {
@@ -29,6 +30,18 @@ func (r *announcementReadRepository) MarkRead(ctx context.Context, announcementI
 	if isSQLNoRowsError(err) {
 		return nil
 	}
+	return err
+}
+
+// MarkVisibleRead records exactly the user's visible snapshot in one statement.
+func (r *announcementReadRepository) MarkVisibleRead(ctx context.Context, userID int64, ids []int64, at time.Time) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	client := clientFromContext(ctx, r.client)
+	_, err := client.ExecContext(ctx, `INSERT INTO announcement_reads(announcement_id,user_id,read_at)
+		SELECT id,$1,$3 FROM announcements WHERE id=ANY($2::bigint[])
+		ON CONFLICT(announcement_id,user_id) DO NOTHING`, userID, pq.Array(ids), at)
 	return err
 }
 

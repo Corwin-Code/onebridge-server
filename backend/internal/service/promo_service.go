@@ -71,6 +71,10 @@ func (s *PromoService) ValidatePromoCode(ctx context.Context, code string) (*Pro
 
 // validatePromoCodeStatus 验证优惠码状态
 func (s *PromoService) validatePromoCodeStatus(promoCode *PromoCode) error {
+	// Checkout coupons are bound to payment orders and cannot be used at registration.
+	if strings.HasPrefix(strings.ToUpper(promoCode.Code), "OBP-") {
+		return ErrPromoCodeInvalid
+	}
 	if !promoCode.CanUse() {
 		if promoCode.IsExpired() {
 			return ErrPromoCodeExpired

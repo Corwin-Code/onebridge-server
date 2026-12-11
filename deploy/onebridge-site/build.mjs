@@ -51,7 +51,7 @@ await mkdir(consoleDir,{recursive:true});
 const consoleWidget = widget.slice(0, widget.indexOf('    <button id="chat-fab"')) + "</div>";
 const consoleHTML=(await fragment("console/index.html")).replace("<!-- support-widget -->",consoleWidget);
 await writeFile(join(consoleDir,"index.html"),consoleHTML.replace("</body>",'<script src="./portal-session.js"></script><script src="./portal.js" defer></script></body>'));
-for(const file of ["console.js","management.js"])await copyFile(join(here,"console",file),join(consoleDir,file));
+for(const file of ["console.js","management.js","commerce.js","operator-commerce.js"])await copyFile(join(here,"console",file),join(consoleDir,file));
 await copyFile(join(here,"public-session.js"),join(consoleDir,"portal-session.js"));
 await copyFile(join(here,"portal.js"),join(consoleDir,"portal.js"));
 const consoleCss=execFileSync(process.execPath,[require.resolve("tailwindcss/lib/cli.js"),"-c",join(here,"tailwind.config.cjs"),"-i",join(here,"tailwind-input.css")],{cwd:here,env:{...process.env,ONEBRIDGE_SURFACE:"console-source.html",BROWSERSLIST_IGNORE_OLD_DATA:"true"}});

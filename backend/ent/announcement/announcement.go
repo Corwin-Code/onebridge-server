@@ -3,6 +3,7 @@
 package announcement
 
 import (
+	"fmt"
 	"time"
 
 	"entgo.io/ent/dialect/sql"
@@ -16,6 +17,10 @@ const (
 	FieldID = "id"
 	// FieldTitle holds the string denoting the title field in the database.
 	FieldTitle = "title"
+	// FieldCategory holds the string denoting the category field in the database.
+	FieldCategory = "category"
+	// FieldPublishedAt holds the string denoting the published_at field in the database.
+	FieldPublishedAt = "published_at"
 	// FieldContent holds the string denoting the content field in the database.
 	FieldContent = "content"
 	// FieldStatus holds the string denoting the status field in the database.
@@ -53,6 +58,8 @@ const (
 var Columns = []string{
 	FieldID,
 	FieldTitle,
+	FieldCategory,
+	FieldPublishedAt,
 	FieldContent,
 	FieldStatus,
 	FieldNotifyMode,
@@ -96,6 +103,33 @@ var (
 	UpdateDefaultUpdatedAt func() time.Time
 )
 
+// Category defines the type for the "category" enum field.
+type Category string
+
+// CategoryService is the default value of the Category enum.
+const DefaultCategory = CategoryService
+
+// Category values.
+const (
+	CategoryService Category = "service"
+	CategoryModels  Category = "models"
+	CategoryDesktop Category = "desktop"
+)
+
+func (c Category) String() string {
+	return string(c)
+}
+
+// CategoryValidator is a validator for the "category" field enum values. It is called by the builders before save.
+func CategoryValidator(c Category) error {
+	switch c {
+	case CategoryService, CategoryModels, CategoryDesktop:
+		return nil
+	default:
+		return fmt.Errorf("announcement: invalid enum value for category field: %q", c)
+	}
+}
+
 // OrderOption defines the ordering options for the Announcement queries.
 type OrderOption func(*sql.Selector)
 
@@ -107,6 +141,16 @@ func ByID(opts ...sql.OrderTermOption) OrderOption {
 // ByTitle orders the results by the title field.
 func ByTitle(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldTitle, opts...).ToFunc()
+}
+
+// ByCategory orders the results by the category field.
+func ByCategory(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldCategory, opts...).ToFunc()
+}
+
+// ByPublishedAt orders the results by the published_at field.
+func ByPublishedAt(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldPublishedAt, opts...).ToFunc()
 }
 
 // ByContent orders the results by the content field.

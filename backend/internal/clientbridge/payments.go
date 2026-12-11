@@ -7,6 +7,7 @@ import (
 	"errors"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -72,6 +73,14 @@ func (s *Store) Order(ctx context.Context, user int64, id string) (o Order, err 
 	return
 }
 func (s *Store) CreateOrder(ctx context.Context, user int64, op, product, method string) (out OrderIntent, err error) {
+	return s.CreateCouponOrder(ctx, user, op, product, method, "", 0)
+}
+
+func (s *Store) CreateCouponOrder(ctx context.Context, user int64, op, product, method, code string, expectedFen int64) (out OrderIntent, err error) {
+	code = strings.ToUpper(strings.TrimSpace(code))
+	if code != "" && expectedFen <= 0 {
+		return out, fault(422, "quote_required")
+	}
 	if e := checkIdempotency(op); e != nil {
 		return out, e
 	}
@@ -82,13 +91,13 @@ func (s *Store) CreateOrder(ctx context.Context, user int64, op, product, method
 		if e := lockUser(ctx, tx, user); e != nil {
 			return e
 		}
-		var oldProduct string
+		var oldProduct, oldCoupon string
 		load := func() error {
-			return tx.QueryRowContext(ctx, "SELECT "+orderColumns+",product_id,issuer,merchant_ref,instance_id,qr_payload FROM ob_topup_orders WHERE user_id=$1 AND idempotency_key=$2", user, op).Scan(append(scanOrder(&out.Order), &oldProduct, &out.Channel.Issuer, &out.Channel.Merchant, &out.Channel.Instance, &out.QR)...)
+			return tx.QueryRowContext(ctx, "SELECT "+orderColumns+",product_id,issuer,merchant_ref,instance_id,qr_payload,COALESCE((SELECT code FROM promo_codes WHERE id=ob_topup_orders.coupon_id),'') FROM ob_topup_orders WHERE user_id=$1 AND idempotency_key=$2", user, op).Scan(append(scanOrder(&out.Order), &oldProduct, &out.Channel.Issuer, &out.Channel.Merchant, &out.Channel.Instance, &out.QR, &oldCoupon)...)
 		}
 		e := load()
 		if e == nil {
-			if product != oldProduct || method != out.Order.Method {
+			if product != oldProduct || method != out.Order.Method || oldCoupon != code || (code != "" && out.Order.Fen != strconv.FormatInt(expectedFen, 10)) {
 				return fault(409, "idempotency_conflict")
 			}
 			out.Channel.Method = method
@@ -101,9 +110,27 @@ func (s *Store) CreateOrder(ctx context.Context, user int64, op, product, method
 			return e
 		}
 		id := "ob" + strings.ReplaceAll(uuid.NewString(), "-", "")[:30]
-		r, e := tx.ExecContext(ctx, `INSERT INTO ob_topup_orders(id,user_id,idempotency_key,product_id,method,issuer,merchant_ref,instance_id,amount_fen,paid_units,grant_units,state,expires_at)
-          SELECT $1,$2,$3,p.id,c.method,c.issuer,c.merchant_ref,c.provider_instance_id,p.amount_fen,p.paid_units,p.grant_units,'waiting_confirmation',now()+interval '15 minutes'
-          FROM ob_products p JOIN ob_payment_channels c ON c.method=$5 WHERE p.id=$4 AND p.enabled AND c.enabled`, id, user, op, product, method)
+		var couponID *int64
+		var discountFen int64
+		if code != "" {
+			quote, err := checkoutQuote(ctx, tx, product, code)
+			if err != nil {
+				return err
+			}
+			if quote.PayFen != expectedFen {
+				return fault(409, "quote_changed")
+			}
+			couponID = &quote.id
+			discountFen = quote.FaceFen - quote.PayFen
+		}
+		// Store the exact cash consideration separately from promotional wallet credit.
+		r, e := tx.ExecContext(ctx, `INSERT INTO ob_topup_orders(id,user_id,idempotency_key,product_id,method,issuer,merchant_ref,instance_id,
+			amount_fen,paid_units,grant_units,coupon_id,coupon_grant_units,state,expires_at)
+			SELECT $1,$2,$3,p.id,c.method,c.issuer,c.merchant_ref,c.provider_instance_id,p.amount_fen-$7,
+			p.paid_units-d.units,p.grant_units+d.units,$6,d.units,'waiting_confirmation',now()+interval '15 minutes'
+			FROM ob_products p JOIN ob_payment_channels c ON c.method=$5
+			CROSS JOIN LATERAL (SELECT round(p.paid_units::numeric*$7/p.amount_fen)::bigint units) d
+			WHERE p.id=$4 AND p.enabled AND c.enabled AND p.amount_fen>$7`, id, user, op, product, method, couponID, discountFen)
 		if e != nil {
 			return e
 		}
@@ -229,6 +256,9 @@ func (s *Store) FulfillOrder(ctx context.Context, id string) error {
 			return queryError(e)
 		}
 		if state == "paid_pending_credit" {
+			if e = useOrderCoupon(ctx, tx, id, user); e != nil {
+				return e
+			}
 			if _, e = credit(ctx, tx, user, "topup", "topup/"+id, paid, grant); e != nil {
 				return e
 			}

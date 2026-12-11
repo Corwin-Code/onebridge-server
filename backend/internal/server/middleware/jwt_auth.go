@@ -97,11 +97,14 @@ func jwtAuth(
 			return
 		}
 
-		if service.IsSessionActivity(c.Request.Method, c.Request.URL.Path) {
-			if err := authService.CheckSession(c.Request.Context(), claims, true); err != nil {
-				AbortWithError(c, 401, "INVALID_SESSION", "Session unavailable")
+		active := service.IsSessionActivity(c.Request.Method, c.Request.URL.Path)
+		if err := authService.CheckSession(c.Request.Context(), claims, active); err != nil {
+			if errors.Is(err, service.ErrServiceUnavailable) {
+				AbortWithError(c, 503, "SESSION_UNAVAILABLE", "Session service temporarily unavailable")
 				return
 			}
+			AbortWithError(c, 401, "INVALID_SESSION", "Session unavailable")
+			return
 		}
 		c.Set(string(ContextKeyUser), AuthSubject{
 			UserID:      user.ID,
@@ -110,7 +113,7 @@ func jwtAuth(
 		c.Set(string(ContextKeyUserRole), user.Role)
 		c.Set(ContextKeyAuthEmail, user.Email)
 		c.Set(ContextKeySessionID, claims.SessionID)
-		if activityToucher != nil {
+		if activityToucher != nil && (active || !authService.ManagedConsole()) {
 			activityToucher.TouchLastActiveForUser(c.Request.Context(), user)
 		}
 

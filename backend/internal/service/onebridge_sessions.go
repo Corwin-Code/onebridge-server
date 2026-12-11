@@ -50,7 +50,7 @@ func (s *AuthService) CheckSession(ctx context.Context, claims *JWTClaims, activ
 // Background status checks and inbox polling may observe a session but cannot
 // keep an unattended browser signed in. Visible interaction has its own heartbeat.
 func IsSessionActivity(method, path string) bool {
-	if path == "/api/v1/auth/me" || path == "/api/v1/client/session/capabilities" {
+	if (method == "GET" && path == "/api/v1/client/announcements") || path == "/api/v1/auth/me" || path == "/api/v1/client/session/capabilities" {
 		return false
 	}
 	if strings.HasPrefix(path, "/api/support/") || strings.HasPrefix(path, "/api/admin/support/") {

@@ -27,6 +27,7 @@ func NewAnnouncementHandler(announcementService *service.AnnouncementService) *A
 }
 
 type CreateAnnouncementRequest struct {
+	Category   string                        `json:"category" binding:"omitempty,oneof=models service desktop"`
 	Title      string                        `json:"title" binding:"required"`
 	Content    string                        `json:"content" binding:"required"`
 	Status     string                        `json:"status" binding:"omitempty,oneof=draft active archived"`
@@ -37,6 +38,7 @@ type CreateAnnouncementRequest struct {
 }
 
 type UpdateAnnouncementRequest struct {
+	Category   *string                        `json:"category" binding:"omitempty,oneof=models service desktop"`
 	Title      *string                        `json:"title"`
 	Content    *string                        `json:"content"`
 	Status     *string                        `json:"status" binding:"omitempty,oneof=draft active archived"`
@@ -117,6 +119,7 @@ func (h *AnnouncementHandler) Create(c *gin.Context) {
 
 	input := &service.CreateAnnouncementInput{
 		Title:      req.Title,
+		Category:   req.Category,
 		Content:    req.Content,
 		Status:     req.Status,
 		NotifyMode: req.NotifyMode,
@@ -165,6 +168,7 @@ func (h *AnnouncementHandler) Update(c *gin.Context) {
 
 	input := &service.UpdateAnnouncementInput{
 		Title:      req.Title,
+		Category:   req.Category,
 		Content:    req.Content,
 		Status:     req.Status,
 		NotifyMode: req.NotifyMode,

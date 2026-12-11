@@ -847,20 +847,52 @@ router.beforeEach(async (to, _from, next) => {
   const requiresAuth = to.meta.requiresAuth !== false // Default to true
   const requiresAdmin = to.meta.requiresAdmin === true
 
-  // Historical bookmarks and OAuth return paths must enter the product account screen.
-  const accountAliases = ['/profile','/user/profile','/settings/profile','/settings/connections','/account/settings','/settings/account','/account/security']
-  if ((window.location.hostname==='api.onebridge.site' || authStore.user?.onebridge_managed!==undefined)
-      && accountAliases.includes(to.path.toLowerCase().replace(/\/$/,''))) {
-    next({path:'/dashboard',query:{tab:'account'},replace:true})
-    return
-  }
-  const legacyMoneyPaths = ['/keys','/usage','/redeem','/affiliate','/available-channels','/subscriptions','/purchase','/orders','/payment/qrcode','/payment/stripe','/payment/airwallex','/payment/stripe-popup']
-  if (authStore.user?.onebridge_managed !== undefined && legacyMoneyPaths.includes(to.path)) {
-    try {
-      const {data}=await api.get<{managed:boolean}>('/client/wallet-status')
-      authStore.user.onebridge_managed=data.managed
-      if (data.managed){next('/onebridge');return}
-    } catch {next('/onebridge');return}
+  const operations = to.name === 'Dashboard' ? to.query?.operations : undefined
+  const commercial = window.location.hostname === 'api.onebridge.site' ||
+    authStore.user?.onebridge_managed !== undefined || operations !== undefined
+  if (commercial) {
+    const accountAliases = ['/profile', '/user/profile', '/settings/profile', '/settings/connections',
+      '/account/settings', '/settings/account', '/account/security']
+    const normalized = to.path.toLowerCase().replace(/\/$/, '')
+    if (accountAliases.includes(normalized) || to.name === 'OneBridge') {
+      next({path: '/dashboard', query: {tab: to.name === 'OneBridge' ? 'ledger' : 'account'}, replace: true})
+      return
+    }
+    const consoleRoutes = ['Dashboard', 'AdminDashboard', 'OneBridge', 'MCPOAuthAuthorize', 'NotFound']
+    const nativePublicRoutes = ['KeyUsage', 'ModelPlaza']
+    const legacyPage = (requiresAuth && !consoleRoutes.includes(String(to.name))) ||
+      nativePublicRoutes.includes(String(to.name))
+    if ((operations || legacyPage || to.name === 'AdminDashboard') && authStore.isAuthenticated) {
+      let allowed = false
+      if (authStore.isAdmin) {
+        try {
+          const {data} = await api.get<{manage_console: boolean}>('/client/session/capabilities')
+          allowed = data.manage_console === true
+        } catch {
+          // An unavailable permission check cannot grant access to operations.
+        }
+      }
+      if (!allowed) {
+        next({path: '/dashboard', replace: true})
+        return
+      }
+      if (operations) {
+        if (typeof operations === 'string' && /^\/(?!\/)/.test(operations) && !operations.includes('\\')) {
+          const target = router.resolve(operations)
+          const name = String(target.name)
+          if (target.name && !consoleRoutes.includes(name) &&
+              (target.meta.requiresAuth === true || nativePublicRoutes.includes(name))) {
+            next({path: target.path, query: target.query, hash: target.hash, replace: true})
+            return
+          }
+        }
+        next({path: '/dashboard', replace: true})
+        return
+      }
+    } else if (legacyPage && !authStore.isAuthenticated) {
+      next({path: '/login', query: {redirect: '/dashboard'}, replace: true})
+      return
+    }
   }
 
   if (to.path === '/setup') {

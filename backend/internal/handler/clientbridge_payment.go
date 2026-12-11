@@ -44,14 +44,16 @@ func (h *ClientBridgeHandler) Topup(c *gin.Context) {
 		return
 	}
 	var req struct {
-		Product string `json:"product_id"`
-		Method  string `json:"method"`
+		Product     string `json:"product_id"`
+		Method      string `json:"method"`
+		Coupon      string `json:"coupon_code,omitempty"`
+		ExpectedFen int64  `json:"expected_fen,omitempty"`
 	}
 	if !decodeBridge(c, &req, false) {
 		return
 	}
 	ctx := c.Request.Context()
-	intent, e := h.store.CreateOrder(ctx, user, c.GetHeader("Idempotency-Key"), req.Product, req.Method)
+	intent, e := h.store.CreateCouponOrder(ctx, user, c.GetHeader("Idempotency-Key"), req.Product, req.Method, req.Coupon, req.ExpectedFen)
 	if e != nil {
 		bridgeFailure(c, e)
 		return

@@ -258,12 +258,13 @@ func (h *PageHandler) checkImageSlugVisibility(c *gin.Context, slug string) bool
 }
 
 // RegisterPageRoutes registers page routes on a router group.
-func RegisterPageRoutes(v1 *gin.RouterGroup, dataDir string, jwtAuth gin.HandlerFunc, adminAuth gin.HandlerFunc, settingService *service.SettingService) {
+func RegisterPageRoutes(v1 *gin.RouterGroup, dataDir string, jwtAuth gin.HandlerFunc, adminAuth gin.HandlerFunc, settingService *service.SettingService, nativeAccess ...gin.HandlerFunc) {
 	h := NewPageHandler(dataDir, settingService)
 
 	// Authenticated page content (JWT required + visibility check)
 	pages := v1.Group("/pages")
 	pages.Use(jwtAuth)
+	pages.Use(nativeAccess...)
 	{
 		pages.GET("/:slug", h.GetPageContent)
 	}
@@ -277,6 +278,7 @@ func RegisterPageRoutes(v1 *gin.RouterGroup, dataDir string, jwtAuth gin.Handler
 	// Admin-only: list all available pages
 	adminPages := v1.Group("/pages")
 	adminPages.Use(adminAuth)
+	adminPages.Use(nativeAccess...)
 	{
 		adminPages.GET("", h.ListPages)
 	}

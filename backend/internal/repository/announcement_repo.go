@@ -29,6 +29,9 @@ func (r *announcementRepository) Create(ctx context.Context, a *service.Announce
 		SetStatus(a.Status).
 		SetNotifyMode(a.NotifyMode).
 		SetTargeting(a.Targeting)
+	if a.Category != "" {
+		builder.SetCategory(announcement.Category(a.Category))
+	}
 
 	if a.StartsAt != nil {
 		builder.SetStartsAt(*a.StartsAt)
@@ -70,6 +73,9 @@ func (r *announcementRepository) Update(ctx context.Context, a *service.Announce
 		SetStatus(a.Status).
 		SetNotifyMode(a.NotifyMode).
 		SetTargeting(a.Targeting)
+	if a.Category != "" {
+		builder.SetCategory(announcement.Category(a.Category))
+	}
 
 	if a.StartsAt != nil {
 		builder.SetStartsAt(*a.StartsAt)
@@ -98,6 +104,7 @@ func (r *announcementRepository) Update(ctx context.Context, a *service.Announce
 	}
 
 	a.UpdatedAt = updated.UpdatedAt
+	a.PublishedAt = updated.PublishedAt
 	return nil
 }
 
@@ -204,8 +211,7 @@ func (r *announcementRepository) ListActive(ctx context.Context, now time.Time) 
 			announcement.Or(announcement.StartsAtIsNil(), announcement.StartsAtLTE(now)),
 			announcement.Or(announcement.EndsAtIsNil(), announcement.EndsAtGT(now)),
 		).
-		Order(dbent.Desc(announcement.FieldID)).
-		Limit(200)
+		Order(dbent.Desc(announcement.FieldID))
 
 	items, err := q.All(ctx)
 	if err != nil {
@@ -219,6 +225,8 @@ func applyAnnouncementEntityToService(dst *service.Announcement, src *dbent.Anno
 		return
 	}
 	dst.ID = src.ID
+	dst.Category = string(src.Category)
+	dst.PublishedAt = src.PublishedAt
 	dst.CreatedAt = src.CreatedAt
 	dst.UpdatedAt = src.UpdatedAt
 }
@@ -228,18 +236,20 @@ func announcementEntityToService(m *dbent.Announcement) *service.Announcement {
 		return nil
 	}
 	return &service.Announcement{
-		ID:         m.ID,
-		Title:      m.Title,
-		Content:    m.Content,
-		Status:     m.Status,
-		NotifyMode: m.NotifyMode,
-		Targeting:  m.Targeting,
-		StartsAt:   m.StartsAt,
-		EndsAt:     m.EndsAt,
-		CreatedBy:  m.CreatedBy,
-		UpdatedBy:  m.UpdatedBy,
-		CreatedAt:  m.CreatedAt,
-		UpdatedAt:  m.UpdatedAt,
+		ID:          m.ID,
+		Category:    string(m.Category),
+		PublishedAt: m.PublishedAt,
+		Title:       m.Title,
+		Content:     m.Content,
+		Status:      m.Status,
+		NotifyMode:  m.NotifyMode,
+		Targeting:   m.Targeting,
+		StartsAt:    m.StartsAt,
+		EndsAt:      m.EndsAt,
+		CreatedBy:   m.CreatedBy,
+		UpdatedBy:   m.UpdatedBy,
+		CreatedAt:   m.CreatedAt,
+		UpdatedAt:   m.UpdatedAt,
 	}
 }
 
