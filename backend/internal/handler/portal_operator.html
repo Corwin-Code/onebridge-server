@@ -24,12 +24,17 @@
             <div class="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 class="font-heading text-xl font-bold text-charcoal-950" data-en="Pricing catalogue" data-zh="官方价目表管理（按均价 2 倍统一定价）">官方价目表管理（按均价 2 倍统一定价）</h2>
-                <p class="text-xs text-charcoal-500 mt-1" data-en="Set retail prices and publish the selected models to onebridge.site/pricing." data-zh="仅「已开放」模型会展示在 onebridge.site/pricing；随时可微调单价或上下架并一键发布。">仅「已开放」模型会展示在 onebridge.site/pricing；随时可微调单价或上下架并一键发布。</p>
+                <p class="text-xs text-charcoal-500 mt-1" data-en="Set live rates or announce the saved standard retail prices of models awaiting access." data-zh="可发布在售价目，也可单独预告尚未开放调用的模型标准价。">可发布在售价目，也可单独预告尚未开放调用的模型标准价。</p>
               </div>
               <div class="flex items-center gap-2">
                 <button id="a-recalc-2x" type="button" class="px-3.5 py-2 rounded-xl btn-outline text-xs font-semibold" data-en="Recalculate at twice the mean cost" data-zh="按上游均价 × 2 重算">按上游均价 × 2 重算</button>
                 <button id="a-publish-price" type="button" class="px-4 py-2 rounded-xl btn-primary text-xs font-semibold" data-en="Save and publish" data-zh="保存并发布至官网">保存并发布至官网</button>
               </div>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <button id="a-publish-reference" type="button" disabled class="px-3.5 py-2 rounded-xl btn-outline text-xs font-semibold" data-zh="发布标准参考价" data-en="Publish reference prices">发布标准参考价</button>
+              <button id="a-withdraw-reference" type="button" disabled class="px-3.5 py-2 rounded-xl btn-outline text-xs font-semibold" data-zh="撤回参考价" data-en="Withdraw reference prices">撤回参考价</button>
+              <span data-reference-count class="text-xs text-charcoal-500"></span>
             </div>
             <div class="overflow-x-auto">
               <table class="w-full text-left border-collapse text-xs">

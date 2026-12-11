@@ -86,8 +86,21 @@ const operatorUI=(()=>{
       void sync();return;
     }
     const tbody=sel('[data-prices]'),recalc=sel('#a-recalc-2x'),publish=sel('#a-publish-price');
-    let draft,dirty=new Map(),saving=false;
+    const announce=sel('#a-publish-reference'),withdraw=sel('#a-withdraw-reference');
+    let draft,edition,dirty=new Map(),saving=false;
     const keys=['input_price_cny','cache_read_price_cny','output_price_cny'];
+    function referenceItems(){
+      return draft.items.filter(row=>!row.is_public&&keys.every(k=>row[k]!=null))
+        .map(row=>({model_id:row.model_id,...Object.fromEntries(keys.map(k=>[k,row[k]]))}));
+    }
+    function referenceControls(){
+      const count=referenceItems().length;
+      announce.disabled=saving||dirty.size>0||count===0;
+      withdraw.disabled=saving||dirty.size>0||edition.items.length===0;
+      sel('[data-reference-count]').textContent=t(
+        '可预告 '+count+' 条 · 已发布参考价 '+edition.items.length+' 条',
+        count+' eligible · '+edition.items.length+' reference prices published');
+    }
     function draw(){
       tbody.replaceChildren();
       for(const row of draft.items){
@@ -98,7 +111,7 @@ const operatorUI=(()=>{
         keys.forEach(k=>{
           const f=element('input','w-20 text-right font-mono px-2 py-1 rounded-lg border border-cream-300 bg-cream-50');
           f.type='number';f.min='0';f.step='0.01';f.value=edit[k];f.setAttribute('aria-label',row.model_id+' '+k);
-          f.oninput=()=>{edit[k]=f.value;dirty.set(row.model_id,edit);publish.disabled=false;};
+          f.oninput=()=>{edit[k]=f.value;dirty.set(row.model_id,edit);publish.disabled=false;referenceControls();};
           td('py-3.5 px-3 text-right').append(f);
         });
         const toggle=element('button','px-3 py-1 rounded-full text-[11px] font-semibold '+(edit.is_public?'bg-teal-50 text-tealcta-700 border border-teal-200':'bg-cream-100 text-charcoal-500'),edit.is_public?t('对外开放','Public'):t('隐藏未开放','Hidden'));
@@ -107,8 +120,23 @@ const operatorUI=(()=>{
       }
       if(!draft.items.length){const c=tbody.insertRow().insertCell();c.colSpan=6;c.textContent=t('暂无模型','No models');}
       publish.disabled=saving||!dirty.size;
+      referenceControls();
     }
-    async function load(){draft=await api('prices');if(alive())draw();}
+    async function load(){[draft,edition]=await Promise.all([api('prices'),api('references')]);if(alive())draw();}
+    async function publishReferences(items){
+      if(saving||!draft||!edition||dirty.size)return;
+      saving=true;recalc.disabled=true;draw();
+      root.querySelectorAll('input,[aria-pressed]').forEach(el=>el.disabled=true);
+      try{
+        await api('publishReferences',{publication:{expected_version:edition.reference_version,items}});
+        await load();
+        status.textContent=items.length?t('标准参考价已发布。','Reference prices published.'):t('参考价已撤回。','Reference prices withdrawn.');
+      }catch{
+        if(alive())status.textContent=t('发布未完成，请重新打开价目表后核对。','Publication did not complete. Reopen pricing to review the current draft.');
+      }finally{saving=false;recalc.disabled=false;if(alive()&&draft)draw();}
+    }
+    announce.onclick=()=>publishReferences(referenceItems());
+    withdraw.onclick=()=>publishReferences([]);
     recalc.onclick=async()=>{
       if(saving)return;
       saving=true;recalc.disabled=true;publish.disabled=true;

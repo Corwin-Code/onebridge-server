@@ -43,16 +43,18 @@ type Catalog[T any] struct {
 	Items   []T   `json:"items"`
 }
 
+const publicCatalogSQL = `SELECT version,COALESCE((SELECT jsonb_agg(jsonb_build_object(
+      'model_id',p.model_id,'protocol',p.protocol,'tools',p.tools,'input_price_cny',p.input_price_cny::text,
+      'cache_read_price_cny',p.cache_read_price_cny::text,'output_price_cny',p.output_price_cny::text) ORDER BY p.model_id)
+      FROM public_pricing_catalog p WHERE p.is_public AND EXISTS (SELECT FROM ob_public_catalog_routes r WHERE r.model=p.model_id)),'[]') FROM ob_catalog_revision`
+
 func (s *Store) PublicCatalog(ctx context.Context) (Catalog[Price], error) {
 	result := Catalog[Price]{Items: []Price{}}
 	var raw []byte
 	if err := s.EnsureInitialCatalog(ctx); err != nil {
 		return result, err
 	}
-	err := s.db.QueryRowContext(ctx, `SELECT version,COALESCE((SELECT jsonb_agg(jsonb_build_object(
-      'model_id',p.model_id,'protocol',p.protocol,'tools',p.tools,'input_price_cny',p.input_price_cny::text,
-      'cache_read_price_cny',p.cache_read_price_cny::text,'output_price_cny',p.output_price_cny::text) ORDER BY p.model_id)
-      FROM public_pricing_catalog p WHERE p.is_public AND EXISTS (SELECT FROM ob_public_catalog_routes r WHERE r.model=p.model_id)),'[]') FROM ob_catalog_revision`).Scan(&result.Version, &raw)
+	err := s.db.QueryRowContext(ctx, publicCatalogSQL).Scan(&result.Version, &raw)
 	if err == nil {
 		err = json.Unmarshal(raw, &result.Items)
 	}

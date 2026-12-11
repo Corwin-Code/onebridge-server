@@ -162,6 +162,8 @@ function loaded(){
               case 'close': value=await portalPost(path+'/close',{});break
               case 'prices': value=await portalGet(endpoint+'pricing');break
               case 'publish': value=await portalPost(endpoint+'pricing/publish',args.publication);break
+              case 'references': value=await portalGet(endpoint+'pricing/references');break
+              case 'publishReferences': value=await portalPost(endpoint+'pricing/references/publish',args.publication);break
               default:return
             }
             channel?.postMessage({rpc:args.call,ok:true,value})
