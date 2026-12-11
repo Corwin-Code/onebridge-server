@@ -97,6 +97,10 @@ func (h *AuthHandler) emailOAuthStart(c *gin.Context, provider string) {
 }
 
 func (h *AuthHandler) emailOAuthCallback(c *gin.Context, provider string) {
+	if strings.HasPrefix(c.Query("state"), bindingStatePrefix) {
+		h.accountBindingCallback(c, provider)
+		return
+	}
 	if strings.HasPrefix(c.Query("state"), desktopStatePrefix) {
 		h.desktopOAuthCallback(c, provider)
 		return

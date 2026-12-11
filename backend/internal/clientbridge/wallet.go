@@ -46,7 +46,7 @@ func (s *Store) Reserve(ctx context.Context, a Admission) (id string, err error)
 		}
 		var trialRoute bool
 		e = tx.QueryRowContext(ctx, `SELECT r.trial_available FROM ob_effective_routes r JOIN ob_tariff_versions t ON t.version=r.tariff_version
-            JOIN groups g ON g.id=t.group_id JOIN ob_device_bindings b ON b.tool=t.tool WHERE r.enabled AND t.effective_at<=now() AND t.version=$1
+            JOIN groups g ON g.id=t.group_id JOIN ob_device_bindings b ON (b.tool=t.tool OR b.tool='universal') WHERE r.enabled AND t.effective_at<=now() AND t.version=$1
             AND b.user_id=$2 AND b.id=$3 AND b.state='active' AND (b.expires_at IS NULL OR b.expires_at>now()) AND g.status='active' AND g.deleted_at IS NULL
             AND (NOT g.is_exclusive OR EXISTS (SELECT 1 FROM user_allowed_groups a WHERE a.user_id=$2 AND a.group_id=g.id))`, a.TariffVersion, a.UserID, a.BindingID).Scan(&trialRoute)
 		if errors.Is(e, sql.ErrNoRows) {

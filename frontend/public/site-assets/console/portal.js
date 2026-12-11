@@ -3,7 +3,7 @@
   const en=()=>document.documentElement.lang.startsWith('en');
   const t=(zh,english)=>en()?english:zh;
   const copy={
-    status:['服务运行正常','Service operational'],chatLink:['在线咨询客服','Contact support'],session:['30 天滑动续期','30-day sliding session'],
+    status:['服务运行正常','Service operational'],chatLink:['在线咨询','Contact support'],billing:['透明账单','Billing'],fallback:['官方技术支持 · 邮件兜底','Official support · Email'],
     console:['进入控制台','Open console'],account:['账号与安全','Account & security'],logout:['退出登录','Sign out'],
     chatTitle:['OneBridge 在线咨询','OneBridge support'],send:['发送','Send'],chat:['在线咨询','Live chat']
   };
@@ -22,7 +22,8 @@
   if(here.searchParams.get('signed_out')==='1'){clearOrigin();here.searchParams.delete('signed_out');history.replaceState(null,'',here);}
   trigger?.addEventListener('click',()=>menuOpen(menu.classList.contains('hidden')));
   document.addEventListener('click',e=>{if(menu&&!menu.contains(e.target)&&!trigger?.contains(e.target))menuOpen(false);});
-  by('u-menu-profile')?.addEventListener('click',()=>location.assign('https://api.onebridge.site/dashboard'));
+  by('u-menu-profile')?.addEventListener('click',()=>location.assign('https://api.onebridge.site/dashboard?tab=account'));
+  by('u-menu-billing')?.addEventListener('click',()=>location.assign('https://api.onebridge.site/dashboard?tab=ledger'));
   by('u-menu-logout')?.addEventListener('click',async e=>{
     const b=e.currentTarget;b.disabled=true;
     try{await rt().request('logout');clearOrigin();location.replace('https://onebridge.site/?signed_out=1');}
@@ -58,9 +59,9 @@
     finally{requesting=false;clearTimeout(timer);if(open&&!document.hidden)timer=setTimeout(poll,1800);}
   }
   function toggleChat(value){
-    open=value;drawer.classList.toggle('hidden',!value);by('chat-fab').setAttribute('aria-expanded',String(value));
+    open=value;drawer.classList.toggle('hidden',!value);by('chat-fab')?.setAttribute('aria-expanded',String(value));
     clearTimeout(timer);
-    if(value){showMessages();void poll();by('chat-input').focus();}else by('chat-fab').focus();
+    if(value){showMessages();void poll();by('chat-input').focus();}else (by('u-open-chat')||by('chat-fab'))?.focus();
   }
   async function send(value){
     const input=by('chat-input'),button=by('chat-form').querySelector('[type=submit]'),content=value.trim();
@@ -71,41 +72,72 @@
     catch{by('chat-feedback').textContent=t('发送失败，请重试。','Message not sent. Try again.');input.value=content;}
     finally{button.disabled=false;}
   }
+  const dock=by('support-dock'),footerBottom=by('footer-bottom');
+  if(dock && footerBottom){
+    let scheduled=false;
+    const placeDock=()=>{
+      scheduled=false;
+      const row=footerBottom.getBoundingClientRect();
+      const clearance=Math.max(12, Math.min(innerHeight*.35, innerHeight-row.top+12));
+      dock.style.bottom=clearance+'px';
+    };
+    const schedule=()=>{if(!scheduled){scheduled=true;requestAnimationFrame(placeDock);}};
+    window.addEventListener('scroll',schedule,{passive:true});
+    window.addEventListener('resize',schedule);
+    new ResizeObserver(schedule).observe(footerBottom);
+    schedule();
+  }
   const chatBox=by('chat-form');
   if(chatBox){
     const status=document.createElement('span');status.id='chat-feedback';status.setAttribute('role','status');status.className='text-xs text-clay-600 px-4';chatBox.before(status);
     chatBox.addEventListener('submit',e=>{e.preventDefault();void send(by('chat-input').value);});
-    for(const id of ['chat-fab','footer-open-chat','footer-icon-chat','btn-cta-support'])by(id)?.addEventListener('click',()=>toggleChat(id==='chat-fab'?!open:true));
+    for(const id of ['chat-fab','footer-open-chat','btn-cta-support'])by(id)?.addEventListener('click',()=>toggleChat(id==='chat-fab'?!open:true));
+    document.addEventListener('click',event=>{
+      if (event.target.closest('#u-open-chat')) toggleChat(true);
+    });
+    document.addEventListener('onebridge-console-mode',event=>{
+      if (event.detail==='admin' && open) toggleChat(false);
+    });
     by('chat-close').onclick=()=>toggleChat(false);
     document.addEventListener('visibilitychange',()=>{clearTimeout(timer);if(!document.hidden)void poll();});
   }
   document.addEventListener('keydown',e=>{if(e.key==='Escape'){menuOpen(false);if(open)toggleChat(false);}});
   function drawPrices(){
     const body=by('pricing-tbody');if(!body)return;
-    const items=(prices?.items||[]).filter(p=>filter==='all'||p.protocol.split(' / ').includes(filter));
-    by('pricing-version').textContent=prices?'v'+prices.pricing_version:'…';
-    document.querySelectorAll('#proto-filters [data-filter]').forEach(b=>{
-      const selected=filter===b.dataset.filter;
-      b.className='no-scale px-3.5 py-1.5 rounded-lg text-xs font-semibold transition '+(selected?'bg-charcoal-950 text-cream-50 shadow-sm':'text-charcoal-500 hover:text-charcoal-950');
-      b.setAttribute('aria-pressed',String(selected));
-    });
+    const all=prices?.items||[];
+    const family=id=>{
+      const model=id.toLowerCase().split('/').pop();
+      if(model.startsWith('claude'))return 'Claude';
+      if(/^(gpt|codex|chatgpt|o[1-9](?:-|$))/.test(model))return 'OpenAI / Codex';
+      if(model.startsWith('deepseek'))return 'DeepSeek';
+      if(model.startsWith('gemini'))return 'Gemini';
+      if(model.startsWith('grok'))return 'Grok';
+      return 'other';
+    };
+    const families=[...new Set(all.map(p=>family(p.model_id)))].sort();
+    if(filter!=='all'&&!families.includes(filter))filter='all';
+    const items=all.filter(p=>filter==='all'||family(p.model_id)===filter);
+    const name=f=>f==='all'?t('全部模型','All models'):f==='other'?t('其他','Other'):f;
+    const filters=by('proto-filters');
+    filters.replaceChildren(...['all',...families].map(f=>{
+      const b=document.createElement('button'),selected=f===filter;
+      b.type='button';b.dataset.filter=f;b.textContent=name(f);
+      b.className='no-scale whitespace-nowrap px-3.5 py-1.5 rounded-lg text-xs font-semibold transition '+(selected?'bg-charcoal-950 text-cream-50 shadow-sm':'text-charcoal-500 hover:text-charcoal-950');
+      b.setAttribute('aria-pressed',String(selected));return b;
+    }));
     body.replaceChildren();
     for(const p of items){
       const row=body.insertRow();row.className='hover:bg-cream-50/80 transition';
       function cell(text,classes){const td=row.insertCell();td.className=classes;td.textContent=text;return td;}
       cell(p.model_id,'py-4 pl-7 pr-4 font-mono font-bold text-charcoal-950 whitespace-nowrap');
-      const protocols=cell('','py-4 px-4');
-      for(const proto of p.protocol.split(' / ')){
-        const pill=document.createElement('span');pill.className='px-2.5 py-0.5 rounded-md claude-well font-mono text-xs text-charcoal-700 whitespace-nowrap';
-        pill.textContent='/v1/'+proto;protocols.append(pill);
-      }
+      cell(name(family(p.model_id)),'py-4 px-4 text-sm text-charcoal-700');
       cell('¥'+p.input_price_cny,'py-4 px-4 text-right font-mono font-semibold text-charcoal-950 tabular-nums whitespace-nowrap');
       cell('¥'+p.cache_read_price_cny,'py-4 px-4 text-right font-mono font-bold text-clay-600 tabular-nums whitespace-nowrap');
       cell('¥'+p.output_price_cny,'py-4 px-4 text-right font-mono text-charcoal-700 tabular-nums whitespace-nowrap');
       cell(p.tools.map(x=>toolNames[x]||x).join(' · '),'py-4 pl-4 pr-7 text-right text-xs text-charcoal-500 whitespace-nowrap');
     }
     if(!items.length){const cell=body.insertRow().insertCell();cell.colSpan=6;cell.className='py-6 text-center text-charcoal-500';
-      cell.textContent=priceError?t('价目暂时无法加载，请刷新重试。','Prices could not be loaded. Refresh to retry.'):prices?t('暂无已开放模型','No models published for this selection'):t('正在加载价目…','Loading prices…');}
+      cell.textContent=priceError?t('价目暂时无法加载，请刷新重试。','Prices could not be loaded. Refresh to retry.'):prices?t('模型价目准备中。需要报价可联系在线咨询。','Pricing will be available here. Contact support for a quote.'):t('正在加载价目…','Loading prices…');}
   }
   async function loadPrices(){
     if(!by('pricing-tbody')&&!by('estimate-models'))return;
@@ -124,11 +156,11 @@
   };
   function translate(){
     for(const el of document.querySelectorAll('footer [data-i18n^="footer."]')){const pair=footerLabels[el.dataset.i18n.slice(7)];if(pair)el.textContent=t(...pair);}
-    if(by('footer-icon-chat'))by('footer-icon-chat').title=t('在线咨询','Live chat');
+    by('chat-fab')?.setAttribute('aria-label',t('在线咨询','Live chat'));
     for(const el of document.querySelectorAll('[data-portal-copy]')){const val=copy[el.dataset.portalCopy];if(val)el.textContent=t(...val);}
     if(chatBox){by('chat-input').placeholder=t('输入你的产品或接入问题…','Ask a question…');showMessages();
       const quick=by('chat-quick');quick.replaceChildren();
-      for(const q of [t('计费与充值','Billing and top-ups'),t('电子发票门槛','Invoice eligibility'),t('WorkBuddy / Claude Code 接入','WorkBuddy / Claude Code setup')]){
+      for(const q of [t('计费与充值','Billing and top-ups'),t('单笔实付满 ¥500，如何开票？','How do I request an invoice for a payment of ¥500 or more?'),t('WorkBuddy / Claude Code 接入','WorkBuddy / Claude Code setup')]){
         const b=document.createElement('button');b.type='button';b.className='no-scale px-2.5 py-1 rounded-full bg-cream-100 hover:bg-cream-200 text-[11px] font-medium text-charcoal-700';
         b.textContent=q;b.onclick=()=>void send(q);quick.append(b);}
     }

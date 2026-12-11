@@ -31,7 +31,7 @@
           chartTitle: '近 7 日消耗与缓存节省趋势',
           chartSub: '源自不可变账本实时汇总 · 单位：人民币（元）',
           quickTopup: '微信 / 支付宝扫码充值',
-          quickKey: '新建 Claude 密钥',
+          quickKey: '新建 API 密钥',
           ledgerTitle: '10⁻⁸ 元级不可变消费账单',
           ledgerSub: '每笔请求公开输入、输出、缓存读取与锁定价目版本，支持逐笔核验',
           keysTitle: '设备与 API 密钥管理',
@@ -90,7 +90,7 @@
           chartTitle: '7-Day Spend & Cache Savings',
           chartSub: 'Immutable ledger aggregation · Currency: CNY',
           quickTopup: 'WeChat / Alipay QR Top-Up',
-          quickKey: 'New Claude key',
+          quickKey: 'New API key',
           ledgerTitle: '10⁻⁸ CNY Immutable Usage Ledger',
           ledgerSub: 'Per-request input, output, cache-read tokens, and locked tariff version',
           keysTitle: 'Devices & API Keys',
@@ -132,11 +132,13 @@
     const state = {role:'user', lang:'zh', userTab:'overview',adminTab:'chats',balance:'—',held:'—',keys:[],ledger:[],tariffs:[],pools:[],adminUsers:[],tickets:[],daily:[],guardrails:{stickySession:true,lowBalCap:true,strictFreeze:true},methods:[],products:[],method:'',product:''};
     const esc=v=>String(v??'—').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     const units=v=>{if(!/^-?\d+$/.test(v??''))return '—';const n=BigInt(v),a=n<0n?-n:n;return (n<0n?'−¥':'¥')+a/100000000n+'.'+(a%100000000n).toString().padStart(8,'0').replace(/0+$/,'').padEnd(2,'0');};
-    const tools={claude_code:'Claude Code',codex_cli:'Codex (CLI / Desktop)',workbuddy:'WorkBuddy'};
+    const tools={claude_code:'Claude Code',codex_cli:'Codex (CLI / Desktop)',workbuddy:'WorkBuddy',universal:'API'};
     const label=(zh,en)=>state.lang==='zh'?zh:en;
     let port;
     function act(name, fields={}){port?.postMessage({name,fields});}
     function ingest(x) {
+      if(['account','ledger','keys','tariffs','referral'].includes(x.tab) && x.tab!==state.routeTab)state.userTab=x.tab;
+      state.routeTab=x.tab;
       state.denominations=x.denominations||[];state.person=x.person||{};state.orders=x.orders||[];state.commission=x.commission||{};
       state.isAdmin=x.isAdmin===true;state.role=x.role==='admin' && state.isAdmin?'admin':'user';
       state.balance=units(x.summary?.available_units);state.held=units(x.summary?.held_units);
@@ -168,7 +170,16 @@
     function updateHeader() {
       const dict = I18N[state.lang];
       document.getElementById('console-email').textContent=state.person?.email||'';
-      document.getElementById('console-initial').textContent=(state.person?.email?.[0]||'•').toUpperCase();
+      const nickname=state.person?.username?.trim()||state.person?.email?.split('@')[0]||'';
+      document.getElementById('console-name').textContent=nickname;
+      const avatar=document.getElementById('console-initial');
+      const initial=Array.from(nickname)[0]?.toUpperCase()||'•';
+      avatar.textContent=initial;
+      if(state.person?.avatar) {
+        const image=new Image();image.alt='';image.className='w-full h-full object-cover rounded-full';
+        image.onerror=()=>{if(avatar.contains(image))avatar.textContent=initial;};
+        avatar.replaceChildren(image);image.src=state.person.avatar;
+      }
       document.getElementById('console-role').textContent=state.isAdmin?label('系统管理员','Administrator'):label('个人账号','Personal account');
       document.querySelectorAll('[data-i18n]').forEach(el => {
         const k = el.getAttribute('data-i18n');
@@ -198,6 +209,7 @@
 
     function render() {
       document.documentElement.lang=state.lang==='zh'?'zh-CN':'en'; updateHeader(); document.getElementById('role-admin').hidden=!state.isAdmin;
+      document.dispatchEvent(new CustomEvent('onebridge-console-mode',{detail:state.role}));
       if (activeChart) { activeChart.destroy(); activeChart = null; }
       const root = document.getElementById('console-root');
       if (state.role === 'user') renderUserPortal(root);
@@ -221,6 +233,7 @@
       if (state.userTab === 'overview') {
         content = `
           <div class="space-y-6 fade-in">
+            ${state.person?.alerts?.below_threshold?'<p role="status" class="px-4 py-3 rounded-xl bg-clay-50 text-clay-700">'+label('可用余额已低于提醒阈值。','Your available balance is below your alert threshold.')+'</p>':''}
             <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
               <article class="lg:col-span-6 claude-dark-card rounded-3xl p-7 text-cream-50 flex flex-col justify-between gap-6">
                 <div class="space-y-2">
@@ -319,13 +332,28 @@
           [label('账号状态','Account status'),person.status==='active'?label('正常','Active'):person.status],
           [label('账号权限','Role'),state.isAdmin?label('管理员','Administrator'):label('用户','User')],
           [label('注册日期','Joined'),person.created && new Date(person.created).toLocaleDateString(state.lang)],
-          [label('网页会话','Web session'),label('30 天滑动续期；连续 30 天未使用后需重新登录。','Each active visit renews the session. Sign in again after 30 days of inactivity.')],
-          [label('技术支持','Technical support'),'superagi.ai@gmail.com'],
-          [label('低余额提醒','Balance alerts'),person.balanceAlerts?label('已开启','On'):label('已关闭','Off')]
+          [label('网页会话','Web session'),label('30 天滑动续期；连续 30 天未使用后需重新登录。','Each active visit renews the session. Sign in again after 30 days of inactivity.')]
         ];
         content=`<article class="claude-card rounded-3xl p-7 space-y-6"><h2 class="font-heading text-xl font-bold">${label('账号与安全','Account & security')}</h2>
           <dl class="grid grid-cols-1 sm:grid-cols-2 gap-4">${info.map(([k,v])=>`<div class="claude-well rounded-2xl p-5"><dt class="text-xs text-charcoal-500">${k}</dt><dd class="font-semibold">${esc(v||'—')}</dd></div>`).join('')}</dl>
-          <button type="button" id="u-profile" class="px-4 py-2 rounded-xl btn-primary">${label('编辑资料与安全设置','Edit profile and security')}</button>
+          <details id="u-profile"><summary class="inline-flex cursor-pointer px-4 py-2 rounded-xl btn-primary">${label('编辑资料与安全设置','Edit profile and security')}</summary>
+            <form id="profile-form" class="mt-4 grid gap-4 max-w-md">
+              <label class="text-sm font-semibold">${label('昵称','Display name')}<input name="nickname" required maxlength="60" value="${esc(person.username||person.email?.split('@')[0]||'')}" class="mt-1 block w-full rounded-xl border border-cream-300 p-2"></label>
+              <label class="text-sm font-semibold">${label('更新头像','Update avatar')}<input name="avatar" type="file" accept="image/jpeg,image/png,image/webp" class="mt-1 block w-full text-xs"></label>
+              <button class="justify-self-start px-4 py-2 rounded-xl btn-primary" type="submit">${label('保存资料','Save profile')}</button>
+            </form>
+          </details>
+          <div class="border-t border-cream-200 pt-4 space-y-2"><h3 class="font-semibold">${label('第三方登录','Linked sign-in methods')}</h3>
+            ${['google','github'].map(provider=>{
+              const bound=person.bindings?.[provider]?.bound,canRemove=person.bindings?.[provider]?.can_unbind;
+              return `<div class="flex items-center gap-3 text-sm"><strong>${provider==='google'?'Google':'GitHub'}</strong><span>${bound?label('已绑定','Linked'):label('未绑定','Not linked')}</span><button type="button" data-provider="${provider}" data-linked="${!!bound}" ${bound&&!canRemove?'disabled':''} class="text-tealcta-700 underline disabled:opacity-50">${bound?label('解除绑定','Unlink'):label('绑定账号','Link account')}</button></div>`;
+            }).join('')}
+          </div>
+          <form id="balance-alert-form" class="claude-well rounded-2xl p-5 space-y-3">
+            <label class="flex items-center gap-2 font-semibold"><input type="checkbox" name="enabled" role="switch" ${person.alerts?.enabled?'checked':''}>${label('低余额提醒','Low-balance alert')}</label>
+            <label class="flex flex-wrap items-center gap-2 text-sm">${label('预警阈值（元）','Alert threshold (CNY)')}<input name="threshold" type="number" min="0.01" max="999999999.99" step="0.01" required value="${((person.alerts?.threshold_fen??5000)/100).toFixed(2)}" class="rounded-xl border border-cream-300 p-2 w-36"></label>
+            <button class="px-4 py-2 rounded-xl btn-outline text-sm" type="submit">${label('保存提醒设置','Save alert settings')}</button>
+          </form>
           <button type="button" id="u-logout" class="px-4 py-2 rounded-xl btn-outline">${label('退出登录','Sign out')}</button></article>`;
       }
 
@@ -341,6 +369,7 @@
             </nav>
             <div class="pt-4 border-t border-cream-200 space-y-2 px-1">
               <button id="u-dl-desk" type="button" class="w-full py-2.5 px-3.5 rounded-xl btn-outline text-xs font-semibold flex items-center justify-center gap-1.5"><i data-lucide="download" class="w-3.5 h-3.5 text-tealcta-600"></i>${u.dlDesktop}</button>
+              <button id="u-open-chat" type="button" class="w-full py-2 text-xs font-semibold text-tealcta-700"><i data-lucide="message-square" class="inline w-4 h-4"></i> ${label('在线咨询','Contact support')}</button>
               <button id="u-back-site" type="button" class="w-full py-2 text-xs font-medium text-charcoal-400 hover:text-charcoal-950 text-center">${u.backSite}</button>
             </div>
           </aside>
@@ -349,11 +378,36 @@
 
       root.querySelectorAll('[data-u-tab]').forEach(b => b.addEventListener('click', () => { state.userTab = b.getAttribute('data-u-tab'); render(); }));
       document.getElementById('u-quick-ref')?.addEventListener('click',()=>{state.userTab='referral';render();});
-      for(const [id,fn] of Object.entries({'u-btn-topup':()=>openModal('topup'),'u-trial':()=>act('trial'),'u-btn-newkey':()=>act('createClaudeKey'),'u-btn-newkey-2':()=>act('createClaudeKey'),'u-dl-desk':()=>act('download'),'u-back-site':()=>act('site'),'u-copy-ref':()=>state.ref && navigator.clipboard.writeText(state.ref).catch(()=>showToast(state.ref))}))document.getElementById(id)?.addEventListener('click',fn);
+      for(const [id,fn] of Object.entries({'u-btn-topup':()=>openModal('topup'),'u-trial':()=>act('trial'),'u-btn-newkey':()=>act('createAPIKey'),'u-btn-newkey-2':()=>act('createAPIKey'),'u-dl-desk':()=>act('download'),'u-back-site':()=>act('site'),'u-copy-ref':()=>state.ref && navigator.clipboard.writeText(state.ref).catch(()=>showToast(state.ref))}))document.getElementById(id)?.addEventListener('click',fn);
       root.querySelectorAll('[data-rot-k]').forEach(b=>b.onclick=()=>act('deviceHelp'));
       root.querySelectorAll('[data-rev-k]').forEach(b=>b.onclick=()=>{if(confirm(state.lang==='zh'?'吊销此设备的密钥？':'Revoke this device key?'))act('revoke',{id:b.dataset.revK});});
+      const form=root.querySelector('#profile-form');
+      form?.addEventListener('submit',async event=>{
+        event.preventDefault();const nickname=form.elements.nickname.value.trim(),file=form.elements.avatar.files[0];
+        if(!nickname)return;
+        try{
+          const fields={nickname};
+          if(file){
+            if(file.size>8*1024*1024 || !['image/jpeg','image/png','image/webp'].includes(file.type))throw Error();
+            const bitmap=await createImageBitmap(file),canvas=document.createElement('canvas');
+            const scale=Math.min(1,192/Math.max(bitmap.width,bitmap.height));
+            canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));
+            const ctx=canvas.getContext('2d');ctx.fillStyle='#FFFFFF';ctx.fillRect(0,0,canvas.width,canvas.height);
+            ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);bitmap.close();fields.avatar=canvas.toDataURL('image/jpeg',.85);
+          }
+          act('saveProfile',fields);
+        }catch{showToast(label('请选择小于 8 MB 的 PNG、JPEG 或 WebP 图片。','Choose a PNG, JPEG or WebP image under 8 MB.'));}
+      });
+      root.querySelector('#balance-alert-form')?.addEventListener('submit',event=>{
+        event.preventDefault();const fields=event.target.elements;
+        act('saveAlert',{enabled:fields.enabled.checked,threshold_fen:Math.round(Number(fields.threshold.value)*100)});
+      });
+      root.querySelectorAll('[data-provider]').forEach(b=>b.onclick=()=>{
+        if(b.dataset.linked==='true'&&!confirm(label('解除后需重新登录。继续？','Unlink and sign in again?')))return;
+        act(b.dataset.linked==='true'?'unlinkProvider':'linkProvider',{provider:b.dataset.provider});
+      });
       document.getElementById('u-orders')?.addEventListener('click',()=>act('orders'));
-      for(const [id,action] of [['u-profile','profile'],['u-logout','logout'],['u-transfer','referralTransfer']]){
+      for(const [id,action] of [['u-logout','logout'],['u-transfer','referralTransfer']]){
         const button=document.getElementById(id);
         if(button)button.onclick=()=>{act(action);};
       }
@@ -373,6 +427,7 @@
         return `<tr class="border-b border-cream-200"><td class="py-3 pr-4">${esc(o.order_id)}</td><td>${units((BigInt(o.amount_fen)*1000000n).toString())}</td><td>${esc(o.state)}</td><td>${invoice||'—'}</td></tr>`;
       }).join('');
       return `<article class="claude-card rounded-3xl p-6 mb-6 space-y-4"><h2 class="font-heading text-xl font-bold">${label('充值订单与发票','Top-ups and invoices')}</h2>
+        <p class="text-sm text-charcoal-500">${label('单笔实付满 ¥500 可申请电子发票。','Request an e-invoice for a single net payment of ¥500 or more.')}</p>
         ${rows?`<div class="overflow-x-auto"><table class="w-full text-left text-sm"><thead><tr><th>${label('订单','Order')}</th><th>${label('金额','Amount')}</th><th>${label('状态','State')}</th><th>${label('电子发票','Invoice')}</th></tr></thead><tbody>${rows}</tbody></table></div>`:`<p class="text-sm text-charcoal-500">${label('暂无充值订单','No top-up orders yet')}</p>`}</article>`;
     }
 
@@ -574,9 +629,8 @@
     accountButton.onclick=()=>{accountMenu.classList.toggle('hidden');accountButton.setAttribute('aria-expanded',String(!accountMenu.classList.contains('hidden')));};
     document.addEventListener('click',e=>{if(!accountMenu.contains(e.target)&&!accountButton.contains(e.target))accountMenu.classList.add('hidden');});
     document.addEventListener('keydown',e=>{if(e.key==='Escape')accountMenu.classList.add('hidden');});
-    document.getElementById('menu-go-account').onclick=()=>{accountMenu.classList.add('hidden');if(state.role==='admin'){location.assign('https://api.onebridge.site/dashboard?tab=account');return;}state.userTab='account';render();};
+    document.getElementById('menu-go-account').onclick=()=>{accountMenu.classList.add('hidden');if(state.role==='admin'){act('account');return;}state.userTab='account';render();};
     document.getElementById('menu-logout').onclick=()=>act('logout');
-    document.getElementById('footer-logo-slot').innerHTML=buildLogoSvg(24);
     document.getElementById('btn-topup-header').onclick=()=>openModal('topup');
     document.getElementById('modal-overlay').onclick=e=>{if(e.target===e.currentTarget)closeModal();};
     document.getElementById('role-admin').hidden=true;
@@ -586,7 +640,8 @@
       if (dashboard.pathname === '/dashboard' && new URLSearchParams(dashboard.search).get('tab') === 'keys') {
         state.userTab = 'keys';
       }
-      if(dashboard.pathname==='/dashboard' && new URLSearchParams(dashboard.search).get('tab')==='account')state.userTab='account';
+      const initialTab=new URLSearchParams(dashboard.search).get('tab');
+      if(dashboard.pathname==='/dashboard' && ['account','ledger','tariffs','referral'].includes(initialTab))state.userTab=initialTab;
       port?.close();port=e.ports[0];port.onmessage=({data})=>{
         if(data.rpc)operatorUI.resolve(data);
         if(data.snapshot) ingest(data.snapshot);

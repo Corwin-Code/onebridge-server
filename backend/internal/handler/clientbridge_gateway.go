@@ -106,6 +106,16 @@ func (h *ClientBridgeHandler) ManagedGateway(c *gin.Context) {
 		return
 	}
 	chat := path == "/v1/chat/completions"
+	if identity.Tool == "universal" {
+		switch {
+		case chat:
+			identity.Tool = "workbuddy"
+		case protocol == "messages":
+			identity.Tool = "claude_code"
+		default:
+			identity.Tool = "codex_cli"
+		}
+	}
 	if chat != (identity.Tool == "workbuddy") {
 		bridgeNativeError(c, &clientbridge.Fault{Status: 403, Reason: "wrong_device_tool"})
 		return

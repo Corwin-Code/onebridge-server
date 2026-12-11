@@ -34,7 +34,7 @@
 
       <!-- Right Actions -->
       <div class="flex items-center gap-2 sm:gap-3">
-        <span class="cursor-default select-none hidden xl:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-cream-100 border border-cream-300/70 text-xs font-medium text-charcoal-700">
+        <span class="cursor-default select-none hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-cream-100 border border-cream-300/70 text-xs font-medium text-charcoal-700">
           <span class="w-1.5 h-1.5 rounded-full bg-tealcta-500"></span><span data-portal-copy="status">服务运行正常</span></span>
 
         <div class="relative">
@@ -56,13 +56,13 @@
         <div class="relative">
           <button id="btn-account-menu" type="button" class="inline-flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-white border border-cream-300 text-xs font-semibold text-charcoal-950 hover:bg-cream-50">
             <span class="w-5 h-5 rounded-full bg-charcoal-950 text-cream-50 text-[10px] font-bold flex items-center justify-center" id="console-initial">•</span>
-            <span class="hidden md:inline max-w-[140px] truncate" id="console-email"></span>
+            <span class="hidden md:inline break-all" id="console-name"></span>
             <i data-lucide="chevron-down" class="w-3.5 h-3.5 text-charcoal-400"></i>
           </button>
           <div id="account-dropdown" class="pop-menu hidden">
             <div class="px-3 py-2 border-b border-cream-100 mb-1">
               <div class="text-xs font-bold text-charcoal-950" id="console-role"></div>
-              <div class="text-[11px] text-charcoal-400" data-portal-copy="session">30 天滑动续期</div>
+              <div class="text-xs text-charcoal-600 break-all" id="console-email"></div>
             </div>
             <button id="menu-go-account" type="button" class="no-scale w-full text-left px-3 py-2 rounded-xl text-xs text-charcoal-700 hover:bg-cream-50 flex items-center gap-2"><i data-lucide="user-cog" class="w-3.5 h-3.5"></i><span data-portal-copy="account">账号与安全</span></button>
             <button id="menu-logout" type="button" class="no-scale w-full text-left px-3 py-2 rounded-xl text-xs font-semibold text-clay-700 hover:bg-clay-50 flex items-center gap-2"><i data-lucide="log-out" class="w-3.5 h-3.5"></i><span data-portal-copy="logout">退出登录</span></button>
@@ -75,7 +75,6 @@
   <!-- Main Layout -->
   <main id="console-root" class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8"></main>
 
-  <!-- public-footer -->
   <!-- support-widget -->
   <!-- Modal -->
   <div id="modal-overlay" class="fixed inset-0 z-50 hidden bg-charcoal-950/45 backdrop-blur-sm flex items-center justify-center p-4">

@@ -27,6 +27,11 @@ func (s nativeRoundTrip) Do(req *http.Request, _ string, _ int64, _ int) (*http.
 	return s.send(req)
 }
 func TestManagedGatewayFinalSend(t *testing.T) {
+	t.Run("tool-scoped", func(t *testing.T) { exerciseManagedGateway(t, false) })
+	t.Run("general", func(t *testing.T) { exerciseManagedGateway(t, true) })
+}
+
+func exerciseManagedGateway(t *testing.T, general bool) {
 	db := onebridgefixture.Database(t)
 	ctx := context.Background()
 	store, e := clientbridge.New(db, "https://gateway.invalid", bytes.Repeat([]byte{1}, 32))
@@ -47,7 +52,13 @@ func TestManagedGatewayFinalSend(t *testing.T) {
 	for i, tool := range []string{"claude_code", "codex_cli", "workbuddy"} {
 		t.Run(tool, func(t *testing.T) {
 			user := int64(i + 1)
-			d, _, err := store.Bind(ctx, user, uuid.NewString(), clientbridge.DeviceBind{Installation: uuid.NewString(), Tool: tool})
+			var d clientbridge.BoundDevice
+			var err error
+			if general {
+				d, _, err = store.IssueAPIKey(ctx, user, uuid.NewString(), "Development")
+			} else {
+				d, _, err = store.Bind(ctx, user, uuid.NewString(), clientbridge.DeviceBind{Installation: uuid.NewString(), Tool: tool})
+			}
 			if err != nil {
 				t.Fatal(err)
 			}

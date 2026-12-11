@@ -46,14 +46,32 @@ type Catalog[T any] struct {
 func (s *Store) PublicCatalog(ctx context.Context) (Catalog[Price], error) {
 	result := Catalog[Price]{Items: []Price{}}
 	var raw []byte
+	if err := s.EnsureInitialCatalog(ctx); err != nil {
+		return result, err
+	}
 	err := s.db.QueryRowContext(ctx, `SELECT version,COALESCE((SELECT jsonb_agg(jsonb_build_object(
       'model_id',p.model_id,'protocol',p.protocol,'tools',p.tools,'input_price_cny',p.input_price_cny::text,
       'cache_read_price_cny',p.cache_read_price_cny::text,'output_price_cny',p.output_price_cny::text) ORDER BY p.model_id)
-      FROM public_pricing_catalog p WHERE p.is_public),'[]') FROM ob_catalog_revision`).Scan(&result.Version, &raw)
+      FROM public_pricing_catalog p WHERE p.is_public AND EXISTS (SELECT FROM ob_public_catalog_routes r WHERE r.model=p.model_id)),'[]') FROM ob_catalog_revision`).Scan(&result.Version, &raw)
 	if err == nil {
 		err = json.Unmarshal(raw, &result.Items)
 	}
 	return result, err
+}
+
+// EnsureInitialCatalog publishes only the first eligible price set. Repeated reads preserve manual publications.
+func (s *Store) EnsureInitialCatalog(ctx context.Context) error {
+	var bootstrap bool
+	err := s.db.QueryRowContext(ctx, `SELECT version=0 AND EXISTS(SELECT FROM ob_public_catalog_routes) FROM ob_catalog_revision`).Scan(&bootstrap)
+	if err != nil {
+		return err
+	}
+	if bootstrap {
+		if _, err = s.publishCatalog(ctx, nil, PricePublication{}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 const adminPricesSQL = `WITH candidates(model_id) AS (
@@ -63,15 +81,13 @@ const adminPricesSQL = `WITH candidates(model_id) AS (
         CASE WHEN jsonb_typeof(g.model_allowlist->'models')='array' THEN g.model_allowlist->'models' ELSE '[]'::jsonb END) m
         WHERE g.deleted_at IS NULL AND m ~ '^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$'
 ), meta AS (
-    SELECT t.model AS id,string_agg(DISTINCT t.protocol,' / ' ORDER BY t.protocol) AS protocol,
-        array_agg(DISTINCT t.tool ORDER BY t.tool) AS tools,
-        bool_or(r.enabled AND NOT g.is_exclusive AND g.status='active' AND g.deleted_at IS NULL AND t.effective_at<=now()
-        AND g.subscription_type='standard' AND t.purchase_unit IN ('CNY','USD')) AS can_publish
-    FROM ob_routes r JOIN ob_tariff_versions t ON t.version=r.tariff_version JOIN groups g ON g.id=t.group_id GROUP BY t.model
+    SELECT model AS id,string_agg(DISTINCT protocol,' / ' ORDER BY protocol) AS protocol,
+        array_agg(DISTINCT tool ORDER BY tool) AS tools,true AS can_publish
+    FROM ob_public_catalog_routes GROUP BY model
 ), cost AS (
     SELECT model,CASE WHEN count(input_cost)=count(*) THEN avg(input_cost) END AS i,
       CASE WHEN count(cache_cost)=count(*) THEN avg(cache_cost) END AS c,
-      CASE WHEN count(output_cost)=count(*) THEN avg(output_cost) END AS o FROM ob_catalog_route_costs GROUP BY model
+      CASE WHEN count(output_cost)=count(*) THEN avg(output_cost) END AS o FROM ob_catalog_route_costs q WHERE EXISTS (SELECT FROM ob_public_catalog_routes r WHERE (r.model,r.group_id)=(q.model,q.group_id)) GROUP BY model
 )
 SELECT m.model_id,coalesce(meta.protocol,p.protocol,''),coalesce(meta.tools,p.tools,ARRAY[]::text[]),
  p.input_price_cny::text,p.cache_read_price_cny::text,p.output_price_cny::text,coalesce(p.is_public,false),
@@ -110,13 +126,20 @@ func (s *Store) AdminCatalog(ctx context.Context) (Catalog[AdminPrice], error) {
 var retailDecimal = regexp.MustCompile(`^(0|[1-9][0-9]{0,9})(\.[0-9]{1,2})?$`)
 
 func (s *Store) PublishCatalog(ctx context.Context, user int64, in PricePublication) (int64, error) {
+	return s.publishCatalog(ctx, &user, in)
+}
+func (s *Store) publishCatalog(ctx context.Context, user *int64, in PricePublication) (int64, error) {
 	var next int64
-	if len(in.Changes) == 0 || len(in.Changes) > 500 {
+	if user != nil && (len(in.Changes) == 0 || len(in.Changes) > 500) {
 		return 0, fault(400, "invalid_price_changes")
 	}
 	e := s.transaction(ctx, func(tx *sql.Tx) error {
 		if e := tx.QueryRowContext(ctx, "SELECT version+1 FROM ob_catalog_revision FOR UPDATE").Scan(&next); e != nil {
 			return e
+		}
+		if user == nil && next != 1 {
+			next--
+			return nil
 		}
 		if in.Expected != next-1 {
 			return fault(409, "price_version_changed")
@@ -128,6 +151,13 @@ func (s *Store) PublishCatalog(ctx context.Context, user int64, in PricePublicat
 		known := map[string]AdminPrice{}
 		for _, p := range draft.Items {
 			known[p.Model] = p
+			if user == nil && p.Available && p.SuggestedInput != nil && p.SuggestedRead != nil && p.SuggestedOutput != nil {
+				in.Changes = append(in.Changes, PriceChange{p.Model, true, *p.SuggestedInput, *p.SuggestedRead, *p.SuggestedOutput})
+			}
+		}
+		if len(in.Changes) == 0 {
+			next--
+			return nil
 		}
 		raw, e := json.Marshal(in.Changes)
 		if e != nil {

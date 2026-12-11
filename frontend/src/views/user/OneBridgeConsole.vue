@@ -6,13 +6,14 @@ import { endWebSession } from '@/api/webSession'
 import api from '@/api/client'
 import { getCurrentUser } from '@/api/auth'
 import { useAuthStore } from '@/stores/auth'
-import ClaudeDesktopKeyDialog from '@/components/keys/ClaudeDesktopKeyDialog.vue'
+import DeviceKeyDialog from '@/components/keys/DeviceKeyDialog.vue'
 
 const auth = useAuthStore()
 const frame = ref<HTMLIFrameElement>()
 const issuingFor = ref<number | null>(null)
 const router = useRouter(), route = useRoute()
 let channel: MessagePort | undefined, timer: ReturnType<typeof setTimeout> | undefined
+let finishingBinding = false
 let account = 0, admin = false, revision = 0, paying = false
 type Product = { product_id: string; amount_cny_fen: string; methods: string[] }
 let products: Product[] = []
@@ -31,16 +32,30 @@ async function load() {
   account=me.id;admin=caps?.manage_console===true
   const role=route.name==='AdminDashboard'?'admin':'user'
   if(role==='admin' && !admin){await router.replace('/dashboard');return}
-  const snapshot:Record<string,unknown>={role,isAdmin:admin,person:{
-    email:me.email, username:me.username, status:me.status, created:me.created_at,
-    balanceAlerts:me.balance_notify_enabled
+  if (route.query.binding && !finishingBinding) {
+    finishingBinding = true
+    const complete=route.query.binding==='complete'
+    try {
+      if(complete) await api.post('/client/account/bindings/complete')
+      notice(complete?words('登录方式已绑定。','Sign-in method linked.'):words('已取消绑定。','Link cancelled.'))
+    } catch {notice(words('未能绑定该账号，请重新操作。','Could not link this account. Try again.'))}
+    finally {
+      await router.replace({path:'/dashboard',query:{tab:'account'}})
+      finishingBinding=false
+    }
+  }
+  const [details, alerts]=await Promise.all([get('/client/account/profile'),get('/client/account/balance-alert')])
+  if(version!==revision)return
+  const snapshot:Record<string,unknown>={role,isAdmin:admin,tab:route.query.tab,person:{
+    email:me.email, username:details.nickname, avatar:details.avatar, bindings:details.bindings, alerts,
+    status:me.status, created:me.created_at
   }}
   if(role==='admin'){
     const [ops,tickets,view]=await Promise.all([get('/admin/onebridge/operations'),get('/admin/onebridge/refund-requests'),portalGet('/admin/portal')])
     if(version!==revision)return
     Object.assign(snapshot,{ops,tickets,managementView:view.template});products=[]
   }else{
-    const [profile,summary,activity,devices,referral,orders,denominations]=await Promise.all([get('/client/profile'),get('/client/billing/summary'),get('/client/billing/activity'),get('/client/devices'),get('/user/aff').catch(()=>undefined),get('/client/billing/orders'),get('/client/billing/denominations')])
+    const [profile,summary,activity,devices,referral,orders,denominations]=await Promise.all([get('/client/profile'),get('/client/billing/summary'),get('/client/billing/activity'),get('/client/api-keys'),get('/user/aff').catch(()=>undefined),get('/client/billing/orders'),get('/client/billing/denominations')])
     const [commission,catalog]=await Promise.all([get('/client/referrals/balance'),portalGet('/public/pricing')])
     if(version!==revision)return
     Object.assign(snapshot,{profile,summary,activity,devices,orders,denominations,commission,catalog,referral:referral && {aff_count:referral.aff_count,aff_code:referral.aff_code}})
@@ -86,7 +101,28 @@ function loaded(){
         case 'ready': await load();if(pending()?.id)await poll(pending()!.id!);break
         case 'user': await router.push('/dashboard');break
         case 'admin': if(admin)await router.push('/admin/dashboard');break
-        case 'profile': await router.push('/profile');break
+        case 'account': await router.push({path:'/dashboard',query:{tab:'account'}});break
+        case 'saveProfile':
+          await api.put('/client/account/profile',data.fields)
+          await load();notice(words('资料已保存。','Profile saved.'));break
+        case 'saveAlert':
+          await api.put('/client/account/balance-alert',data.fields)
+          await load();notice(words('低余额提醒设置已保存。','Balance alert settings saved.'));break
+        case 'linkProvider':
+        case 'unlinkProvider': {
+          const provider=data.fields?.provider
+          if(!account || !['github','google'].includes(provider))return
+          if(data.name==='linkProvider'){
+            const {data:link}=await api.post('/client/account/bindings/'+provider+'/start')
+            const target=new URL(link.authorize_url)
+            if(target.protocol==='https:')location.assign(target.href)
+          }else{
+            await api.delete('/client/account/bindings/'+provider)
+            await endWebSession().catch(()=>{})
+            location.replace('/login?redirect='+encodeURIComponent('/dashboard?tab=account'))
+          }
+          break
+        }
         case 'logout': await endWebSession();location.replace('https://onebridge.site/?signed_out=1');break
         case 'referralTransfer': {
           if (!account) return
@@ -137,7 +173,7 @@ function loaded(){
         case 'review': if(admin)await router.push('/admin/onebridge');break
         case 'download': location.assign('https://onebridge.site/downloads');break
         case 'site': location.assign('https://onebridge.site/');break
-        case 'createClaudeKey':
+        case 'createAPIKey':
           if (route.name === 'Dashboard' && account > 0 && account === auth.user?.id) issuingFor.value = account
           break
         case 'deviceHelp':notice(words('请在 OneBridge 桌面客户端中绑定或轮换设备。','Bind or rotate your device in OneBridge Desktop.'));break
@@ -161,7 +197,7 @@ onBeforeUnmount(()=>{revision++;clearTimeout(timer);channel?.close()})
 </script>
 <template>
   <iframe ref="frame" class="block h-screen w-full border-0" title="OneBridge" src="/site-assets/console/index.html" @load="loaded" />
-  <ClaudeDesktopKeyDialog
+  <DeviceKeyDialog
     v-if="issuingFor !== null && issuingFor === auth.user?.id"
     :owner="issuingFor"
     :english="english()"

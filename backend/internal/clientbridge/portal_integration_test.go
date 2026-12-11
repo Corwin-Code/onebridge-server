@@ -92,11 +92,15 @@ func TestPortalCatalogPublication(t *testing.T) {
 	require.Equal(t, "16.00", *row.SuggestedOutput)
 	before, e := s.PublicCatalog(ctx)
 	require.NoError(t, e)
-	require.Empty(t, before.Items)
-	in := PricePublication{Changes: []PriceChange{{"quoted", true, "4.01", "0.10", "16.00"}}}
+	require.Len(t, before.Items, 1)
+	require.EqualValues(t, 1, before.Version)
+	var system bool
+	require.NoError(t, db.QueryRow("SELECT published_by IS NULL FROM ob_catalog_publications WHERE version=1").Scan(&system))
+	require.True(t, system)
+	in := PricePublication{Expected: before.Version, Changes: []PriceChange{{"quoted", true, "4.01", "0.10", "16.00"}}}
 	v, e := s.PublishCatalog(ctx, 1, in)
 	require.NoError(t, e)
-	require.EqualValues(t, 1, v)
+	require.EqualValues(t, 2, v)
 	_, e = s.PublishCatalog(ctx, 1, in)
 	require.Error(t, e)
 	first, e := s.PublicCatalog(ctx)
@@ -159,5 +163,5 @@ func TestPortalCatalogPublication(t *testing.T) {
 	var active int
 	require.NoError(t, db.QueryRow("SELECT count(*) FROM ob_effective_routes WHERE base_version='p1'").Scan(&active))
 	require.Zero(t, active)
-	require.EqualValues(t, 3, after.Version)
+	require.EqualValues(t, v+1, after.Version)
 }

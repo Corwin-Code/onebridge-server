@@ -32,6 +32,7 @@ type desktopStart struct {
 	Method    string `json:"code_challenge_method"`
 }
 type desktopTransaction struct {
+	Owner    int64 `json:",omitempty"`
 	Start    desktopStart
 	Browser  string                           `json:",omitempty"`
 	Identity *service.EmailOAuthIdentityInput `json:",omitempty"`
