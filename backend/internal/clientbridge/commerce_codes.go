@@ -39,7 +39,7 @@ func (s *Store) IssueCodes(ctx context.Context, operator int64, operation string
 		return nil, err
 	}
 	codes := []string{}
-	err = s.transaction(ctx, func(tx *sql.Tx) error {
+	err = s.transaction(ctx, func(tx *sql.Tx) (txErr error) {
 		var batch int64
 		err := tx.QueryRowContext(ctx, `INSERT INTO ob_console_code_batches(operator_id,operation_id,request_hash) VALUES($1,$2,$3)
 			ON CONFLICT DO NOTHING RETURNING id`, operator, operation, digest(string(raw))).Scan(&batch)
@@ -57,7 +57,7 @@ func (s *Store) IssueCodes(ctx context.Context, operator int64, operation string
 			if err != nil {
 				return err
 			}
-			defer rows.Close()
+			defer func() { txErr = errors.Join(txErr, rows.Close()) }()
 			for rows.Next() {
 				var code string
 				if err = rows.Scan(&code); err != nil {

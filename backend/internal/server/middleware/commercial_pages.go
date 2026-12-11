@@ -24,11 +24,12 @@ func CommercialPageEntry() gin.HandlerFunc {
 			return
 		}
 		target := "/dashboard"
-		if p == "/profile" || p == "/settings/account" || p == "/account/security" || p == "/user/profile" || p == "/settings/profile" || p == "/settings/connections" || p == "/account/settings" {
+		switch p {
+		case "/profile", "/settings/account", "/account/security", "/user/profile", "/settings/profile", "/settings/connections", "/account/settings":
 			target += "?tab=account"
-		} else if p == "/onebridge" {
+		case "/onebridge":
 			target += "?tab=ledger"
-		} else {
+		default:
 			target += "?operations=" + url.QueryEscape(c.Request.URL.RequestURI())
 		}
 		c.Header("Cache-Control", "private, no-store")
