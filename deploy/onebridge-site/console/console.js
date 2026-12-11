@@ -129,7 +129,7 @@
     };
 
     const languages=[{code:'zh',label:'简体中文'},{code:'en',label:'English'}];
-    const state = {role:'user', lang:'zh', userTab:'overview',adminTab:'chats',balance:'—',held:'—',keys:[],ledger:[],tariffs:[],pools:[],adminUsers:[],tickets:[],daily:[],guardrails:{stickySession:true,lowBalCap:true,strictFreeze:true},methods:[],products:[],method:'',product:''};
+    const state = {role:'user', lang:'zh', userTab:'overview',adminTab:'chats',balance:'—',held:'—',keys:[],ledger:[],tariffs:[],daily:[],methods:[],products:[],method:'',product:''};
     const esc=v=>String(v??'—').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     const units=v=>{if(!/^-?\d+$/.test(v??''))return '—';const n=BigInt(v),a=n<0n?-n:n;return (n<0n?'−¥':'¥')+a/100000000n+'.'+(a%100000000n).toString().padStart(8,'0').replace(/0+$/,'').padEnd(2,'0');};
     const tools={claude_code:'Claude Code',codex_cli:'Codex (CLI / Desktop)',workbuddy:'WorkBuddy',universal:'API'};
@@ -139,7 +139,7 @@
     function ingest(x) {
       if(['account','ledger','keys','tariffs','referral'].includes(x.tab) && x.tab!==state.routeTab)state.userTab=x.tab;
       state.routeTab=x.tab;
-      state.denominations=x.denominations||[];state.person=x.person||{};state.orders=x.orders||[];state.commission=x.commission||{};
+      state.redemptions=x.redemptions||[];state.denominations=x.denominations||[];state.person=x.person||{};state.orders=x.orders||[];state.commission=x.commission||{};
       state.isAdmin=x.isAdmin===true;state.role=x.role==='admin' && state.isAdmin?'admin':'user';
       state.balance=units(x.summary?.available_units);state.held=units(x.summary?.held_units);
       const activity=x.activity||{},ops=x.ops||{};
@@ -151,9 +151,6 @@
       state.tariffs=(x.catalog?.items||[]).map(r=>({model:esc(r.model_id),proto:esc(r.protocol),input:'¥'+esc(r.input_price_cny),output:'¥'+esc(r.output_price_cny),cacheRead:'¥'+esc(r.cache_read_price_cny),ver:esc(x.catalog.pricing_version)}));
       state.managementView=state.isAdmin?x.managementView:'';
       state.products=x.profile?.topup_products||[];state.claimable=x.profile?.capabilities?.includes('trial')===true;
-      state.pools=(ops.channels||[]).map(p=>({id:esc(p.tariff_version),name:esc(p.model),proto:'/v1/'+esc(p.protocol),enabled:p.enabled}));
-      state.adminUsers=(ops.wallets||[]).map(w=>({email:esc(w.email),avail:units(w.available),frozen:units(w.held),trial:units(w.trial),status:w.low_balance?'low_cap':'normal'}));
-      state.tickets=(x.tickets||[]).map(t=>({id:esc(t.refund_request_id),subjectZh:'退款申请',subjectEn:'Refund request',status:t.state==='requested'?'open':esc(t.state),user:esc(t.order_id),time:esc(t.state)}));
       render();
     }
     let activeChart = null;
@@ -208,7 +205,7 @@
     }
 
     function render() {
-      document.documentElement.lang=state.lang==='zh'?'zh-CN':'en'; updateHeader(); document.getElementById('role-admin').hidden=!state.isAdmin;
+      document.documentElement.lang=state.lang==='zh'?'zh-CN':'en'; updateHeader(); consoleCommerce.mode(state.role); document.getElementById('role-admin').hidden=!state.isAdmin;
       document.dispatchEvent(new CustomEvent('onebridge-console-mode',{detail:state.role}));
       if (activeChart) { activeChart.destroy(); activeChart = null; }
       const root = document.getElementById('console-root');
@@ -252,7 +249,7 @@
             </div>
           </div>`;
       } else if (state.userTab === 'ledger') {
-        content = invoiceOrders() + `
+        content = '<article id="redemption-history" class="claude-card rounded-3xl p-6 mb-6 space-y-3"></article>' + invoiceOrders() + `
           <article class="claude-card rounded-3xl p-6 sm:p-8 space-y-6 fade-in">
             <div><button type="button" id="u-orders" class="float-right ml-2 px-4 py-2 rounded-xl btn-outline text-xs font-semibold">${state.lang==="zh"?"订单与退款":"Orders & refunds"}</button><button type="button" id="u-export" class="float-right px-4 py-2 rounded-xl btn-outline text-xs font-semibold">CSV</button><h2 class="font-heading text-xl font-bold text-charcoal-950">${u.ledgerTitle}</h2><p class="text-sm text-charcoal-500 mt-1">${u.ledgerSub}</p></div>
             <div class="overflow-x-auto">
@@ -269,7 +266,7 @@
         content += `            <article class="claude-card rounded-3xl p-6 sm:p-8 space-y-5">
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <div><h2 class="font-heading text-lg font-bold text-charcoal-950">${u.chartTitle}</h2><p class="text-xs text-charcoal-500 mt-0.5">${u.chartSub}</p></div>
-                <span class="skill-tag px-3 py-1 rounded-full claude-well text-xs font-mono text-charcoal-700">${state.role==="admin"?(state.pools[0]?.id||"—"):(state.tariffs[0]?.ver||"—")}</span>
+                <span class="skill-tag px-3 py-1 rounded-full claude-well text-xs font-mono text-charcoal-700">${state.tariffs[0]?.ver||"—"}</span>
               </div>
               <div class="relative h-64"><canvas id="console-chart"></canvas></div>
             </article>`;
@@ -406,7 +403,8 @@
         if(b.dataset.linked==='true'&&!confirm(label('解除后需重新登录。继续？','Unlink and sign in again?')))return;
         act(b.dataset.linked==='true'?'unlinkProvider':'linkProvider',{provider:b.dataset.provider});
       });
-      document.getElementById('u-orders')?.addEventListener('click',()=>act('orders'));
+      const credits=root.querySelector('#redemption-history');if(credits)consoleCommerce.redemptions(credits,state.redemptions||[]);
+      document.getElementById('u-orders')?.addEventListener('click',consoleCommerce.refund);
       for(const [id,action] of [['u-logout','logout'],['u-transfer','referralTransfer']]){
         const button=document.getElementById(id);
         if(button)button.onclick=()=>{act(action);};
@@ -436,16 +434,14 @@
       const nav = [
         { id: 'chats', label: label('客户咨询会话','Customer conversations'), icon:'message-square' },
         { id: 'pricing_mgr', label: label('价目表管理与发布','Pricing & publication'), icon:'tag' },
-        { id: 'profit', label: a.navProfit, icon: 'trending-up' },
-        { id: 'pool', label: a.navPool, icon: 'server' },
-        { id: 'routing', label: a.navRouting, icon: 'git-branch' },
-        { id: 'users', label: a.navUsers, icon: 'users' },
-        { id: 'sync', label: a.navSync, icon: 'package' },
-        { id: 'tickets', label: a.navTickets, icon: 'life-buoy' }
+        { id:'notices',label:label('公告管理','Announcements'),icon:'bell' },
+        { id:'codes',label:label('兑换码与优惠码','Redemptions & coupons'),icon:'ticket' },
+        { id: 'profit', label: a.navProfit, icon: 'trending-up' }
+
       ];
 
       let content = '';
-      if (['chats','pricing_mgr'].includes(state.adminTab)) {content='<div id="managed-content"></div>';} else if (state.adminTab === 'profit') {
+      if (['chats','pricing_mgr','notices','codes'].includes(state.adminTab)) {content='<div id="managed-content"></div>';} else if (state.adminTab === 'profit') {
         content = `
           <div class="space-y-6 fade-in">
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -475,77 +471,6 @@
               <div class="relative h-64"><canvas id="console-chart"></canvas></div>
             </article>
           </div>`;
-      } else if (state.adminTab === 'pool') {
-        content = `
-          <article class="claude-card rounded-3xl p-6 sm:p-8 space-y-6 fade-in">
-            <div><button type="button" id="a-channels" class="float-right px-4 py-2 rounded-xl btn-outline text-xs font-semibold">${state.lang==="zh"?"管理账号":"Manage accounts"}</button><h2 class="font-heading text-xl font-bold text-charcoal-950">${a.poolTitle}</h2><p class="text-sm text-charcoal-500 mt-1">${a.poolSub}</p></div>
-            <div class="space-y-3.5">
-              ${state.pools.map(p => `
-                <div class="p-5 rounded-2xl border border-cream-200 bg-cream-50/50 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                  <div class="space-y-1">
-                    <div class="flex items-center gap-2.5"><span class="font-bold text-charcoal-950">${p.name}</span><span class="font-mono text-xs px-2 py-0.5 rounded-md claude-well text-charcoal-700">${p.proto}</span></div>
-                    <div class="font-mono text-xs text-charcoal-500">${p.id}</div>
-                  </div>
-                  <button disabled data-toggle-pool="${p.id}" type="button" class="px-4 py-2 rounded-xl text-xs font-semibold ${p.enabled ? 'btn-primary' : 'btn-outline'}">${p.enabled ? (state.lang === 'zh' ? '运行中' : 'Active') : (state.lang === 'zh' ? '已暂停' : 'Paused')}</button>
-                </div>
-              `).join('')}
-            </div>
-          </article>`;
-      } else if (state.adminTab === 'routing') {
-        content = `
-          <article class="claude-card rounded-3xl p-6 sm:p-8 space-y-6 fade-in">
-            <div><h2 class="font-heading text-xl font-bold text-charcoal-950">${a.routingTitle}</h2><p class="text-sm text-charcoal-500 mt-1">${a.routingSub}</p></div>
-            <div class="space-y-3.5">
-              ${[
-                { key: 'stickySession', zh: '粘性会话路由（session_id 锚定边缘加速节点）', en: 'Sticky Session Routing (Pin an edge node via session_id)' },
-                { key: 'lowBalCap', zh: '低余额与体验金保护（≤ ¥5 并发限制为 1，输出封顶 4096）', en: 'Low-Balance & Trial Guardrail (≤ ¥5 concurrency=1, 4096 cap)' },
-                { key: 'strictFreeze', zh: '严格预冻结账本（ε = 0，余额不足立即拒绝）', en: 'Strict Pre-Freeze Ledger (ε = 0, reject on insufficient funds)' }
-              ].map(g => `
-                <div class="p-5 rounded-2xl border border-cream-200 bg-white flex items-center justify-between gap-4">
-                  <span class="font-semibold text-sm text-charcoal-950">${state.lang === 'zh' ? g.zh : g.en}</span>
-                  <button disabled data-toggle-guard="${g.key}" type="button" class="px-4 py-1.5 rounded-full text-xs font-semibold ${state.guardrails[g.key] ? 'bg-teal-50 text-tealcta-700 border border-teal-200' : 'bg-cream-100 text-charcoal-500'}">${state.guardrails[g.key] ? 'ON' : 'OFF'}</button>
-                </div>
-              `).join('')}
-            </div>
-          </article>`;
-      } else if (state.adminTab === 'users') {
-        content = `
-          <article class="claude-card rounded-3xl p-6 sm:p-8 space-y-6 fade-in">
-            <div><h2 class="font-heading text-xl font-bold text-charcoal-950">${a.usersTitle}</h2><p class="text-sm text-charcoal-500 mt-1">${a.usersSub}</p></div>
-            <div class="overflow-x-auto">
-              <table class="w-full text-left border-collapse">
-                <thead><tr class="border-b border-cream-200 text-xs font-semibold text-charcoal-500"><th class="py-3 pr-4">Account</th><th class="py-3 pr-4 text-right">Available</th><th class="py-3 pr-4 text-right">Frozen</th><th class="py-3 pr-4">Trial Grant</th><th class="py-3 text-right">Policy</th></tr></thead>
-                <tbody class="divide-y divide-cream-100 text-sm">
-                  ${state.adminUsers.map(usr => `
-                    <tr class="hover:bg-cream-50/80"><td class="py-4 pr-4 font-mono text-xs font-semibold text-charcoal-950">${usr.email}</td><td class="py-4 pr-4 text-right font-mono font-bold text-charcoal-950">${usr.avail}</td><td class="py-4 pr-4 text-right font-mono text-charcoal-500">${usr.frozen}</td><td class="py-4 pr-4 text-xs text-charcoal-600">${usr.trial}</td><td class="py-4 text-right"><span class="px-2.5 py-0.5 rounded-full text-[11px] font-medium ${usr.status === 'normal' ? 'bg-teal-50 text-tealcta-700' : 'bg-clay-50 text-clay-700'}">${usr.status === 'normal' ? 'Standard' : 'Low-Bal Cap'}</span></td></tr>
-                  `).join('')}
-                </tbody>
-              </table>
-            </div>
-          </article>`;
-      } else if (state.adminTab === 'sync') {
-        content = `
-          <article class="claude-card rounded-3xl p-6 sm:p-8 space-y-6 fade-in">
-            <div><h2 class="font-heading text-xl font-bold text-charcoal-950">${a.syncTitle}</h2><p class="text-sm text-charcoal-500 mt-1">${a.syncSub}</p></div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div class="claude-well rounded-2xl p-5 space-y-2"><div class="text-xs text-charcoal-500">Desktop Release Channel</div><div class="font-mono font-bold text-lg text-charcoal-950">OneBridge Desktop</div><div class="text-xs text-charcoal-500">macOS (.dmg) · Windows (.exe)</div></div>
-              <div class="claude-well rounded-2xl p-5 space-y-2"><div class="text-xs text-charcoal-500">Active Global Tariff</div><div class="font-mono font-bold text-lg text-clay-600">${state.role==="admin"?(state.pools[0]?.id||"—"):(state.tariffs[0]?.ver||"—")}</div><div class="text-xs text-charcoal-500">${state.lang==="zh"?"默认体验金":"Default trial credit"} · ${state.grant}</div></div>
-            </div>
-            <button id="a-btn-publish" type="button" class="px-5 py-2.5 rounded-xl btn-primary text-xs font-semibold">${state.lang === 'zh' ? '查看发布' : 'View releases'}</button>
-          </article>`;
-      } else if (state.adminTab === 'tickets') {
-        content = `
-          <article class="claude-card rounded-3xl p-6 sm:p-8 space-y-6 fade-in">
-            <div><h2 class="font-heading text-xl font-bold text-charcoal-950">${a.ticketsTitle}</h2><p class="text-sm text-charcoal-500 mt-1">${a.ticketsSub}</p></div>
-            <div class="space-y-3.5">
-              ${state.tickets.map(tk => `
-                <div class="p-5 rounded-2xl border border-cream-200 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div><div class="font-bold text-sm text-charcoal-950">${tk.id} · ${state.lang === 'zh' ? tk.subjectZh : tk.subjectEn}</div><div class="font-mono text-xs text-charcoal-400 mt-0.5">${tk.user} · ${tk.time}</div></div>
-                  <button data-resolve-tk="${tk.id}" type="button" class="px-3.5 py-1.5 rounded-xl text-xs font-semibold ${tk.status === 'open' ? 'btn-primary' : 'btn-outline'}">${tk.status === 'open' ? (state.lang === 'zh' ? '查看申请' : 'Review') : (state.lang === 'zh' ? '已解决' : 'Resolved')}</button>
-                </div>
-              `).join('')}
-            </div>
-          </article>`;
       }
 
       root.innerHTML = `
@@ -561,14 +486,12 @@
                 </button>
               `).join('')}
             </nav>
+            <div class="border-t border-cream-200 pt-3"><a href="/admin/accounts" target="_blank" rel="noopener noreferrer" class="flex px-4 py-2 text-xs font-semibold text-charcoal-600 hover:text-tealcta-700">${label('高级运维后台 ↗','Advanced operations ↗')}</a></div>
           </aside>
           <section class="lg:col-span-9">${content}</section>
         </div>`;
 
       root.querySelectorAll('[data-a-tab]').forEach(b => b.addEventListener('click', () => { state.adminTab = b.getAttribute('data-a-tab'); render(); }));
-      document.getElementById('a-btn-publish')?.addEventListener('click',()=>act('download'));
-      root.querySelectorAll('[data-resolve-tk]').forEach(b=>b.onclick=()=>act('review'));
-      document.getElementById('a-channels')?.addEventListener('click',()=>act('channels'));
       if (state.adminTab === 'profit') mountChart('admin');
     }
 
@@ -611,11 +534,12 @@
       box.innerHTML=html; overlay.classList.remove('hidden');document.getElementById('m-close').onclick=closeModal;
       box.querySelectorAll('[data-product]').forEach(b=>b.onclick=()=>{state.product=b.dataset.product;openModal('topup');});
       box.querySelectorAll('[data-method]').forEach(b=>b.onclick=()=>{state.method=b.dataset.method;openModal('topup');});
-      const pay=document.getElementById('m-pay');if(pay)pay.onclick=()=>{pay.disabled=true;act('checkout',{product:state.product,method:state.method});};
+      const pay=document.getElementById('m-pay');if(pay)consoleCommerce.checkout(box,pay,state.product,state.method);
     }
 
-    function closeModal() { document.getElementById('modal-overlay').classList.add('hidden'); }
+    function closeModal() { consoleCommerce.resetCheckout();document.getElementById('modal-overlay').classList.add('hidden'); }
 
+    consoleCommerce.init();
     document.getElementById('nav-logo-slot').innerHTML = buildLogoSvg(30);
     document.getElementById('role-user').onclick=()=>act('user');
     document.getElementById('role-admin').onclick=()=>{if(state.isAdmin)act('admin');};
@@ -644,6 +568,8 @@
       if(dashboard.pathname==='/dashboard' && ['account','ledger','tariffs','referral'].includes(initialTab))state.userTab=initialTab;
       port?.close();port=e.ports[0];port.onmessage=({data})=>{
         if(data.rpc)operatorUI.resolve(data);
+        if(data.commerceReply)consoleCommerce.resolve(data);
+        if(data.announcements)consoleCommerce.updateNotices(data.announcements);
         if(data.snapshot) ingest(data.snapshot);
         if(data.notice){closeModal();showToast(data.notice);}
         if(typeof data.invoicePdf==='string' && data.invoicePdf.startsWith('blob:'+location.origin+'/')){

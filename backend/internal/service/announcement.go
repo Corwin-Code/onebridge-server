@@ -35,6 +35,7 @@ const (
 )
 
 var (
+	ErrAnnouncementCategory        = infraerrors.BadRequest("ANNOUNCEMENT_CATEGORY_INVALID", "invalid category")
 	ErrAnnouncementNotFound        = domain.ErrAnnouncementNotFound
 	ErrAnnouncementInvalidTarget   = domain.ErrAnnouncementInvalidTarget
 	ErrAnnouncementNilInput        = infraerrors.BadRequest("ANNOUNCEMENT_INPUT_REQUIRED", "announcement input is required")
@@ -78,6 +79,7 @@ type AnnouncementRepository interface {
 }
 
 type AnnouncementReadRepository interface {
+	MarkVisibleRead(ctx context.Context, userID int64, announcementIDs []int64, readAt time.Time) error
 	MarkRead(ctx context.Context, announcementID, userID int64, readAt time.Time) error
 	GetReadMapByUser(ctx context.Context, userID int64, announcementIDs []int64) (map[int64]time.Time, error)
 	GetReadMapByUsers(ctx context.Context, announcementID int64, userIDs []int64) (map[int64]time.Time, error)

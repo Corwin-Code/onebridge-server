@@ -60,6 +60,7 @@ export default {
 	    availableBalance: 'Available balance',
 	    frozenBalance: 'Frozen balance',
 	    totalBalance: 'Total balance',
+	    cnyWallet: 'CNY wallet',
 	    available: 'Available',
     copiedToClipboard: 'Copied to clipboard',
     copied: 'Copied',

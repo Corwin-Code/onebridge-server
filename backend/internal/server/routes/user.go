@@ -26,6 +26,9 @@ func RegisterUserRoutes(
 	authenticated.Use(gin.HandlerFunc(auditLog))
 	if b := h.ClientBridge; b != nil {
 		client := authenticated.Group("/client")
+		client.GET("/announcements", h.Announcement.ConsoleList)
+		client.POST("/announcements/:id/read", h.Announcement.MarkRead)
+		client.POST("/announcements/read-all", h.Announcement.ReadAllConsole)
 		client.GET("/devices", b.List)
 		client.GET("/api-keys", b.ListAPIKeys)
 		client.POST("/api-keys", b.IssueAPIKey)
@@ -41,10 +44,14 @@ func RegisterUserRoutes(
 		client.GET("/profile", b.Profile)
 		client.GET("/billing/activity", b.ConsoleActivity)
 		client.GET("/billing/orders", b.BillingOrders)
+		client.POST("/codes/redeem", panelRateLimiter.Heavy(), b.RedeemConsoleCode)
+		client.GET("/codes/history", b.RedemptionHistory)
+		client.POST("/topups/quote", panelRateLimiter.Heavy(), b.CouponQuote)
 		client.GET("/billing/denominations", b.TopupDenominations)
 		client.POST("/topups/:order_id/invoice", b.RequestInvoice)
 		client.GET("/topups/:order_id/invoice/document", b.InvoiceDocument)
 		client.GET("/referrals/balance", b.ReferralBalance)
+		client.GET("/referrals/invite", h.User.ConsoleInvitation)
 		client.POST("/referrals/transfer", b.TransferReferral)
 		client.GET("/billing/summary", b.Summary)
 		client.GET("/wallet-status", b.WalletStatus)
@@ -59,7 +66,11 @@ func RegisterUserRoutes(
 		// 用户接口
 		user := authenticated.Group("/user")
 		{
-			user.GET("/profile", h.User.GetProfile)
+			nativeUser := user.Group("")
+			if h.ClientBridge != nil {
+				nativeUser.Use(h.ClientBridge.OperatorOnly)
+			}
+			nativeUser.GET("/profile", h.User.GetProfile)
 			if h.MCPOAuth != nil {
 				user.GET("/mcp/config", h.MCPOAuth.ConnectionConfig)
 				user.GET("/mcp/grants", h.MCPOAuth.ListGrants)
@@ -69,14 +80,14 @@ func RegisterUserRoutes(
 			}
 			user.PUT("/password", h.User.ChangePassword)
 			user.PUT("", h.User.UpdateProfile)
-			user.GET("/aff", h.User.GetAffiliate)
-			user.POST("/aff/transfer", h.User.TransferAffiliateQuota)
+			nativeUser.GET("/aff", h.User.GetAffiliate)
+			nativeUser.POST("/aff/transfer", h.User.TransferAffiliateQuota)
 			user.POST("/account-bindings/email/send-code", h.User.SendEmailBindingCode)
 			user.POST("/account-bindings/email", h.User.BindEmailIdentity)
 			user.DELETE("/account-bindings/:provider", h.User.UnbindIdentity)
 			user.POST("/auth-identities/bind/start", h.User.StartIdentityBinding)
-			user.GET("/api-keys/:id/usage/daily", panelRateLimiter.Heavy(), h.Usage.GetMyAPIKeyDailyUsage)
-			user.GET("/platform-quotas", h.User.GetMyPlatformQuotas)
+			nativeUser.GET("/api-keys/:id/usage/daily", panelRateLimiter.Heavy(), h.Usage.GetMyAPIKeyDailyUsage)
+			nativeUser.GET("/platform-quotas", h.User.GetMyPlatformQuotas)
 
 			// 通知邮箱管理
 			notifyEmail := user.Group("/notify-email")
@@ -158,14 +169,14 @@ func RegisterUserRoutes(
 		}
 
 		// 公告（用户可见）
-		announcements := authenticated.Group("/announcements")
+		announcements := legacy.Group("/announcements")
 		{
 			announcements.GET("", h.Announcement.List)
 			announcements.POST("/:id/read", h.Announcement.MarkRead)
 		}
 
 		// 卡密兑换
-		redeem := authenticated.Group("/redeem")
+		redeem := legacy.Group("/redeem")
 		{
 			redeem.POST("", h.Redeem.Redeem)
 			redeem.GET("/history", h.Redeem.GetHistory)

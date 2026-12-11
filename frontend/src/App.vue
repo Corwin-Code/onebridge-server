@@ -19,6 +19,8 @@ const authStore = useAuthStore()
 const subscriptionStore = useSubscriptionStore()
 const announcementStore = useAnnouncementStore()
 const adminSettingsStore = useAdminSettingsStore()
+const commercialConsole = computed(() => route.name === 'Dashboard' || route.name === 'AdminDashboard' ||
+  window.location.hostname === 'api.onebridge.site' || authStore.user?.onebridge_managed !== undefined)
 
 watch(() => authStore.isAdmin, enabled => { void setAdministrativeLocale(Boolean(enabled)) }, {immediate:true})
 
@@ -61,7 +63,7 @@ watch(
 
 // Watch for authentication state and manage subscription data + announcements
 function onVisibilityChange() {
-  if (document.visibilityState === 'visible' && authStore.isAuthenticated) {
+  if (!commercialConsole.value && document.visibilityState === 'visible' && authStore.isAuthenticated) {
     announcementStore.fetchAnnouncements()
   }
 }
@@ -98,10 +100,10 @@ watch(
       }
 
       // Announcements: new login vs page refresh restore
-      if (oldValue === false) {
+      if (!commercialConsole.value && oldValue === false) {
         // New login: delay 3s then force fetch
         setTimeout(() => announcementStore.fetchAnnouncements(true), 3000)
-      } else {
+      } else if (!commercialConsole.value) {
         // Page refresh restore (oldValue was undefined)
         announcementStore.fetchAnnouncements()
       }
@@ -120,7 +122,7 @@ watch(
 
 // Route change trigger (throttled by store)
 router.afterEach(() => {
-  if (authStore.isAuthenticated) {
+  if (authStore.isAuthenticated && !commercialConsole.value) {
     announcementStore.fetchAnnouncements()
   }
 })
@@ -153,5 +155,5 @@ onMounted(async () => {
   <NavigationProgress />
   <RouterView />
   <Toast />
-  <AnnouncementPopup />
+  <AnnouncementPopup v-if="!commercialConsole" />
 </template>

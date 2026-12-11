@@ -44,6 +44,40 @@ func (_u *AnnouncementUpdate) SetNillableTitle(v *string) *AnnouncementUpdate {
 	return _u
 }
 
+// SetCategory sets the "category" field.
+func (_u *AnnouncementUpdate) SetCategory(v announcement.Category) *AnnouncementUpdate {
+	_u.mutation.SetCategory(v)
+	return _u
+}
+
+// SetNillableCategory sets the "category" field if the given value is not nil.
+func (_u *AnnouncementUpdate) SetNillableCategory(v *announcement.Category) *AnnouncementUpdate {
+	if v != nil {
+		_u.SetCategory(*v)
+	}
+	return _u
+}
+
+// SetPublishedAt sets the "published_at" field.
+func (_u *AnnouncementUpdate) SetPublishedAt(v time.Time) *AnnouncementUpdate {
+	_u.mutation.SetPublishedAt(v)
+	return _u
+}
+
+// SetNillablePublishedAt sets the "published_at" field if the given value is not nil.
+func (_u *AnnouncementUpdate) SetNillablePublishedAt(v *time.Time) *AnnouncementUpdate {
+	if v != nil {
+		_u.SetPublishedAt(*v)
+	}
+	return _u
+}
+
+// ClearPublishedAt clears the value of the "published_at" field.
+func (_u *AnnouncementUpdate) ClearPublishedAt() *AnnouncementUpdate {
+	_u.mutation.ClearPublishedAt()
+	return _u
+}
+
 // SetContent sets the "content" field.
 func (_u *AnnouncementUpdate) SetContent(v string) *AnnouncementUpdate {
 	_u.mutation.SetContent(v)
@@ -290,6 +324,11 @@ func (_u *AnnouncementUpdate) check() error {
 			return &ValidationError{Name: "title", err: fmt.Errorf(`ent: validator failed for field "Announcement.title": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.Category(); ok {
+		if err := announcement.CategoryValidator(v); err != nil {
+			return &ValidationError{Name: "category", err: fmt.Errorf(`ent: validator failed for field "Announcement.category": %w`, err)}
+		}
+	}
 	if v, ok := _u.mutation.Content(); ok {
 		if err := announcement.ContentValidator(v); err != nil {
 			return &ValidationError{Name: "content", err: fmt.Errorf(`ent: validator failed for field "Announcement.content": %w`, err)}
@@ -322,6 +361,15 @@ func (_u *AnnouncementUpdate) sqlSave(ctx context.Context) (_node int, err error
 	}
 	if value, ok := _u.mutation.Title(); ok {
 		_spec.SetField(announcement.FieldTitle, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.Category(); ok {
+		_spec.SetField(announcement.FieldCategory, field.TypeEnum, value)
+	}
+	if value, ok := _u.mutation.PublishedAt(); ok {
+		_spec.SetField(announcement.FieldPublishedAt, field.TypeTime, value)
+	}
+	if _u.mutation.PublishedAtCleared() {
+		_spec.ClearField(announcement.FieldPublishedAt, field.TypeTime)
 	}
 	if value, ok := _u.mutation.Content(); ok {
 		_spec.SetField(announcement.FieldContent, field.TypeString, value)
@@ -447,6 +495,40 @@ func (_u *AnnouncementUpdateOne) SetNillableTitle(v *string) *AnnouncementUpdate
 	if v != nil {
 		_u.SetTitle(*v)
 	}
+	return _u
+}
+
+// SetCategory sets the "category" field.
+func (_u *AnnouncementUpdateOne) SetCategory(v announcement.Category) *AnnouncementUpdateOne {
+	_u.mutation.SetCategory(v)
+	return _u
+}
+
+// SetNillableCategory sets the "category" field if the given value is not nil.
+func (_u *AnnouncementUpdateOne) SetNillableCategory(v *announcement.Category) *AnnouncementUpdateOne {
+	if v != nil {
+		_u.SetCategory(*v)
+	}
+	return _u
+}
+
+// SetPublishedAt sets the "published_at" field.
+func (_u *AnnouncementUpdateOne) SetPublishedAt(v time.Time) *AnnouncementUpdateOne {
+	_u.mutation.SetPublishedAt(v)
+	return _u
+}
+
+// SetNillablePublishedAt sets the "published_at" field if the given value is not nil.
+func (_u *AnnouncementUpdateOne) SetNillablePublishedAt(v *time.Time) *AnnouncementUpdateOne {
+	if v != nil {
+		_u.SetPublishedAt(*v)
+	}
+	return _u
+}
+
+// ClearPublishedAt clears the value of the "published_at" field.
+func (_u *AnnouncementUpdateOne) ClearPublishedAt() *AnnouncementUpdateOne {
+	_u.mutation.ClearPublishedAt()
 	return _u
 }
 
@@ -709,6 +791,11 @@ func (_u *AnnouncementUpdateOne) check() error {
 			return &ValidationError{Name: "title", err: fmt.Errorf(`ent: validator failed for field "Announcement.title": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.Category(); ok {
+		if err := announcement.CategoryValidator(v); err != nil {
+			return &ValidationError{Name: "category", err: fmt.Errorf(`ent: validator failed for field "Announcement.category": %w`, err)}
+		}
+	}
 	if v, ok := _u.mutation.Content(); ok {
 		if err := announcement.ContentValidator(v); err != nil {
 			return &ValidationError{Name: "content", err: fmt.Errorf(`ent: validator failed for field "Announcement.content": %w`, err)}
@@ -758,6 +845,15 @@ func (_u *AnnouncementUpdateOne) sqlSave(ctx context.Context) (_node *Announceme
 	}
 	if value, ok := _u.mutation.Title(); ok {
 		_spec.SetField(announcement.FieldTitle, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.Category(); ok {
+		_spec.SetField(announcement.FieldCategory, field.TypeEnum, value)
+	}
+	if value, ok := _u.mutation.PublishedAt(); ok {
+		_spec.SetField(announcement.FieldPublishedAt, field.TypeTime, value)
+	}
+	if _u.mutation.PublishedAtCleared() {
+		_spec.ClearField(announcement.FieldPublishedAt, field.TypeTime)
 	}
 	if value, ok := _u.mutation.Content(); ok {
 		_spec.SetField(announcement.FieldContent, field.TypeString, value)

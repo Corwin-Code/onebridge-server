@@ -7,11 +7,13 @@ import (
 )
 
 type Announcement struct {
-	ID         int64  `json:"id"`
-	Title      string `json:"title"`
-	Content    string `json:"content"`
-	Status     string `json:"status"`
-	NotifyMode string `json:"notify_mode"`
+	Category    string     `json:"category"`
+	PublishedAt *time.Time `json:"published_at,omitempty"`
+	ID          int64      `json:"id"`
+	Title       string     `json:"title"`
+	Content     string     `json:"content"`
+	Status      string     `json:"status"`
+	NotifyMode  string     `json:"notify_mode"`
 
 	Targeting service.AnnouncementTargeting `json:"targeting"`
 
@@ -45,7 +47,8 @@ func AnnouncementFromService(a *service.Announcement) *Announcement {
 		return nil
 	}
 	return &Announcement{
-		ID:         a.ID,
+		ID:       a.ID,
+		Category: a.Category, PublishedAt: a.PublishedAt,
 		Title:      a.Title,
 		Content:    a.Content,
 		Status:     a.Status,

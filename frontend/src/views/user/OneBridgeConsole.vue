@@ -14,6 +14,24 @@ const issuingFor = ref<number | null>(null)
 const router = useRouter(), route = useRoute()
 let channel: MessagePort | undefined, timer: ReturnType<typeof setTimeout> | undefined
 let finishingBinding = false
+let noticePoll: ReturnType<typeof setTimeout> | undefined
+let noticeEpoch = 0
+async function watchNotices(user: number) {
+  clearTimeout(noticePoll)
+  const epoch = ++noticeEpoch
+  async function refresh() {
+    if (epoch !== noticeEpoch || route.name !== 'Dashboard' || user !== auth.user?.id) return
+    try {
+      const page = await get('/client/announcements')
+      if (epoch === noticeEpoch) channel?.postMessage({announcements: page.items})
+    } catch {
+      // Keep the last visible notices while the connection recovers.
+    } finally {
+      if (epoch === noticeEpoch) noticePoll = setTimeout(refresh, 2500)
+    }
+  }
+  await refresh()
+}
 let account = 0, admin = false, revision = 0, paying = false
 type Product = { product_id: string; amount_cny_fen: string; methods: string[] }
 let products: Product[] = []
@@ -25,6 +43,7 @@ const english = () => localStorage.getItem('onebridge.console.lang') === 'en'
 const words = (zh:string,en:string) => english()?en:zh
 async function load() {
   const version=++revision
+  clearTimeout(noticePoll);noticeEpoch++
   const {data:me}=await getCurrentUser()
   if(version!==revision)return
   const caps=me.role==='admin' ? await get('/client/session/capabilities') : undefined
@@ -51,22 +70,36 @@ async function load() {
     status:me.status, created:me.created_at
   }}
   if(role==='admin'){
-    const [ops,tickets,view]=await Promise.all([get('/admin/onebridge/operations'),get('/admin/onebridge/refund-requests'),portalGet('/admin/portal')])
+    const [ops,view]=await Promise.all([get('/admin/onebridge/operations'),portalGet('/admin/portal')])
     if(version!==revision)return
-    Object.assign(snapshot,{ops,tickets,managementView:view.template});products=[]
+    Object.assign(snapshot,{ops,managementView:view.template});products=[]
   }else{
-    const [profile,summary,activity,devices,referral,orders,denominations]=await Promise.all([get('/client/profile'),get('/client/billing/summary'),get('/client/billing/activity'),get('/client/api-keys'),get('/user/aff').catch(()=>undefined),get('/client/billing/orders'),get('/client/billing/denominations')])
-    const [commission,catalog]=await Promise.all([get('/client/referrals/balance'),portalGet('/public/pricing')])
+    const [profile,summary,activity,devices,referral,orders,denominations]=await Promise.all([get('/client/profile'),get('/client/billing/summary'),get('/client/billing/activity'),get('/client/api-keys'),get('/client/referrals/invite').catch(()=>undefined),get('/client/billing/orders'),get('/client/billing/denominations')])
+    const [commission,catalog,redemptions]=await Promise.all([get('/client/referrals/balance'),portalGet('/public/pricing'),get('/client/codes/history')])
     if(version!==revision)return
-    Object.assign(snapshot,{profile,summary,activity,devices,orders,denominations,commission,catalog,referral:referral && {aff_count:referral.aff_count,aff_code:referral.aff_code}})
+    void watchNotices(account)
+    Object.assign(snapshot,{redemptions,profile,summary,activity,devices,orders,denominations,commission,catalog,referral:referral && {aff_count:referral.aff_count,aff_code:referral.aff_code}})
     products=profile.topup_products || []
   }
   if(version===revision)channel?.postMessage({snapshot})
 }
 const orderKey=()=>'onebridge:checkout:'+account
-type Intent={ operation:string; product:string; method:string; id?:string }
-function pending():Intent|undefined {
-  try{return JSON.parse(localStorage.getItem(orderKey())||'null')||undefined}catch{return undefined}
+type Intent = {
+  operation: string
+  product: string
+  method: string
+  couponHash?: string
+  expectedFen?: number
+  id?: string
+}
+function pending(): Intent | undefined {
+  try { return JSON.parse(localStorage.getItem(orderKey()) || 'null') || undefined }
+  catch { return undefined }
+}
+async function couponFingerprint(code: string) {
+  if (!code) return undefined
+  const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(code)))
+  return Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')
 }
 async function poll(id:string) {
   clearTimeout(timer)
@@ -78,18 +111,46 @@ async function poll(id:string) {
   }
   timer=setTimeout(()=>void poll(id).catch(()=>notice(words('暂时无法查询订单，请重新打开控制台。','Order status unavailable. Reopen the console to retry.'))),2500)
 }
-async function checkout(product:string,method:string){
-  if(paying || !account || !products.some(p=>p.product_id===product && p.methods.includes(method)))return
-  paying=true
-  try{
-    const intent=pending() || {operation:crypto.randomUUID(),product,method}
-    // A retry after a lost reply reuses the original operation and product.
-    localStorage.setItem(orderKey(),JSON.stringify(intent))
-    const {data}=await api.post('/client/topups',{product_id:intent.product,method:intent.method},{headers:{'Idempotency-Key':intent.operation}})
-    intent.id=data.order.order_id;localStorage.setItem(orderKey(),JSON.stringify(intent))
-    if(data.qr_payload){channel?.postMessage({qr:await QRCode.toDataURL(data.qr_payload),status:words('等待付款','Awaiting payment')})}
-    await poll(intent.id!)
-  }finally{paying=false}
+async function checkout(product: string, method: string, coupon?: string, expectedFen?: number) {
+  if (paying || !account || !products.some(p => p.product_id === product && p.methods.includes(method))) return
+  paying = true
+  try {
+    const code = (coupon || '').trim().toUpperCase()
+    const couponHash = await couponFingerprint(code)
+    const key = orderKey()
+    const previous = pending()
+    if (previous && (previous.product !== product || previous.method !== method || previous.couponHash !== couponHash)) {
+      if (previous.id) await poll(previous.id)
+      notice(words('请先查询上一笔充值订单。', 'Check your previous top-up order first.'))
+      return
+    }
+    const intent: Intent = previous || {operation: crypto.randomUUID(), product, method, couponHash, expectedFen}
+    localStorage.setItem(key, JSON.stringify(intent))
+    try {
+      const {data} = await api.post('/client/topups', {
+        product_id: intent.product, method: intent.method, coupon_code: code || undefined,
+        expected_fen: intent.expectedFen,
+      }, {headers: {'Idempotency-Key': intent.operation}})
+      intent.id = data.order.order_id
+      localStorage.setItem(key, JSON.stringify(intent))
+      if (data.qr_payload) {
+        channel?.postMessage({qr: await QRCode.toDataURL(data.qr_payload), status: words('等待付款', 'Awaiting payment')})
+      }
+    } catch (error) {
+      const failure = error as {reason?: string; metadata?: {order_id?: string}}
+      if (failure.metadata?.order_id) {
+        intent.id = failure.metadata.order_id
+        localStorage.setItem(key, JSON.stringify(intent))
+        await poll(intent.id)
+      } else if (['coupon_unavailable', 'quote_changed', 'quote_required', 'channel_unavailable', 'unsupported_payment_method'].includes(failure.reason || '')) {
+        localStorage.removeItem(key)
+      }
+      throw error
+    }
+    if (intent.id) await poll(intent.id)
+  } finally {
+    paying = false
+  }
 }
 function loaded(){
   channel?.close()
@@ -160,6 +221,11 @@ function loaded(){
               case 'read': value=await portalPost(path+'/read',{through_id:args.through});break
               case 'reply': value=await portalPost(path+'/messages',{operation_id:args.operation,content:args.content});break
               case 'close': value=await portalPost(path+'/close',{});break
+              case 'announcements': value=await get('/admin/announcements?page_size=30&page='+Math.max(1,Number(args.page)||1));break
+              case 'saveNotice': value=args.id?(await api.put('/admin/announcements/'+encodeURIComponent(args.id),args.body)).data:(await api.post('/admin/announcements',args.body)).data;break
+              case 'codes': value=await portalGet(endpoint+'commerce/codes?'+new URLSearchParams({kind:args.kind,state:args.state||'',offset:String(args.offset||0)}));break
+              case 'issueCodes': value=(await api.post(endpoint+'commerce/codes',args.body,{baseURL:'/api',headers:{'Idempotency-Key':args.operation}})).data;break
+              case 'voidCode': value=await portalPost(endpoint+'commerce/codes/'+encodeURIComponent(args.kind)+'/'+encodeURIComponent(args.id)+'/void',{});break
               case 'prices': value=await portalGet(endpoint+'pricing');break
               case 'publish': value=await portalPost(endpoint+'pricing/publish',args.publication);break
               case 'references': value=await portalGet(endpoint+'pricing/references');break
@@ -170,7 +236,23 @@ function loaded(){
           }catch{channel?.postMessage({rpc:args.call,ok:false})}
           break
         }
-        case 'orders': await router.push('/onebridge');break
+        case 'commerce': {
+          const args=data.fields
+          try {
+            let value
+            switch(args.action){
+              case 'readNotice': await api.post('/client/announcements/'+encodeURIComponent(args.id)+'/read');value=await get('/client/announcements');break
+              case 'readAll': value=(await api.post('/client/announcements/read-all',{})).data;break
+              case 'redeem': value=(await api.post('/client/codes/redeem',{code:args.code})).data;await load();break
+              case 'quote': value=(await api.post('/client/topups/quote',{product_id:args.product,coupon_code:args.code})).data;break
+              case 'history': value=await get('/client/codes/history?before='+encodeURIComponent(args.before));break
+              case 'refund': value=(await api.post('/client/topups/'+encodeURIComponent(args.order)+'/refund-requests',{amount_cny_fen:String(args.fen)},{headers:{'Idempotency-Key':args.operation}})).data;break
+              default:return
+            }
+            channel?.postMessage({commerceReply:args.call,ok:true,value})
+          }catch{channel?.postMessage({commerceReply:args.call,ok:false})}
+          break
+        }
         case 'channels': if(admin)await router.push('/admin/accounts');break
         case 'review': if(admin)await router.push('/admin/onebridge');break
         case 'download': location.assign('https://onebridge.site/downloads');break
@@ -187,7 +269,7 @@ function loaded(){
         }
         case 'trial':await api.post('/client/auth/trial',{campaign_id:'welcome'},{headers:{'Idempotency-Key':crypto.randomUUID()}});await load();break
         case 'revoke':if(typeof data.fields?.id==='string'){await api.delete('/client/devices/'+encodeURIComponent(data.fields.id));await load()}break
-        case 'checkout':await checkout(data.fields.product,data.fields.method);break
+        case 'checkout':await checkout(data.fields.product,data.fields.method,data.fields.coupon,data.fields.expectedFen);break
       }
     }catch{notice(words('操作未完成，请刷新后重试。','The operation did not finish. Refresh and try again.'))}
   }
@@ -195,7 +277,7 @@ function loaded(){
 }
 watch(()=>route.name,()=>{clearTimeout(timer);void load().catch(()=>notice(words('加载失败','Unable to load')))})
 watch([()=>route.fullPath,()=>auth.user?.id],()=>{issuingFor.value=null})
-onBeforeUnmount(()=>{revision++;clearTimeout(timer);channel?.close()})
+onBeforeUnmount(()=>{revision++;noticeEpoch++;clearTimeout(noticePoll);clearTimeout(timer);channel?.close()})
 </script>
 <template>
   <iframe ref="frame" class="block h-screen w-full border-0" title="OneBridge" src="/site-assets/console/index.html" @load="loaded" />

@@ -31,6 +31,17 @@ class ContractTests(unittest.TestCase):
                                          format_checker=Draft202012Validator.FORMAT_CHECKER)
         self.assertEqual(validator.is_valid(obj), valid, name)
 
+    def test_commercial_console_contract(self):
+        spec = json.loads((OAS.parents[1] / "console-operations.openapi.json").read_text(), object_pairs_hook=unique_fields)
+        OpenAPIV31SpecValidator(spec).validate()
+        schema = {"components": spec["components"], "$ref": "#/components/schemas/Batch"}
+        validator = Draft202012Validator(schema)
+        self.assertTrue(validator.is_valid({"kind": "redemption", "count": 2, "face_fen": 2000}))
+        self.assertTrue(validator.is_valid({"kind": "coupon", "count": 1, "discount_bps": 2500}))
+        self.assertFalse(validator.is_valid({"kind": "coupon", "count": 1, "discount_bps": 10000}))
+        self.assertFalse(validator.is_valid({"kind": "redemption", "count": 1, "face_fen": 2000, "discount_bps": 10}))
+        self.assertEqual(spec["security"], [{"UserSession": []}])
+
     def test_pinned_311_and_all_schema_examples(self):
         self.assertEqual(hashlib.sha256(OAS.read_bytes()).hexdigest(), SPEC_SHA)
         self.assertEqual((SPEC["openapi"], SPEC["info"]["version"]), ("3.1.1", "0.1.0-draft.2"))

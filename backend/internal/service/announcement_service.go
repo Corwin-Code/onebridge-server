@@ -33,6 +33,7 @@ func NewAnnouncementService(
 }
 
 type CreateAnnouncementInput struct {
+	Category   string
 	Title      string
 	Content    string
 	Status     string
@@ -44,6 +45,7 @@ type CreateAnnouncementInput struct {
 }
 
 type UpdateAnnouncementInput struct {
+	Category   *string
 	Title      *string
 	Content    *string
 	Status     *string
@@ -113,7 +115,15 @@ func (s *AnnouncementService) Create(ctx context.Context, input *CreateAnnouncem
 		}
 	}
 
+	category := input.Category
+	if category == "" {
+		category = "service"
+	}
+	if !validAnnouncementCategory(category) {
+		return nil, ErrAnnouncementCategory
+	}
 	a := &Announcement{
+		Category:   category,
 		Title:      title,
 		Content:    content,
 		Status:     status,
@@ -148,6 +158,12 @@ func (s *AnnouncementService) Update(ctx context.Context, id int64, input *Updat
 		return nil, err
 	}
 
+	if input.Category != nil {
+		if !validAnnouncementCategory(*input.Category) {
+			return nil, ErrAnnouncementCategory
+		}
+		a.Category = *input.Category
+	}
 	if input.Title != nil {
 		title := strings.TrimSpace(*input.Title)
 		if title == "" || len(title) > 200 {
@@ -298,6 +314,19 @@ func (s *AnnouncementService) ListForUser(ctx context.Context, userID int64, unr
 	return out, nil
 }
 
+// Announcements published after this snapshot stay unread.
+func (s *AnnouncementService) MarkAllVisibleRead(ctx context.Context, userID int64) error {
+	items, err := s.ListForUser(ctx, userID, true)
+	if err != nil {
+		return err
+	}
+	ids := make([]int64, 0, len(items))
+	for _, item := range items {
+		ids = append(ids, item.Announcement.ID)
+	}
+	return s.readRepo.MarkVisibleRead(ctx, userID, ids, time.Now())
+}
+
 func (s *AnnouncementService) MarkRead(ctx context.Context, userID, announcementID int64) error {
 	// 安全：仅允许标记当前用户“可见”的公告
 	user, err := s.userRepo.GetByID(ctx, userID)
@@ -394,6 +423,10 @@ func (s *AnnouncementService) ListUserReadStatus(
 	}
 
 	return out, page, nil
+}
+
+func validAnnouncementCategory(value string) bool {
+	return value == "service" || value == "models" || value == "desktop"
 }
 
 func isValidAnnouncementStatus(status string) bool {

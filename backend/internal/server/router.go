@@ -71,6 +71,9 @@ func SetupRouter(
 	}))
 	r.Use(middleware2.ServerTiming(cfg.Server.EnableServerTiming))
 
+	if handlers.ClientBridge != nil {
+		r.Use(middleware2.CommercialPageEntry())
+	}
 	// Serve embedded frontend with settings injection if available
 	if web.HasEmbeddedFrontend() {
 		frontendServer, err := web.NewFrontendServer(settingService) //nolint:staticcheck // SA4023: the !embed stub always errors; embed builds can return nil
@@ -147,6 +150,9 @@ func registerRoutes(
 		operator.POST("/support/sessions/:session/read", b.SupportRead)
 		operator.POST("/support/sessions/:session/close", b.SupportClose)
 		operator.GET("/portal", b.OperatorView)
+		operator.GET("/commerce/codes", b.ListConsoleCodes)
+		operator.POST("/commerce/codes", gin.HandlerFunc(auditLog), b.IssueConsoleCodes)
+		operator.POST("/commerce/codes/:kind/:id/void", gin.HandlerFunc(auditLog), b.VoidConsoleCode)
 		operator.GET("/pricing", b.CatalogDraft)
 		operator.POST("/pricing/publish", b.CatalogPublish)
 		operator.GET("/pricing/references", b.ReferencePrices)
@@ -160,7 +166,11 @@ func registerRoutes(
 	routes.RegisterMCPRoutes(v1, h, auditLog, stepUpAuth, settingService, panelRateLimiter, cfg.CORS.AllowedOrigins, redisClient)
 	routes.RegisterMCPOAuthRoutes(r, v1, h, redisClient)
 	routes.RegisterGatewayRoutes(r, h, apiKeyAuth, apiKeyService, subscriptionService, opsService, settingService, compositeResolver, cfg)
-	routes.RegisterPaymentRoutes(v1, h.Payment, h.PaymentWebhook, h.Admin.Payment, jwtAuth, adminAuth, auditLog, settingService, panelRateLimiter, redisClient)
+	var nativeAccess []gin.HandlerFunc
+	if h.ClientBridge != nil {
+		nativeAccess = append(nativeAccess, h.ClientBridge.OperatorOnly)
+	}
+	routes.RegisterPaymentRoutes(v1, h.Payment, h.PaymentWebhook, h.Admin.Payment, jwtAuth, adminAuth, auditLog, settingService, panelRateLimiter, redisClient, nativeAccess...)
 
-	handler.RegisterPageRoutes(v1, cfg.Pricing.DataDir, gin.HandlerFunc(jwtAuth), gin.HandlerFunc(adminAuth), settingService)
+	handler.RegisterPageRoutes(v1, cfg.Pricing.DataDir, gin.HandlerFunc(jwtAuth), gin.HandlerFunc(adminAuth), settingService, nativeAccess...)
 }

@@ -30,6 +30,34 @@ func (_c *AnnouncementCreate) SetTitle(v string) *AnnouncementCreate {
 	return _c
 }
 
+// SetCategory sets the "category" field.
+func (_c *AnnouncementCreate) SetCategory(v announcement.Category) *AnnouncementCreate {
+	_c.mutation.SetCategory(v)
+	return _c
+}
+
+// SetNillableCategory sets the "category" field if the given value is not nil.
+func (_c *AnnouncementCreate) SetNillableCategory(v *announcement.Category) *AnnouncementCreate {
+	if v != nil {
+		_c.SetCategory(*v)
+	}
+	return _c
+}
+
+// SetPublishedAt sets the "published_at" field.
+func (_c *AnnouncementCreate) SetPublishedAt(v time.Time) *AnnouncementCreate {
+	_c.mutation.SetPublishedAt(v)
+	return _c
+}
+
+// SetNillablePublishedAt sets the "published_at" field if the given value is not nil.
+func (_c *AnnouncementCreate) SetNillablePublishedAt(v *time.Time) *AnnouncementCreate {
+	if v != nil {
+		_c.SetPublishedAt(*v)
+	}
+	return _c
+}
+
 // SetContent sets the "content" field.
 func (_c *AnnouncementCreate) SetContent(v string) *AnnouncementCreate {
 	_c.mutation.SetContent(v)
@@ -212,6 +240,10 @@ func (_c *AnnouncementCreate) ExecX(ctx context.Context) {
 
 // defaults sets the default values of the builder before save.
 func (_c *AnnouncementCreate) defaults() {
+	if _, ok := _c.mutation.Category(); !ok {
+		v := announcement.DefaultCategory
+		_c.mutation.SetCategory(v)
+	}
 	if _, ok := _c.mutation.Status(); !ok {
 		v := announcement.DefaultStatus
 		_c.mutation.SetStatus(v)
@@ -238,6 +270,14 @@ func (_c *AnnouncementCreate) check() error {
 	if v, ok := _c.mutation.Title(); ok {
 		if err := announcement.TitleValidator(v); err != nil {
 			return &ValidationError{Name: "title", err: fmt.Errorf(`ent: validator failed for field "Announcement.title": %w`, err)}
+		}
+	}
+	if _, ok := _c.mutation.Category(); !ok {
+		return &ValidationError{Name: "category", err: errors.New(`ent: missing required field "Announcement.category"`)}
+	}
+	if v, ok := _c.mutation.Category(); ok {
+		if err := announcement.CategoryValidator(v); err != nil {
+			return &ValidationError{Name: "category", err: fmt.Errorf(`ent: validator failed for field "Announcement.category": %w`, err)}
 		}
 	}
 	if _, ok := _c.mutation.Content(); !ok {
@@ -300,6 +340,14 @@ func (_c *AnnouncementCreate) createSpec() (*Announcement, *sqlgraph.CreateSpec)
 	if value, ok := _c.mutation.Title(); ok {
 		_spec.SetField(announcement.FieldTitle, field.TypeString, value)
 		_node.Title = value
+	}
+	if value, ok := _c.mutation.Category(); ok {
+		_spec.SetField(announcement.FieldCategory, field.TypeEnum, value)
+		_node.Category = value
+	}
+	if value, ok := _c.mutation.PublishedAt(); ok {
+		_spec.SetField(announcement.FieldPublishedAt, field.TypeTime, value)
+		_node.PublishedAt = &value
 	}
 	if value, ok := _c.mutation.Content(); ok {
 		_spec.SetField(announcement.FieldContent, field.TypeString, value)
@@ -418,6 +466,36 @@ func (u *AnnouncementUpsert) SetTitle(v string) *AnnouncementUpsert {
 // UpdateTitle sets the "title" field to the value that was provided on create.
 func (u *AnnouncementUpsert) UpdateTitle() *AnnouncementUpsert {
 	u.SetExcluded(announcement.FieldTitle)
+	return u
+}
+
+// SetCategory sets the "category" field.
+func (u *AnnouncementUpsert) SetCategory(v announcement.Category) *AnnouncementUpsert {
+	u.Set(announcement.FieldCategory, v)
+	return u
+}
+
+// UpdateCategory sets the "category" field to the value that was provided on create.
+func (u *AnnouncementUpsert) UpdateCategory() *AnnouncementUpsert {
+	u.SetExcluded(announcement.FieldCategory)
+	return u
+}
+
+// SetPublishedAt sets the "published_at" field.
+func (u *AnnouncementUpsert) SetPublishedAt(v time.Time) *AnnouncementUpsert {
+	u.Set(announcement.FieldPublishedAt, v)
+	return u
+}
+
+// UpdatePublishedAt sets the "published_at" field to the value that was provided on create.
+func (u *AnnouncementUpsert) UpdatePublishedAt() *AnnouncementUpsert {
+	u.SetExcluded(announcement.FieldPublishedAt)
+	return u
+}
+
+// ClearPublishedAt clears the value of the "published_at" field.
+func (u *AnnouncementUpsert) ClearPublishedAt() *AnnouncementUpsert {
+	u.SetNull(announcement.FieldPublishedAt)
 	return u
 }
 
@@ -627,6 +705,41 @@ func (u *AnnouncementUpsertOne) SetTitle(v string) *AnnouncementUpsertOne {
 func (u *AnnouncementUpsertOne) UpdateTitle() *AnnouncementUpsertOne {
 	return u.Update(func(s *AnnouncementUpsert) {
 		s.UpdateTitle()
+	})
+}
+
+// SetCategory sets the "category" field.
+func (u *AnnouncementUpsertOne) SetCategory(v announcement.Category) *AnnouncementUpsertOne {
+	return u.Update(func(s *AnnouncementUpsert) {
+		s.SetCategory(v)
+	})
+}
+
+// UpdateCategory sets the "category" field to the value that was provided on create.
+func (u *AnnouncementUpsertOne) UpdateCategory() *AnnouncementUpsertOne {
+	return u.Update(func(s *AnnouncementUpsert) {
+		s.UpdateCategory()
+	})
+}
+
+// SetPublishedAt sets the "published_at" field.
+func (u *AnnouncementUpsertOne) SetPublishedAt(v time.Time) *AnnouncementUpsertOne {
+	return u.Update(func(s *AnnouncementUpsert) {
+		s.SetPublishedAt(v)
+	})
+}
+
+// UpdatePublishedAt sets the "published_at" field to the value that was provided on create.
+func (u *AnnouncementUpsertOne) UpdatePublishedAt() *AnnouncementUpsertOne {
+	return u.Update(func(s *AnnouncementUpsert) {
+		s.UpdatePublishedAt()
+	})
+}
+
+// ClearPublishedAt clears the value of the "published_at" field.
+func (u *AnnouncementUpsertOne) ClearPublishedAt() *AnnouncementUpsertOne {
+	return u.Update(func(s *AnnouncementUpsert) {
+		s.ClearPublishedAt()
 	})
 }
 
@@ -1027,6 +1140,41 @@ func (u *AnnouncementUpsertBulk) SetTitle(v string) *AnnouncementUpsertBulk {
 func (u *AnnouncementUpsertBulk) UpdateTitle() *AnnouncementUpsertBulk {
 	return u.Update(func(s *AnnouncementUpsert) {
 		s.UpdateTitle()
+	})
+}
+
+// SetCategory sets the "category" field.
+func (u *AnnouncementUpsertBulk) SetCategory(v announcement.Category) *AnnouncementUpsertBulk {
+	return u.Update(func(s *AnnouncementUpsert) {
+		s.SetCategory(v)
+	})
+}
+
+// UpdateCategory sets the "category" field to the value that was provided on create.
+func (u *AnnouncementUpsertBulk) UpdateCategory() *AnnouncementUpsertBulk {
+	return u.Update(func(s *AnnouncementUpsert) {
+		s.UpdateCategory()
+	})
+}
+
+// SetPublishedAt sets the "published_at" field.
+func (u *AnnouncementUpsertBulk) SetPublishedAt(v time.Time) *AnnouncementUpsertBulk {
+	return u.Update(func(s *AnnouncementUpsert) {
+		s.SetPublishedAt(v)
+	})
+}
+
+// UpdatePublishedAt sets the "published_at" field to the value that was provided on create.
+func (u *AnnouncementUpsertBulk) UpdatePublishedAt() *AnnouncementUpsertBulk {
+	return u.Update(func(s *AnnouncementUpsert) {
+		s.UpdatePublishedAt()
+	})
+}
+
+// ClearPublishedAt clears the value of the "published_at" field.
+func (u *AnnouncementUpsertBulk) ClearPublishedAt() *AnnouncementUpsertBulk {
+	return u.Update(func(s *AnnouncementUpsert) {
+		s.ClearPublishedAt()
 	})
 }
 

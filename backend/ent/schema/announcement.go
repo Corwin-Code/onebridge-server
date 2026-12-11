@@ -33,6 +33,8 @@ func (Announcement) Fields() []ent.Field {
 			MaxLen(200).
 			NotEmpty().
 			Comment("公告标题"),
+		field.Enum("category").Values("service", "models", "desktop").Default("service"),
+		field.Time("published_at").Optional().Nillable().SchemaType(map[string]string{dialect.Postgres: "timestamptz"}),
 		field.String("content").
 			SchemaType(map[string]string{dialect.Postgres: "text"}).
 			NotEmpty().

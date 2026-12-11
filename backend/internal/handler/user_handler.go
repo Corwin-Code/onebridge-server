@@ -196,6 +196,19 @@ func (h *UserHandler) UpdateProfile(c *gin.Context) {
 
 // GetAffiliate returns the current user's affiliate details.
 // GET /api/v1/user/aff
+func (h *UserHandler) ConsoleInvitation(c *gin.Context) {
+	user, ok := bridgeUser(c)
+	if !ok {
+		return
+	}
+	detail, err := h.affiliateService.GetAffiliateDetail(c.Request.Context(), user)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, gin.H{"aff_code": detail.AffCode, "aff_count": detail.AffCount})
+}
+
 func (h *UserHandler) GetAffiliate(c *gin.Context) {
 	subject, ok := middleware2.GetAuthSubjectFromContext(c)
 	if !ok {

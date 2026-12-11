@@ -5577,6 +5577,8 @@ type AnnouncementMutation struct {
 	typ           string
 	id            *int64
 	title         *string
+	category      *announcement.Category
+	published_at  *time.Time
 	content       *string
 	status        *string
 	notify_mode   *string
@@ -5730,6 +5732,91 @@ func (m *AnnouncementMutation) OldTitle(ctx context.Context) (v string, err erro
 // ResetTitle resets all changes to the "title" field.
 func (m *AnnouncementMutation) ResetTitle() {
 	m.title = nil
+}
+
+// SetCategory sets the "category" field.
+func (m *AnnouncementMutation) SetCategory(a announcement.Category) {
+	m.category = &a
+}
+
+// Category returns the value of the "category" field in the mutation.
+func (m *AnnouncementMutation) Category() (r announcement.Category, exists bool) {
+	v := m.category
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCategory returns the old "category" field's value of the Announcement entity.
+// If the Announcement object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AnnouncementMutation) OldCategory(ctx context.Context) (v announcement.Category, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCategory is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCategory requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCategory: %w", err)
+	}
+	return oldValue.Category, nil
+}
+
+// ResetCategory resets all changes to the "category" field.
+func (m *AnnouncementMutation) ResetCategory() {
+	m.category = nil
+}
+
+// SetPublishedAt sets the "published_at" field.
+func (m *AnnouncementMutation) SetPublishedAt(t time.Time) {
+	m.published_at = &t
+}
+
+// PublishedAt returns the value of the "published_at" field in the mutation.
+func (m *AnnouncementMutation) PublishedAt() (r time.Time, exists bool) {
+	v := m.published_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldPublishedAt returns the old "published_at" field's value of the Announcement entity.
+// If the Announcement object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AnnouncementMutation) OldPublishedAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldPublishedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldPublishedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldPublishedAt: %w", err)
+	}
+	return oldValue.PublishedAt, nil
+}
+
+// ClearPublishedAt clears the value of the "published_at" field.
+func (m *AnnouncementMutation) ClearPublishedAt() {
+	m.published_at = nil
+	m.clearedFields[announcement.FieldPublishedAt] = struct{}{}
+}
+
+// PublishedAtCleared returns if the "published_at" field was cleared in this mutation.
+func (m *AnnouncementMutation) PublishedAtCleared() bool {
+	_, ok := m.clearedFields[announcement.FieldPublishedAt]
+	return ok
+}
+
+// ResetPublishedAt resets all changes to the "published_at" field.
+func (m *AnnouncementMutation) ResetPublishedAt() {
+	m.published_at = nil
+	delete(m.clearedFields, announcement.FieldPublishedAt)
 }
 
 // SetContent sets the "content" field.
@@ -6287,9 +6374,15 @@ func (m *AnnouncementMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *AnnouncementMutation) Fields() []string {
-	fields := make([]string, 0, 11)
+	fields := make([]string, 0, 13)
 	if m.title != nil {
 		fields = append(fields, announcement.FieldTitle)
+	}
+	if m.category != nil {
+		fields = append(fields, announcement.FieldCategory)
+	}
+	if m.published_at != nil {
+		fields = append(fields, announcement.FieldPublishedAt)
 	}
 	if m.content != nil {
 		fields = append(fields, announcement.FieldContent)
@@ -6331,6 +6424,10 @@ func (m *AnnouncementMutation) Field(name string) (ent.Value, bool) {
 	switch name {
 	case announcement.FieldTitle:
 		return m.Title()
+	case announcement.FieldCategory:
+		return m.Category()
+	case announcement.FieldPublishedAt:
+		return m.PublishedAt()
 	case announcement.FieldContent:
 		return m.Content()
 	case announcement.FieldStatus:
@@ -6362,6 +6459,10 @@ func (m *AnnouncementMutation) OldField(ctx context.Context, name string) (ent.V
 	switch name {
 	case announcement.FieldTitle:
 		return m.OldTitle(ctx)
+	case announcement.FieldCategory:
+		return m.OldCategory(ctx)
+	case announcement.FieldPublishedAt:
+		return m.OldPublishedAt(ctx)
 	case announcement.FieldContent:
 		return m.OldContent(ctx)
 	case announcement.FieldStatus:
@@ -6397,6 +6498,20 @@ func (m *AnnouncementMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetTitle(v)
+		return nil
+	case announcement.FieldCategory:
+		v, ok := value.(announcement.Category)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCategory(v)
+		return nil
+	case announcement.FieldPublishedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetPublishedAt(v)
 		return nil
 	case announcement.FieldContent:
 		v, ok := value.(string)
@@ -6525,6 +6640,9 @@ func (m *AnnouncementMutation) AddField(name string, value ent.Value) error {
 // mutation.
 func (m *AnnouncementMutation) ClearedFields() []string {
 	var fields []string
+	if m.FieldCleared(announcement.FieldPublishedAt) {
+		fields = append(fields, announcement.FieldPublishedAt)
+	}
 	if m.FieldCleared(announcement.FieldTargeting) {
 		fields = append(fields, announcement.FieldTargeting)
 	}
@@ -6554,6 +6672,9 @@ func (m *AnnouncementMutation) FieldCleared(name string) bool {
 // error if the field is not defined in the schema.
 func (m *AnnouncementMutation) ClearField(name string) error {
 	switch name {
+	case announcement.FieldPublishedAt:
+		m.ClearPublishedAt()
+		return nil
 	case announcement.FieldTargeting:
 		m.ClearTargeting()
 		return nil
@@ -6579,6 +6700,12 @@ func (m *AnnouncementMutation) ResetField(name string) error {
 	switch name {
 	case announcement.FieldTitle:
 		m.ResetTitle()
+		return nil
+	case announcement.FieldCategory:
+		m.ResetCategory()
+		return nil
+	case announcement.FieldPublishedAt:
+		m.ResetPublishedAt()
 		return nil
 	case announcement.FieldContent:
 		m.ResetContent()

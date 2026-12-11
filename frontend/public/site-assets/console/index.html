@@ -34,6 +34,12 @@
 
       <!-- Right Actions -->
       <div class="flex items-center gap-2 sm:gap-3">
+        <div id="notice-wrap" class="relative" hidden>
+          <button type="button" id="notice-bell" aria-label="公告通知" aria-expanded="false" aria-controls="notice-panel" class="relative grid place-items-center rounded-full p-2 text-charcoal-700 hover:bg-cream-100">
+            <i data-lucide="bell" class="w-4 h-4"></i><span id="notice-dot" hidden class="absolute top-1 right-1 h-2 w-2 rounded-full bg-[#D97757]"></span>
+          </button>
+          <section id="notice-panel" hidden class="absolute top-full right-0 mt-2 w-80 max-w-[90vw] overflow-hidden rounded-2xl border border-cream-300 bg-white shadow-lg z-50"></section>
+        </div>
         <span class="cursor-default select-none hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-cream-100 border border-cream-300/70 text-xs font-medium text-charcoal-700">
           <span class="w-1.5 h-1.5 rounded-full bg-tealcta-500"></span><span data-portal-copy="status">服务运行正常</span></span>
 
@@ -106,6 +112,6 @@
   <!-- Toast -->
   <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
 
-  <script src="./management.js" defer></script><script src="./console.js" defer></script>
+  <script src="./commerce.js" defer></script><script src="./operator-commerce.js" defer></script><script src="./management.js" defer></script><script src="./console.js" defer></script>
 <script src="./portal-session.js"></script><script src="./portal.js" defer></script></body>
 </html>
