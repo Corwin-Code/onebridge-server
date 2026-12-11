@@ -29,6 +29,12 @@ func TestInvoiceEligibilityAndOwnership(t *testing.T) {
 		return order.Order.ID
 	}
 	exact, above := makeOrder("cny-500"), makeOrder("cny-1000")
+	if err = s.RequestInvoice(ctx, 1, exact); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.db.Exec("INSERT INTO ob_refunds(id,order_id,amount_fen,paid_units,state) VALUES('one-fen',$1,1,0,'succeeded')", exact); err != nil {
+		t.Fatal(err)
+	}
 	wantFault(t, s.RequestInvoice(ctx, 1, exact), "order_not_eligible_for_online_invoice")
 	wantFault(t, s.RequestInvoice(ctx, 2, above), "not_found")
 	for i := 0; i < 2; i++ {
@@ -37,7 +43,7 @@ func TestInvoiceEligibilityAndOwnership(t *testing.T) {
 		}
 	}
 	var count int
-	if err = s.db.QueryRow("SELECT count(*) FROM ob_invoice_requests").Scan(&count); err != nil || count != 1 {
+	if err = s.db.QueryRow("SELECT count(*) FROM ob_invoice_requests").Scan(&count); err != nil || count != 2 {
 		t.Fatal(count, err)
 	}
 	_, err = s.InvoiceDocument(ctx, 1, above)
@@ -116,4 +122,57 @@ INSERT INTO user_affiliates VALUES (1,2.50,1,3.50,now()),(2,1,0,1,now())`)
 	}
 	_, err = s.TransferReferral(ctx, 1, uuid.NewString())
 	wantFault(t, err, "no_available_commission")
+}
+
+func TestAccountPreferencesAndGeneralKeys(t *testing.T) {
+	s := integrationStore(t)
+	ctx := context.Background()
+	pref, e := s.BalanceAlert(ctx, 1)
+	if e != nil || pref.Enabled || pref.ThresholdFen != 5000 {
+		t.Fatal("default balance alert invalid", e)
+	}
+	if e = s.SaveBalanceAlert(ctx, 1, true, 5000); e != nil {
+		t.Fatal(e)
+	}
+	pref, e = s.BalanceAlert(ctx, 1)
+	if e != nil || !pref.Enabled || !pref.Low {
+		t.Fatal("expected low alert", e)
+	}
+	seedFunds(t, s, 1, 50*UnitsPerYuan, 0)
+	pref, e = s.BalanceAlert(ctx, 1)
+	if e != nil || pref.Low {
+		t.Fatal("incorrect CNY threshold comparison", e)
+	}
+	if e = s.SaveBalanceAlert(ctx, 1, false, 1234); e != nil {
+		t.Fatal(e)
+	}
+	pref, e = s.BalanceAlert(ctx, 1)
+	if e != nil || pref.ThresholdFen != 1234 || pref.Enabled {
+		t.Fatal("preferences did not persist", e)
+	}
+	wantFault(t, s.SaveBalanceAlert(ctx, 1, true, 0), "invalid_threshold")
+	op := uuid.NewString()
+	key, created, e := s.IssueAPIKey(ctx, 1, op, "Build workstation")
+	if e != nil || !created {
+		t.Fatal("issue failed", e)
+	}
+	replay, created, e := s.IssueAPIKey(ctx, 1, op, "Build workstation")
+	if e != nil || created || key.Key != replay.Key {
+		t.Fatal("idempotent retry failed", e)
+	}
+	for _, wb := range []bool{true, false} {
+		page, e := s.Devices(ctx, 1, "", 50, wb)
+		if e != nil || len(page.Items) != 0 {
+			t.Fatal("legacy tool list changed", e)
+		}
+	}
+	page, e := s.ListAPIKeys(ctx, 1, "", 50)
+	if e != nil || len(page.Items) != 1 || page.Items[0].Tool != "universal" {
+		t.Fatal("console key missing", e)
+	}
+	if e = s.Revoke(ctx, 1, key.ID); e != nil {
+		t.Fatal(e)
+	}
+	_, e = s.AuthenticateDevice(ctx, key.Key)
+	wantFault(t, e, "invalid_device_key")
 }

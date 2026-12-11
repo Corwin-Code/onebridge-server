@@ -570,7 +570,8 @@ func userProfileResponseFromService(user *service.User, identities service.UserI
 
 func userProfileBindingMap(identities service.UserIdentitySummarySet) map[string]service.UserIdentitySummary {
 	return map[string]service.UserIdentitySummary{
-		"email":    identities.Email,
+		"email":  identities.Email,
+		"github": identities.GitHub, "google": identities.Google,
 		"linuxdo":  identities.LinuxDo,
 		"oidc":     identities.OIDC,
 		"wechat":   identities.WeChat,

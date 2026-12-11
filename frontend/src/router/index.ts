@@ -847,6 +847,13 @@ router.beforeEach(async (to, _from, next) => {
   const requiresAuth = to.meta.requiresAuth !== false // Default to true
   const requiresAdmin = to.meta.requiresAdmin === true
 
+  // Historical bookmarks and OAuth return paths must enter the product account screen.
+  const accountAliases = ['/profile','/user/profile','/settings/profile','/settings/connections','/account/settings','/settings/account','/account/security']
+  if ((window.location.hostname==='api.onebridge.site' || authStore.user?.onebridge_managed!==undefined)
+      && accountAliases.includes(to.path.toLowerCase().replace(/\/$/,''))) {
+    next({path:'/dashboard',query:{tab:'account'},replace:true})
+    return
+  }
   const legacyMoneyPaths = ['/keys','/usage','/redeem','/affiliate','/available-channels','/subscriptions','/purchase','/orders','/payment/qrcode','/payment/stripe','/payment/airwallex','/payment/stripe-popup']
   if (authStore.user?.onebridge_managed !== undefined && legacyMoneyPaths.includes(to.path)) {
     try {

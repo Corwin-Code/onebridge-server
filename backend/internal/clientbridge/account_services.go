@@ -24,7 +24,7 @@ func (s *Store) BillingOrders(ctx context.Context, user int64) (json.RawMessage,
 	var raw []byte
 	err := s.db.QueryRowContext(ctx, `SELECT coalesce(jsonb_agg(to_jsonb(b) ORDER BY b.updated_at DESC,b.order_id),'[]') FROM (
     SELECT o.id order_id,o.updated_at,o.amount_fen::text amount_fen,o.state,`+invoiceNet+` net_fen,
-    (`+invoiceUncontested+` AND `+invoiceNet+`>50000) invoice_eligible,
+    (`+invoiceUncontested+` AND `+invoiceNet+`>=50000) invoice_eligible,
     CASE WHEN d.order_id IS NOT NULL THEN 'issued' WHEN i.order_id IS NOT NULL THEN
       CASE WHEN `+invoiceUncontested+` AND `+invoiceNet+`=i.requested_net_fen THEN 'requested' ELSE 'review' END END invoice_state
     FROM ob_topup_orders o LEFT JOIN ob_invoice_requests i ON i.order_id=o.id
@@ -44,7 +44,7 @@ func (s *Store) RequestInvoice(ctx context.Context, user int64, order string) er
 		if err := tx.QueryRowContext(ctx, `SELECT `+invoiceNet+`,`+invoiceUncontested+` FROM ob_topup_orders o WHERE id=$1`, id).Scan(&net, &allowed); err != nil {
 			return err
 		}
-		if !allowed || net <= 50000 {
+		if !allowed || net < 50000 {
 			return fault(409, "order_not_eligible_for_online_invoice")
 		}
 		_, err := tx.ExecContext(ctx, `INSERT INTO ob_invoice_requests(order_id,requested_net_fen) VALUES($1,$2) ON CONFLICT(order_id) DO NOTHING`, id, net)
@@ -118,4 +118,28 @@ func (s *Store) TransferReferral(ctx context.Context, user int64, op string) (st
 		return err
 	})
 	return strconv.FormatInt(units, 10), err
+}
+
+// Thresholds are stored in CNY fen. Wallet values use 10⁻⁸ CNY units.
+type BalanceAlert struct {
+	Enabled      bool  `json:"enabled"`
+	ThresholdFen int64 `json:"threshold_fen"`
+	Low          bool  `json:"below_threshold"`
+}
+
+func (s *Store) BalanceAlert(ctx context.Context, user int64) (BalanceAlert, error) {
+	var out BalanceAlert
+	err := s.db.QueryRowContext(ctx, `SELECT coalesce(p.enabled,false),coalesce(p.threshold_fen,5000),
+       coalesce(p.enabled,false) AND coalesce(w.available_paid+w.available_grant,0)<coalesce(p.threshold_fen,5000)*1000000
+       FROM (SELECT $1::bigint id) u LEFT JOIN ob_balance_alert_preferences p ON p.user_id=u.id
+       LEFT JOIN ob_wallets w ON w.user_id=u.id`, user).Scan(&out.Enabled, &out.ThresholdFen, &out.Low)
+	return out, err
+}
+func (s *Store) SaveBalanceAlert(ctx context.Context, user int64, enabled bool, fen int64) error {
+	if fen < 1 || fen > 99999999999 {
+		return fault(400, "invalid_threshold")
+	}
+	_, err := s.db.ExecContext(ctx, `INSERT INTO ob_balance_alert_preferences(user_id,enabled,threshold_fen) VALUES($1,$2,$3)
+       ON CONFLICT(user_id) DO UPDATE SET enabled=EXCLUDED.enabled,threshold_fen=EXCLUDED.threshold_fen`, user, enabled, fen)
+	return err
 }

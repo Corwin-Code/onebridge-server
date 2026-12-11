@@ -225,6 +225,8 @@ type UserIdentitySummary struct {
 }
 
 type UserIdentitySummarySet struct {
+	GitHub   UserIdentitySummary `json:"github"`
+	Google   UserIdentitySummary `json:"google"`
 	Email    UserIdentitySummary `json:"email"`
 	LinuxDo  UserIdentitySummary `json:"linuxdo"`
 	OIDC     UserIdentitySummary `json:"oidc"`
@@ -345,6 +347,7 @@ func (s *UserService) GetProfileIdentitySummaries(ctx context.Context, userID in
 	}
 
 	summaries := UserIdentitySummarySet{
+		GitHub: s.buildProviderIdentitySummary("github", user, records), Google: s.buildProviderIdentitySummary("google", user, records),
 		Email:    s.buildEmailIdentitySummary(user, records),
 		LinuxDo:  s.buildProviderIdentitySummary("linuxdo", user, records),
 		OIDC:     s.buildProviderIdentitySummary("oidc", user, records),
@@ -795,7 +798,7 @@ func (s *UserService) canUnbindProvider(provider string, user *User, records []U
 		return true
 	}
 
-	for _, candidate := range []string{"linuxdo", "oidc", "wechat", "dingtalk"} {
+	for _, candidate := range []string{"linuxdo", "oidc", "wechat", "dingtalk", "github", "google"} {
 		if candidate == provider {
 			continue
 		}
@@ -893,6 +896,8 @@ func normalizeUserIdentityProvider(provider string) string {
 		return "wechat"
 	case "dingtalk":
 		return "dingtalk"
+	case "github", "google":
+		return strings.ToLower(strings.TrimSpace(provider))
 	case "email":
 		return "email"
 	default:

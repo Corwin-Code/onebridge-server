@@ -48,7 +48,8 @@ await copyFile(join(here, "architecture.svg"), join(assets, "architecture.svg"))
 await buildWindow(join(assets,"window"));
 const consoleDir=join(assets,"console");
 await mkdir(consoleDir,{recursive:true});
-const consoleHTML=(await fragment("console/index.html")).replace("<!-- public-footer -->",footer).replace("<!-- support-widget -->",widget);
+const consoleWidget = widget.slice(0, widget.indexOf('    <button id="chat-fab"')) + "</div>";
+const consoleHTML=(await fragment("console/index.html")).replace("<!-- support-widget -->",consoleWidget);
 await writeFile(join(consoleDir,"index.html"),consoleHTML.replace("</body>",'<script src="./portal-session.js"></script><script src="./portal.js" defer></script></body>'));
 for(const file of ["console.js","management.js"])await copyFile(join(here,"console",file),join(consoleDir,file));
 await copyFile(join(here,"public-session.js"),join(consoleDir,"portal-session.js"));

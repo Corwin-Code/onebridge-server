@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/clientbridge"
 	"github.com/Wei-Shaw/sub2api/internal/config"
@@ -45,6 +46,11 @@ func ProvideClientBridge(db *sql.DB, cfg *config.Config, gateway *service.Gatewa
 	}
 	store, err := clientbridge.New(db, cfg.OneBridge.GatewayOrigin, key)
 	if err != nil {
+		return nil, err
+	}
+	initCtx, cancelInit := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancelInit()
+	if err = store.EnsureInitialCatalog(initCtx); err != nil {
 		return nil, err
 	}
 	maxBody := int64(8 << 20)
@@ -123,6 +129,46 @@ func (h *ClientBridgeHandler) List(c *gin.Context) {
 		return
 	}
 	response.Success(c, page)
+}
+func (h *ClientBridgeHandler) ListAPIKeys(c *gin.Context) {
+	user, ok := bridgeUser(c)
+	if !ok {
+		return
+	}
+	limit, err := strconv.Atoi(c.DefaultQuery("limit", "50"))
+	if err != nil {
+		bridgeFailure(c, &clientbridge.Fault{Status: 400, Reason: "invalid_pagination"})
+		return
+	}
+	page, err := h.store.ListAPIKeys(c.Request.Context(), user, c.Query("cursor"), limit)
+	if err != nil {
+		bridgeFailure(c, err)
+		return
+	}
+	response.Success(c, page)
+}
+func (h *ClientBridgeHandler) IssueAPIKey(c *gin.Context) {
+	u, ok := bridgeUser(c)
+	if !ok {
+		return
+	}
+	var input struct {
+		Label string `json:"label"`
+	}
+	if !decodeBridge(c, &input, false) {
+		return
+	}
+	result, created, err := h.store.IssueAPIKey(c.Request.Context(), u, c.GetHeader("Idempotency-Key"), input.Label)
+	if err != nil {
+		bridgeFailure(c, err)
+		return
+	}
+	c.Header("Cache-Control", "no-store")
+	if created {
+		response.Created(c, result)
+	} else {
+		response.Success(c, result)
+	}
 }
 func (h *ClientBridgeHandler) Bind(c *gin.Context) {
 	user, ok := bridgeUser(c)

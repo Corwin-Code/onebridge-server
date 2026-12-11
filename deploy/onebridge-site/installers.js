@@ -8,10 +8,8 @@ function renderInstaller() {
   if (ready) link.href = path;
   else link.removeAttribute('href');
   link.hidden = !ready;
-  document.getElementById('btn-to-guide').hidden = ready;
-  const consoleLink = document.getElementById('btn-to-console');
-  consoleLink.classList.toggle('btn-primary', !ready);
-  consoleLink.classList.toggle('btn-outline', ready);
+  document.getElementById('btn-to-cli').hidden = ready;
+  document.getElementById('release-soon').hidden = ready;
   document.getElementById('dl-file-meta').textContent = ready ? path.split('/').pop() : I18N[state.lang]['app.pending'];
 }
 

@@ -9,6 +9,7 @@ import (
 	dbent "github.com/Wei-Shaw/sub2api/ent"
 	"github.com/Wei-Shaw/sub2api/internal/clientbridge/authflow"
 	"github.com/Wei-Shaw/sub2api/internal/config"
+	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/Wei-Shaw/sub2api/internal/testutil"
 	"github.com/alicebob/miniredis/v2"
@@ -25,10 +26,11 @@ import (
 const nativeOrigin = "https://gateway.example.test"
 
 type nativeFixture struct {
-	router *gin.Engine
-	db     *dbent.Client
-	cache  *miniredis.Miniredis
-	mailed map[string]string
+	router       *gin.Engine
+	db           *dbent.Client
+	cache        *miniredis.Miniredis
+	mailed       map[string]string
+	bindingOwner int64
 }
 
 func newNativeFixture(t *testing.T) *nativeFixture {
@@ -56,7 +58,53 @@ func newNativeFixture(t *testing.T) *nativeFixture {
 	auth.POST("/oauth/exchange", h.DesktopOAuthExchange)
 	f.router.GET("/api/v1/auth/oauth/github/callback", h.GitHubOAuthCallback)
 	f.router.GET("/api/v1/auth/oauth/google/callback", h.GoogleOAuthCallback)
+	bindings := f.router.Group("/api/v1/client/account/bindings", func(c *gin.Context) {
+		if f.bindingOwner > 0 {
+			c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: f.bindingOwner})
+		}
+		c.Next()
+	})
+	bindings.POST("/:provider/start", h.StartAccountBinding)
+	bindings.POST("/complete", h.CompleteAccountBinding)
 	return f
+}
+
+func TestConsoleAccountBinding(t *testing.T) {
+	for _, provider := range []string{"github", "google"} {
+		t.Run(provider, func(t *testing.T) {
+			f := newNativeFixture(t)
+			ctx := context.Background()
+			user, err := f.db.User.Create().SetEmail("owner@example.test").SetPasswordHash("unused").Save(ctx)
+			require.NoError(t, err)
+			f.bindingOwner = user.ID
+			start := f.call(t, "/api/v1/client/account/bindings/"+provider+"/start", gin.H{}, nil)
+			authorize, err := url.Parse(testData(t, start, 200)["authorize_url"].(string))
+			require.NoError(t, err)
+			cookies := start.Result().Cookies()
+			require.Len(t, cookies, 1)
+			require.True(t, cookies[0].Secure && cookies[0].HttpOnly)
+			callback := f.call(t, "/api/v1/auth/oauth/"+provider+"/callback?code=provider-fixture&state="+url.QueryEscape(authorize.Query().Get("state")), nil, cookies[0])
+			require.Equal(t, http.StatusSeeOther, callback.Code)
+			require.Equal(t, accountPage+"&binding=complete", callback.Header().Get("Location"))
+			var handoff *http.Cookie
+			for _, c := range callback.Result().Cookies() {
+				if c.Name == bindingCookie && c.Value != "" {
+					handoff = c
+				}
+			}
+			require.NotNil(t, handoff)
+			complete := "/api/v1/client/account/bindings/complete"
+			f.bindingOwner = user.ID + 1
+			require.Equal(t, http.StatusForbidden, f.call(t, complete, gin.H{}, handoff).Code)
+			f.bindingOwner = user.ID
+			require.Equal(t, http.StatusNoContent, f.call(t, complete, gin.H{}, handoff).Code)
+			identity, err := f.db.AuthIdentity.Query().Only(ctx)
+			require.NoError(t, err)
+			require.Equal(t, user.ID, identity.UserID)
+			require.Equal(t, provider, identity.ProviderType)
+			require.NotEqual(t, http.StatusNoContent, f.call(t, complete, gin.H{}, handoff).Code)
+		})
+	}
 }
 func (f *nativeFixture) call(t *testing.T, path string, body any, cookie *http.Cookie) *httptest.ResponseRecorder {
 	t.Helper()

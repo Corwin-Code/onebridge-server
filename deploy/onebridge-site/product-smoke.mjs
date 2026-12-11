@@ -42,7 +42,7 @@ function applicationReply(path, role) {
   if(path.endsWith("/billing/orders"))return [];
   if(path.endsWith("/billing/denominations"))return ["50000","100000"];
   if(path.endsWith("/referrals/balance"))return {available_units:"0",currency_review_required:false};
-  if(path.endsWith("/client/devices"))return {items:[]};
+  if(path.endsWith("/client/api-keys"))return {items:[]};
   if(path.endsWith("/user/aff"))return {aff_code:"fixture",aff_count:0};
   if(path.endsWith("/admin/onebridge/operations"))return {revenue_units:"200000000",active_users:1,daily:[],wallets:[],channels:[],default_grant_units:"500000000"};
   if(path.includes("compliance"))return {required:false};
@@ -60,15 +60,15 @@ try {
         if(u.origin!==base){await r.abort();return;}
         if(u.pathname.startsWith("/api/")||u.pathname==="/setup/status"){
           requested.push(u.pathname);
-          if(u.pathname.endsWith("/devices/bind")){
-            const {installation_id,tool,label}=r.request().postDataJSON();
-            assert.equal(tool,"claude_code");
-            assert.equal(label,"Claude Desktop");
+          if(u.pathname.endsWith("/client/api-keys") && r.request().method()==="POST"){
+            const {label}=r.request().postDataJSON(); const tool="universal",installation_id=randomUUID();
+            assert.equal(tool,"universal");
+            assert.equal(label,"Development");
             const binding_id=randomUUID();
             bindings.push({binding_id,installation_id,tool,label,status:"active"});
             return r.fulfill({status:201,json:{code:0,data:{binding_id,tool,device_api_key:randomUUID()}}});
           }
-          if(u.pathname.endsWith("/client/devices"))return r.fulfill({json:{code:0,data:{items:bindings}}});
+          if(u.pathname.endsWith("/client/api-keys"))return r.fulfill({json:{code:0,data:{items:bindings}}});
           return r.fulfill({json:{code:0,message:"ok",data:applicationReply(u.pathname,role)}});
         }
         if(u.pathname==="/favicon.ico")return r.fulfill({status:204});
@@ -122,7 +122,7 @@ try {
         await p.locator('form button[type="submit"]:visible').click();
         await p.waitForURL(base+keysPath);
         await p.frameLocator('iframe[title="OneBridge"]').locator('#u-btn-newkey-2').waitFor();
-        assert.ok(!requested.some(path => path.endsWith('/devices/bind')));
+        assert.equal(bindings.length,0);
         report.checks.push([width,"email sign-in returns to the original devices and keys page"]);
       }else{
         const frame=p.frameLocator(role==="native"?'iframe[title="OneBridge Desktop"]':'iframe[title="OneBridge"]');
@@ -134,7 +134,7 @@ try {
         }
         if (role === 'user') {
           await frame.locator('#u-btn-newkey-2').waitFor();
-          assert.ok(!requested.some(path => path.endsWith('/devices/bind')));
+          assert.equal(bindings.length,0);
           report.checks.push([width,"member opens devices and keys directly"]);
           if (width === 390) {
             await frame.locator('#btn-lang-toggle').click();
@@ -143,15 +143,16 @@ try {
           await frame.locator('#u-btn-newkey-2').click();
           const dialog = p.getByRole('dialog');
           assert.equal(bindings.length,0);
+          await dialog.locator('input').fill('Development');
           await dialog.getByRole('button',{name:width===390?'Create key':'创建密钥',exact:true}).click();
           await dialog.getByRole('button',{name:width===390?'Copy key':'复制密钥',exact:true}).click();
           await dialog.getByRole('status').waitFor();
           assert.equal(await dialog.locator('input').count(),0);
           await dialog.getByRole('button',{name:width===390?'Close':'关闭',exact:true}).click();
-          await frame.getByText('Claude Desktop',{exact:true}).waitFor();
+          await frame.getByText('Development',{exact:true}).waitFor();
           assert.equal(bindings.length,1);
           assert.equal(await frame.locator('input[readonly]').count(),0);
-          report.checks.push([width,"explicit Claude key issuance, one-time copy and metadata-only list"]);
+          report.checks.push([width,"named general key issuance, one-time copy and metadata-only list"]);
         }
         for(const tab of tabs){
           await frame.locator('['+attr+'="'+tab+'"]').click();

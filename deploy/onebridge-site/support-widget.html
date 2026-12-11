@@ -1,11 +1,11 @@
-<div class="fixed bottom-5 right-5 z-50 flex flex-col items-end gap-3">
+<div id="support-dock" class="fixed bottom-3 right-2 z-50 flex flex-col items-end gap-2">
     <div id="chat-drawer" role="dialog" aria-labelledby="chat-title" class="hidden w-[min(340px,calc(100vw-2.5rem))] sm:w-[370px] rounded-3xl bg-white border border-cream-300 shadow-2xl overflow-hidden flex flex-col fade-in">
       <div class="px-5 py-4 bg-charcoal-950 text-cream-50 flex items-center justify-between">
         <div class="flex items-center gap-2.5">
           <span class="w-2.5 h-2.5 rounded-full bg-tealcta-500"></span>
           <div>
             <div class="font-heading font-bold text-sm text-white" id="chat-title" data-portal-copy="chatTitle">OneBridge 在线咨询</div>
-            <div class="text-[11px] text-stone-400"><a href="mailto:superagi.ai@gmail.com">superagi.ai@gmail.com</a></div>
+            <div class="text-white/75 text-xs"><span data-portal-copy="fallback">官方技术支持 · 邮件兜底</span> <a class="underline text-inherit" href="mailto:superagi.ai@gmail.com">superagi.ai@gmail.com</a></div>
           </div>
         </div>
         <button id="chat-close" aria-label="Close" type="button" class="p-1.5 rounded-lg text-stone-400 hover:text-white hover:bg-white/10"><i data-lucide="x" class="w-4 h-4"></i></button>
@@ -20,8 +20,8 @@
         <button type="submit" class="px-3.5 py-2 rounded-xl btn-primary text-xs font-semibold shrink-0" data-portal-copy="send">发送</button>
       </form>
     </div>
-    <button id="chat-fab" type="button" class="px-4 py-3 rounded-full btn-primary text-xs font-semibold inline-flex items-center gap-2 shadow-xl">
+    <button id="chat-fab" type="button" aria-label="在线咨询" aria-expanded="false" class="h-9 min-w-9 px-2 min-[1480px]:px-3 rounded-full btn-primary text-xs font-semibold inline-flex justify-center items-center gap-1 shadow-md">
       <i data-lucide="message-square" class="w-4 h-4"></i>
-      <span data-portal-copy="chat">在线咨询</span>
+      <span class="hidden min-[1480px]:inline" data-portal-copy="chat">在线咨询</span>
     </button>
   </div>

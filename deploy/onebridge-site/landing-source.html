@@ -105,10 +105,10 @@
 
   <!-- Editorial Top Header -->
   <header id="site-header" class="sticky top-0 z-40 editorial-header">
-    <div class="max-w-7xl mx-auto h-16 px-2 min-[430px]:px-3 sm:px-5 lg:px-8 flex items-center gap-1 min-[430px]:gap-2 sm:gap-4 whitespace-nowrap">
+    <div class="max-w-7xl mx-auto h-16 px-2 max-[379px]:px-1 min-[430px]:px-3 sm:px-5 lg:px-8 flex items-center gap-1 min-[430px]:gap-2 sm:gap-4 whitespace-nowrap">
       <a href="#top" aria-label="OneBridge" class="whitespace-nowrap shrink-0 flex items-center gap-1 min-[430px]:gap-2 sm:gap-3">
         <span id="nav-logo-slot" class="inline-flex items-center justify-center"></span>
-        <span data-brand-wordmark class="hidden min-[390px]:inline font-heading font-bold text-[16px] min-[430px]:text-[19px] tracking-[-0.02em] text-charcoal-950">OneBridge</span>
+        <span data-brand-wordmark class="hidden min-[480px]:inline font-heading font-bold text-[16px] min-[430px]:text-[19px] tracking-[-0.02em] text-charcoal-950">OneBridge</span>
       </a>
 
       <nav id="site-navigation" aria-label="主导航" data-i18n-aria="nav.landmark" class="relative order-last flex shrink-0 items-center gap-3 lg:order-none lg:mx-auto text-[14.5px] font-medium text-charcoal-500">
@@ -132,12 +132,12 @@
         </dialog>
       </nav>
 
-      <div class="ml-auto flex shrink-0 items-center gap-1 sm:gap-2 lg:ml-0">
+      <div class="ml-auto flex shrink-0 items-center gap-1 max-[379px]:gap-0 sm:gap-2 lg:ml-0">
 
         <div class="relative">
-          <button id="btn-lang-toggle" type="button" class="whitespace-nowrap shrink-0 inline-flex h-9 min-w-9 justify-center items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-lg text-[13.5px] font-medium text-charcoal-700 hover:text-charcoal-950 hover:bg-cream-100" aria-label="切换语言" data-i18n-aria="nav.language" aria-controls="landing-lang-menu" aria-expanded="false">
+          <button id="btn-lang-toggle" type="button" class="whitespace-nowrap shrink-0 inline-flex h-9 min-w-9 justify-center items-center gap-1.5 max-[379px]:gap-0.5 px-2 max-[379px]:px-0.5 sm:px-2.5 py-1.5 rounded-lg text-[13.5px] font-medium text-charcoal-700 hover:text-charcoal-950 hover:bg-cream-100" aria-label="切换语言" data-i18n-aria="nav.language" aria-controls="landing-lang-menu" aria-expanded="false">
             <i data-lucide="globe" class="w-4 h-4 text-charcoal-700"></i>
-            <span id="lang-toggle-label" class="inline">中文</span>
+            <span id="lang-toggle-label" class="inline">简体中文</span>
             <i data-lucide="chevron-down" class="block w-3.5 h-3.5 text-charcoal-400"></i>
           </button>
           <div id="landing-lang-menu" class="lang-menu hidden">
@@ -967,7 +967,7 @@
       });
 
       const langLabel = document.getElementById('lang-toggle-label');
-      if (langLabel) langLabel.textContent = state.lang === 'zh' ? '中文' : 'EN';
+      if (langLabel) langLabel.textContent = state.lang === 'zh' ? '简体中文' : 'English';
       document.querySelectorAll('[data-land-lang]').forEach(btn => {
         const code = btn.getAttribute('data-land-lang');
         const label = code === 'zh' ? '简体中文' : 'English';

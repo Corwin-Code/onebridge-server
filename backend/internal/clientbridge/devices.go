@@ -54,10 +54,26 @@ func validUUID(v string) bool {
 	return e == nil && len(v) == 36 && u.String() == strings.ToLower(v)
 }
 func (s *Store) Bind(ctx context.Context, user int64, op string, in DeviceBind) (result BoundDevice, created bool, err error) {
+	if !validTool(in.Tool) {
+		return result, false, fault(400, "invalid_binding")
+	}
+	return s.bind(ctx, user, op, in)
+}
+
+// IssueAPIKey creates a console key that can use any of the three metered tool routes.
+func (s *Store) IssueAPIKey(ctx context.Context, user int64, op, label string) (BoundDevice, bool, error) {
+	label = strings.TrimSpace(label)
+	if !validUUID(op) || label == "" {
+		return BoundDevice{}, false, fault(400, "invalid_binding")
+	}
+	return s.bind(ctx, user, op, DeviceBind{Installation: op, Tool: "universal", Label: label})
+}
+
+func (s *Store) bind(ctx context.Context, user int64, op string, in DeviceBind) (result BoundDevice, created bool, err error) {
 	if err = checkIdempotency(op); err != nil {
 		return
 	}
-	if !validUUID(in.Installation) || !validTool(in.Tool) || utf8.RuneCountInString(in.Label) > 80 || in.Rotate != (in.Expected != "") {
+	if !validUUID(in.Installation) || utf8.RuneCountInString(in.Label) > 80 || in.Rotate != (in.Expected != "") {
 		return result, false, fault(400, "invalid_binding")
 	}
 	in.Installation = strings.ToLower(in.Installation)
@@ -143,13 +159,19 @@ func (s *Store) Bind(ctx context.Context, user int64, op string, in DeviceBind) 
 	return
 }
 func (s *Store) Devices(ctx context.Context, user int64, cursor string, limit int, includeWorkBuddy bool) (DevicesPage, error) {
+	return s.listDevices(ctx, user, cursor, limit, includeWorkBuddy, false)
+}
+func (s *Store) ListAPIKeys(ctx context.Context, user int64, cursor string, limit int) (DevicesPage, error) {
+	return s.listDevices(ctx, user, cursor, limit, true, true)
+}
+func (s *Store) listDevices(ctx context.Context, user int64, cursor string, limit int, includeWorkBuddy, includeUniversal bool) (DevicesPage, error) {
 	page := DevicesPage{Items: []Binding{}}
 	if limit < 1 || limit > 100 || (cursor != "" && !validUUID(cursor)) {
 		return page, fault(400, "invalid_pagination")
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT id,installation_id,tool,CASE WHEN state='active' AND expires_at<=now() THEN 'expired' ELSE state END,
-      label,expires_at,last_used_at FROM ob_device_bindings WHERE user_id=$1 AND ($4 OR tool <> 'workbuddy') AND (NULLIF($2,'')::uuid IS NULL OR id>NULLIF($2,'')::uuid)
-      ORDER BY id LIMIT $3`, user, cursor, limit+1, includeWorkBuddy)
+      label,expires_at,last_used_at FROM ob_device_bindings WHERE user_id=$1 AND ($4 OR tool <> 'workbuddy') AND ($5 OR tool <> 'universal') AND (NULLIF($2,'')::uuid IS NULL OR id>NULLIF($2,'')::uuid)
+      ORDER BY id LIMIT $3`, user, cursor, limit+1, includeWorkBuddy, includeUniversal)
 	if err != nil {
 		return page, err
 	}

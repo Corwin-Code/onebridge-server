@@ -94,7 +94,7 @@ try {
           assert.ok(await panel.isHidden());
           assert.deepEqual(await destinations.allTextContents(),lang==='zh'?['核心优势','客户端预览','透明价目','用户手册','下载中心']:['Key benefits','Desktop preview','Pricing','User guide','Downloads']);
           assert.equal(await page.locator('#site-nav-inline').evaluate(el=>getComputedStyle(el).columnGap),width>=1280?'28px':'20px');
-          assert.equal(await header.locator('#lang-toggle-label').innerText(),lang==='zh'?'中文':'EN');
+          assert.equal(await header.locator('#lang-toggle-label').innerText(),lang==='zh'?'简体中文':'English');
         }
         checked++;
       }
@@ -214,11 +214,11 @@ try {
         const copy = el.querySelector('[data-i18n="footer.copy"]');
         const range = new Range();
         range.selectNodeContents(copy);
-        const centers = [copy, ...el.querySelectorAll('#footer-copy-mail,#footer-icon-chat')].map(item => {
+        const centers = [copy, ...el.querySelectorAll('#footer-copy-mail')].map(item => {
           const rect = item.getBoundingClientRect();
           return rect.y + rect.height / 2;
         });
-        return range.getClientRects().length === 1 && Math.abs(centers[1] - centers[2]) <= 1 && (innerWidth < 640 ? centers[1] > centers[0] : Math.abs(centers[0] - centers[1]) <= 1);
+        return centers.length === 2 && range.getClientRects().length === 1 && (innerWidth < 640 ? centers[1] > centers[0] : Math.abs(centers[0] - centers[1]) <= 1);
       });
       assert.ok(aligned, 'copyright and contact buttons at ' + width);
       await capture(footer, width+'-footer');
@@ -403,8 +403,8 @@ try {
   const rejected=page.waitForResponse(r=>r.request().method()==='HEAD' && r.url().endsWith(filenames[1]));
   await page.reload();await rejected;
   assert.equal(await page.locator('#active-installer[href]').count(),0);
-  assert.ok(await page.locator('#dl-file-meta').innerText().then(s=>/即将|soon/.test(s)));
-  assert.deepEqual(await page.locator('#app-download a:visible').evaluateAll(links=>links.map(a=>a.getAttribute('href'))),['https://api.onebridge.site/dashboard','/guide']);
+  assert.ok(await page.locator('#dl-file-meta').innerText().then(s=>/公证|prepared/.test(s)));
+  assert.deepEqual(await page.locator('#app-download a:visible').evaluateAll(links=>links.map(a=>a.getAttribute('href'))),['#tools-install','https://api.onebridge.site/dashboard']);
   } finally { fixture.closeAllConnections();await new Promise(resolve=>fixture.close(resolve)); }
   assert.deepEqual(errors,[]);
   console.log(JSON.stringify({layouts:checked,widths,languages:['zh','en'],roles:['guest','member'],scales:[1.25,1.5],signedPublicationFixtures:filenames.length,companionToolTabs:3,pageErrors:errors.length,publicConsoleErrors:surfaceErrors.length}));

@@ -53,7 +53,7 @@
         <div class="relative">
           <button id="btn-lang" type="button" aria-expanded="false" aria-controls="lang-menu" class="whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 px-1.5 min-[440px]:px-2.5 py-1.5 rounded-lg text-[13.5px] font-medium text-charcoal-700 hover:bg-cream-100">
             <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-globe w-4 h-4" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"></path><path d="M2 12h20"></path></svg>
-            <span id="lang-label">中文</span>
+            <span id="lang-label">简体中文</span>
             <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-down w-3.5 h-3.5 text-charcoal-400" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>
           </button>
           <div id="lang-menu" class="lang-menu hidden">
@@ -100,7 +100,7 @@
                 <div>
                   <div class="flex items-center gap-2.5">
                     <h2 class="font-heading text-xl font-bold text-charcoal-950">OneBridge Desktop</h2>
-                    <span class="px-2 py-0.5 rounded-md claude-well font-mono text-[11px] font-semibold text-charcoal-700" data-i18n="app.platforms">桌面端</span>
+                    <span class="px-2 py-0.5 rounded-md claude-well font-mono text-[11px] font-semibold text-charcoal-700" id="release-soon" data-i18n="app.soon">即将发布</span>
                   </div>
                   <p class="text-xs text-charcoal-500 font-mono mt-0.5">Apple Silicon / Intel / Windows x64</p>
                 </div>
@@ -111,8 +111,8 @@
             <div class="space-y-3">
               <div class="flex flex-wrap items-center gap-3">
                 <a id="active-installer" download hidden class="inline-flex items-center gap-2 px-6 py-3 rounded-xl btn-primary text-sm font-semibold"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-download w-4 h-4" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" x2="12" y1="15" y2="3"></line></svg><span id="btn-dl-label"></span></a>
-                <a id="btn-to-console" class="inline-flex items-center gap-2 px-6 py-3 rounded-xl btn-primary text-sm font-semibold" href="https://api.onebridge.site/dashboard"><span data-i18n="hero.consoleBtn">前往网页控制台</span><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-up-right w-4 h-4" aria-hidden="true"><path d="M7 7h10v10"></path><path d="M7 17 17 7"></path></svg></a>
-                <a id="btn-to-guide" class="inline-flex items-center gap-1.5 px-5 py-3 rounded-xl btn-outline text-sm font-medium" href="/guide"><span data-i18n="nav.guide">用户手册</span><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-up-right w-4 h-4 text-charcoal-400" aria-hidden="true"><path d="M7 7h10v10"></path><path d="M7 17 17 7"></path></svg></a>
+                <a id="btn-to-cli" href="#tools-install" class="inline-flex items-center gap-2 px-6 py-3 rounded-xl btn-primary text-sm font-semibold" data-i18n="app.cli">通过下方 CLI 立即接入 ↓</a>
+                <a id="btn-to-console" class="inline-flex items-center gap-2 px-6 py-3 rounded-xl btn-outline text-sm font-semibold" href="https://api.onebridge.site/dashboard"><span data-i18n="hero.consoleBtn">前往网页控制台</span><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-up-right w-4 h-4" aria-hidden="true"><path d="M7 7h10v10"></path><path d="M7 17 17 7"></path></svg></a>
               </div>
               <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-charcoal-400 font-mono"><span id="dl-file-meta" role="status" aria-live="polite"></span></div>
             </div>
@@ -131,7 +131,7 @@
     </section>
 
     <!-- Section 2: Companion Tools (Tabbed Wide Workspace, Strictly max-w-6xl Aligned) -->
-    <section id="tools-install" class="pt-4 pb-16 sm:pb-20">
+    <section id="tools-install" tabindex="-1" class="scroll-mt-20 pt-4 pb-16 sm:pb-20">
       <div class="max-w-6xl mx-auto px-5 sm:px-8 space-y-5">
         <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
           <div>
@@ -160,7 +160,7 @@
       zh: {
         'tools.claudeDesktopDownload': '下载 Claude 桌面端',
         'tools.claudeDesktopGuide': 'Developer Mode 手动配置指南 →',
-        'nav.console': '进入控制台', 'app.platforms': '桌面端', 'app.pending': '桌面端签名安装包即将开放下载。',
+        'nav.console': '进入控制台', 'app.soon': '即将发布', 'app.cli': '通过下方 CLI 立即接入 ↓', 'app.pending': 'macOS / Windows 官方签名安装包正在完成公证，当前可直接通过下方原生 CLI 配置 3 秒接入。',
         'nav.why': '核心优势', 'nav.desktop': '客户端预览', 'nav.pricing': '透明价目', 'nav.guide': '用户手册', 'nav.downloads': '下载中心', 'nav.login': '登录', 'nav.signup': '免费注册',
         'hero.title': '下载中心', 'hero.sub': '安装 OneBridge 桌面客户端与配套 AI 开发工具，自动写入本地原生配置。',
         'hero.consoleBtn': '前往网页控制台', 'hero.directNote': '官方直链下载，无需跳转 GitHub',
@@ -181,7 +181,7 @@
       en: {
         'tools.claudeDesktopDownload': 'Download Claude Desktop',
         'tools.claudeDesktopGuide': 'Developer Mode guide →',
-        'nav.console': 'Open console', 'app.platforms': 'Desktop', 'app.pending': 'Signed desktop installers will be available soon.',
+        'nav.console': 'Open console', 'app.soon': 'Coming soon', 'app.cli': 'Get started with the CLI below ↓', 'app.pending': 'Signed macOS and Windows installers are being prepared for release. Connect in three seconds using the native CLI setup below.',
         'nav.why': 'Why OneBridge', 'nav.desktop': 'App Preview', 'nav.pricing': 'Pricing', 'nav.guide': 'User Guide', 'nav.downloads': 'Downloads', 'nav.login': 'Sign in', 'nav.signup': 'Sign up',
         'hero.title': 'Downloads', 'hero.sub': 'Install OneBridge Desktop and companion AI coding tools with automatic native configuration.',
         'hero.consoleBtn': 'Open Web Console', 'hero.directNote': 'Direct installer download, no GitHub redirect',
@@ -260,6 +260,13 @@
       setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity .25s ease'; setTimeout(() => el.remove(), 260); }, 2400);
     }
 
+    document.getElementById('btn-to-cli').addEventListener('click',event=>{
+      event.preventDefault();
+      const section=document.getElementById('tools-install');
+      section.focus({preventScroll:true});
+      section.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
+      history.replaceState(null,'','#tools-install');
+    });
     /* installer publication */
 
     async function copyText(text) {
@@ -280,7 +287,7 @@
       document.documentElement.lang = state.lang === 'en' ? 'en' : 'zh-CN';
       document.title = (state.lang === 'en' ? 'Downloads' : '下载中心') + ' — OneBridge';
       document.querySelectorAll('[data-i18n]').forEach(el => { const k = el.getAttribute('data-i18n'); if (d[k]) el.textContent = d[k]; });
-      document.getElementById('lang-label').textContent = state.lang === 'zh' ? '中文' : 'EN';
+      document.getElementById('lang-label').textContent = state.lang === 'zh' ? '简体中文' : 'English';
       document.querySelectorAll('[data-lang]').forEach(b => {
         const code = b.getAttribute('data-lang');
         const act = state.lang === code;

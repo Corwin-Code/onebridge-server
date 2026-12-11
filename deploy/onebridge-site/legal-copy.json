@@ -428,8 +428,8 @@
     "Use the price tier and billing unit that applied to the request. Include cache writes when reported. Missing usage is shown as unknown. Settled CNY amounts can carry up to eight decimal places."
   ],
   "moneyReceipt": [
-    "单笔净实付超过 500 元，可在透明账单登记开票。已结算的邀请返佣可在「邀请返佣」转入自己的 OneBridge 可用余额。",
-    "For a single net payment above CNY 500, register an invoice request in the ledger. Under Referrals, you can transfer settled credit to your available OneBridge balance."
+    "单笔实付满 ¥500（扣除退款后），可在透明账单登记开票。已结算的邀请返佣可在「邀请返佣」转入自己的 OneBridge 可用余额。",
+    "For a single net payment of CNY 500 or more, register an invoice request in the ledger. Under Referrals, you can transfer settled credit to your available OneBridge balance."
   ],
   "recoveryManual": [
     "手动接入时，退出工具，把自己备份的配置放回原路径，再重启验证。若接入前没有该配置文件，只移除本次新增的配置项。",

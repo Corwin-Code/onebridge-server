@@ -83,3 +83,38 @@ func (h *ClientBridgeHandler) TransferReferral(c *gin.Context) {
 	}
 	response.Success(c, gin.H{"credited_units": units})
 }
+
+func (h *ClientBridgeHandler) BalanceAlert(c *gin.Context) {
+	u, ok := bridgeUser(c)
+	if !ok {
+		return
+	}
+	value, err := h.store.BalanceAlert(c.Request.Context(), u)
+	if err != nil {
+		bridgeFailure(c, err)
+		return
+	}
+	response.Success(c, value)
+}
+func (h *ClientBridgeHandler) SaveBalanceAlert(c *gin.Context) {
+	u, ok := bridgeUser(c)
+	if !ok {
+		return
+	}
+	var input struct {
+		Enabled      *bool `json:"enabled"`
+		ThresholdFen int64 `json:"threshold_fen"`
+	}
+	if !decodeBridge(c, &input, false) {
+		return
+	}
+	if input.Enabled == nil {
+		response.BadRequest(c, "enabled is required")
+		return
+	}
+	if err := h.store.SaveBalanceAlert(c.Request.Context(), u, *input.Enabled, input.ThresholdFen); err != nil {
+		bridgeFailure(c, err)
+		return
+	}
+	c.Status(204)
+}

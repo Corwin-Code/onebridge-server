@@ -53,7 +53,7 @@
         <div class="relative">
           <button id="btn-lang" type="button" aria-expanded="false" aria-controls="lang-menu" class="whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 px-1.5 min-[440px]:px-2.5 py-1.5 rounded-lg text-[13.5px] font-medium text-charcoal-700 hover:bg-cream-100">
             <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-globe w-4 h-4" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"></path><path d="M2 12h20"></path></svg>
-            <span id="lang-label">中文</span>
+            <span id="lang-label">简体中文</span>
             <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-down w-3.5 h-3.5 text-charcoal-400" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>
           </button>
           <div id="lang-menu" class="lang-menu hidden">
@@ -145,7 +145,7 @@
           {
             id: 'billing', title: '3. 透明账单与粘性缓存',
             body: '每笔请求按发起时刻锁定官方价目版本，并在网页控制台「透明账单」页逐笔公开输入 Token、缓存读取 Token、输出 Token 及精确到 10⁻⁸ 元的实际费用。',
-            steps: ['长代码库多轮重构时，网关会通过粘性会话保持高 Prompt Cache 命中率，缓存读取享大幅折扣。', '支持微信支付与支付宝按量直充，余额长期有效，无月费门槛。', '在账单页查看符合条件的实付订单。开票服务开通后，可在订单旁申请并查看电子发票。']
+            steps: ['长代码库多轮重构时，网关会通过粘性会话保持高 Prompt Cache 命中率，缓存读取享大幅折扣。', '支持微信支付与支付宝按量直充，余额长期有效，无月费门槛。', '单笔实付满 ¥500，可在账单页查看开票资格。开票服务开通后，可在订单旁申请并查看电子发票。']
           },
           {
             id: 'recovery', title: '4. 安全管理与配置恢复',
@@ -159,7 +159,7 @@
             steps: [
               '打开 Claude 桌面端菜单栏，依次进入 Help → Troubleshooting → Enable Developer Mode。',
               '开启后打开顶部菜单 Developer → Configure Third-Party Inference…。',
-              `将 Provider 设为 Gateway，填入 https://api.onebridge.site。在 ${deviceKeysLink('OneBridge 网页控制台')}选择「新建 Claude 密钥」，将签发时复制的密钥粘贴到 API Key，点击 Apply Changes 重启生效。`
+              `将 Provider 设为 Gateway，填入 https://api.onebridge.site。在 ${deviceKeysLink('OneBridge 网页控制台')}选择「新建 API 密钥」，将签发时复制的密钥粘贴到 API Key，点击 Apply Changes 重启生效。`
             ],
             codeTitle: 'Claude 桌面端第三方网关填写参数',
             code: 'Provider   : Gateway\nBase URL   : https://api.onebridge.site\nAPI Key    : <从 OneBridge 网页控制台复制的独立密钥>',
@@ -205,7 +205,7 @@
             steps: [
               'Open the Claude Desktop menu and select Help → Troubleshooting → Enable Developer Mode.',
               'Open Developer → Configure Third-Party Inference….',
-              `Set Provider to Gateway, then enter https://api.onebridge.site. In the ${deviceKeysLink('OneBridge web console')}, choose New Claude key. Copy the key when it is issued, paste it into API Key, then click Apply Changes to relaunch.`
+              `Set Provider to Gateway, then enter https://api.onebridge.site. In the ${deviceKeysLink('OneBridge web console')}, choose New API key. Copy the key when it is issued, paste it into API Key, then click Apply Changes to relaunch.`
             ],
             codeTitle: 'Claude Desktop Gateway Parameters',
             code: 'Provider   : Gateway\nBase URL   : https://api.onebridge.site\nAPI Key    : <Your OneBridge API Key from Web Console>',
@@ -222,7 +222,7 @@
       document.documentElement.lang = state.lang === 'en' ? 'en' : 'zh-CN';
       document.title = (state.lang === 'en' ? 'User Guide' : '用户手册') + ' — OneBridge';
       document.querySelectorAll('[data-i18n]').forEach(el => { const k = el.getAttribute('data-i18n'); if (d[k]) el.textContent = d[k]; });
-      document.getElementById('lang-label').textContent = state.lang === 'zh' ? '中文' : 'EN';
+      document.getElementById('lang-label').textContent = state.lang === 'zh' ? '简体中文' : 'English';
       document.querySelectorAll('[data-lang]').forEach(b => {
         const code = b.getAttribute('data-lang');
         const act = state.lang === code;

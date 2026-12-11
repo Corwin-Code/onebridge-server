@@ -64,7 +64,7 @@ try {
 
   await press("#btn-lang-toggle"); await press('[data-land-lang="en"]');
   assert.equal(await page.locator("html").getAttribute("lang"),"en");
-  await page.reload({waitUntil:"load"});await eqText("#lang-toggle-label","EN");
+  await page.reload({waitUntil:"load"});await eqText("#lang-toggle-label","English");
   const preview=page.locator('#desktop-mockup');
   const windowView=preview.frameLocator('iframe');
   await press('#mock-btn-pro');
@@ -116,7 +116,7 @@ try {
   await open("/?lang=zh");
   assert.equal(await page.locator("footer span[data-portal-copy=status]").count(),1);assert.ok(await page.locator("#btn-header-console").isHidden());
   assert.ok(await page.locator("#btn-header-signup").isVisible());
-  await press("#btn-lang-toggle");await press('[data-land-lang="en"]');await eqText("#lang-toggle-label","EN");
+  await press("#btn-lang-toggle");await press('[data-land-lang="en"]');await eqText("#lang-toggle-label","English");
   await press("#mock-btn-pro");if(estimates.length)await page.locator('[data-model]').first().click();await press('[data-faq-idx="1"]');
   checked.push("independent bilingual policy routes, original mobile breakpoints and interactions");
   assert.deepEqual(errors,[]);
