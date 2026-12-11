@@ -225,8 +225,9 @@ type UserIdentitySummary struct {
 }
 
 type UserIdentitySummarySet struct {
-	GitHub   UserIdentitySummary `json:"github"`
-	Google   UserIdentitySummary `json:"google"`
+	// The native portal projects these bindings in its dedicated account response.
+	GitHub   UserIdentitySummary `json:"-"`
+	Google   UserIdentitySummary `json:"-"`
 	Email    UserIdentitySummary `json:"email"`
 	LinuxDo  UserIdentitySummary `json:"linuxdo"`
 	OIDC     UserIdentitySummary `json:"oidc"`
@@ -347,7 +348,8 @@ func (s *UserService) GetProfileIdentitySummaries(ctx context.Context, userID in
 	}
 
 	summaries := UserIdentitySummarySet{
-		GitHub: s.buildProviderIdentitySummary("github", user, records), Google: s.buildProviderIdentitySummary("google", user, records),
+		GitHub:   s.buildProviderIdentitySummary("github", user, records),
+		Google:   s.buildProviderIdentitySummary("google", user, records),
 		Email:    s.buildEmailIdentitySummary(user, records),
 		LinuxDo:  s.buildProviderIdentitySummary("linuxdo", user, records),
 		OIDC:     s.buildProviderIdentitySummary("oidc", user, records),
