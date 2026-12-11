@@ -59,10 +59,11 @@ func (s *Store) PublicCatalog(ctx context.Context) (Catalog[Price], error) {
 	return result, err
 }
 
-// EnsureInitialCatalog publishes only the first eligible price set. Repeated reads preserve manual publications.
+// EnsureInitialCatalog seeds an empty catalogue. A saved draft reserves its first publication for the operator.
 func (s *Store) EnsureInitialCatalog(ctx context.Context) error {
 	var bootstrap bool
-	err := s.db.QueryRowContext(ctx, `SELECT version=0 AND EXISTS(SELECT FROM ob_public_catalog_routes) FROM ob_catalog_revision`).Scan(&bootstrap)
+	err := s.db.QueryRowContext(ctx, `SELECT version=0 AND NOT EXISTS(SELECT FROM public_pricing_catalog)
+        AND EXISTS(SELECT FROM ob_public_catalog_routes) FROM ob_catalog_revision`).Scan(&bootstrap)
 	if err != nil {
 		return err
 	}
@@ -137,9 +138,20 @@ func (s *Store) publishCatalog(ctx context.Context, user *int64, in PricePublica
 		if e := tx.QueryRowContext(ctx, "SELECT version+1 FROM ob_catalog_revision FOR UPDATE").Scan(&next); e != nil {
 			return e
 		}
-		if user == nil && next != 1 {
-			next--
-			return nil
+		if user == nil {
+			if next != 1 {
+				next--
+				return nil
+			}
+			// A draft import can commit between the initial check and the revision lock.
+			var hasDraft bool
+			if e := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT FROM public_pricing_catalog)").Scan(&hasDraft); e != nil {
+				return e
+			}
+			if hasDraft {
+				next--
+				return nil
+			}
 		}
 		if in.Expected != next-1 {
 			return fault(409, "price_version_changed")

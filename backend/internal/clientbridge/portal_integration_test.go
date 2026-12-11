@@ -68,6 +68,43 @@ func TestPortalConversations(t *testing.T) {
 	require.Equal(t, "member@example.test", page.Session.Email)
 }
 
+func TestSavedCatalogDraftRequiresOperatorPublication(t *testing.T) {
+	s := integrationStore(t)
+	ctx := context.Background()
+	_, err := s.db.Exec(`INSERT INTO public_pricing_catalog(model_id, protocol, tools, input_price_cny,
+        cache_read_price_cny, output_price_cny, is_public, pricing_version)
+        VALUES ('review-model', 'responses', '{}', 2.10, 0.20, 8.50, false, 0);
+        INSERT INTO ob_tariff_versions SELECT 'review-route', group_id, tool, protocol, 'review-model', 'CNY',
+           '{"input_per_million":1,"cache_read_per_million":0.1,"output_per_million":4}',
+           1, 2, retail_bands, rules, now() FROM ob_tariff_versions WHERE version='c1';
+        INSERT INTO ob_routes(tariff_version, enabled) VALUES ('review-route', true)`)
+	require.NoError(t, err)
+
+	// Exercise both the public read and a bootstrap that was already waiting for the lock.
+	public, err := s.PublicCatalog(ctx)
+	require.NoError(t, err)
+	require.Empty(t, public.Items)
+	require.Zero(t, public.Version)
+	version, err := s.publishCatalog(ctx, nil, PricePublication{})
+	require.NoError(t, err)
+	require.Zero(t, version)
+	var events int
+	require.NoError(t, s.db.QueryRow("SELECT count(*) FROM ob_catalog_publications").Scan(&events))
+	require.Zero(t, events)
+
+	in := PricePublication{Changes: []PriceChange{{"review-model", true, "2.10", "0.20", "8.50"}}}
+	version, err = s.PublishCatalog(ctx, 1, in)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, version)
+	public, err = s.PublicCatalog(ctx)
+	require.NoError(t, err)
+	require.Len(t, public.Items, 1)
+	require.Equal(t, "2.10", *public.Items[0].Input)
+	var operator int64
+	require.NoError(t, s.db.QueryRow("SELECT published_by FROM ob_catalog_publications WHERE version=1").Scan(&operator))
+	require.EqualValues(t, 1, operator)
+}
+
 func TestPortalCatalogPublication(t *testing.T) {
 	s := integrationStore(t)
 	db := s.db
