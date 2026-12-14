@@ -158,7 +158,7 @@ const consoleCommerce = (function consoleCommerce() {
   }
 
   function mode(role) {
-    userMode = role === 'user' || role === 'admin';
+    userMode = role === 'user';
     const wrap = document.getElementById('notice-wrap');
     wrap.hidden = !userMode;
     if (!userMode) {

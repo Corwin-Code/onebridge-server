@@ -62,11 +62,16 @@ func (h *ClientBridgeHandler) SupportMessages(c *gin.Context) {
 	portalReply(c, page, e)
 }
 func (h *ClientBridgeHandler) SupportSend(c *gin.Context) {
-	var in clientbridge.SupportInput
+	var in struct {
+		clientbridge.SupportInput
+		Source string `json:"source"`
+	}
 	if !decodeBridge(c, &in, false) {
 		return
 	}
-	result, e := h.store.SupportSend(c.Request.Context(), supportActor(c), c.Param("session"), in)
+	actor := supportActor(c)
+	actor.Source = in.Source
+	result, e := h.store.SupportSend(c.Request.Context(), actor, c.Param("session"), in.SupportInput)
 	portalReply(c, result, e)
 }
 func (h *ClientBridgeHandler) SupportInbox(c *gin.Context) {
@@ -89,6 +94,10 @@ func (h *ClientBridgeHandler) SupportRead(c *gin.Context) {
 func (h *ClientBridgeHandler) SupportClose(c *gin.Context) {
 	portalReply(c, gin.H{}, h.store.SupportMark(c.Request.Context(), c.Param("session"), 0, true))
 }
+func (h *ClientBridgeHandler) SupportReopen(c *gin.Context) {
+	portalReply(c, gin.H{}, h.store.SupportReopen(c.Request.Context(), c.Param("session")))
+}
+
 func (h *ClientBridgeHandler) Catalog(c *gin.Context) {
 	if c.Query("view") == "website" {
 		page, e := h.store.WebsiteCatalog(c.Request.Context())
@@ -113,24 +122,6 @@ func (h *ClientBridgeHandler) CatalogPublish(c *gin.Context) {
 	}
 	v, e := h.store.PublishCatalog(c.Request.Context(), user, in)
 	portalReply(c, gin.H{"pricing_version": v}, e)
-}
-
-func (h *ClientBridgeHandler) ReferencePrices(c *gin.Context) {
-	edition, err := h.store.ReferenceEdition(c.Request.Context())
-	portalReply(c, edition, err)
-}
-
-func (h *ClientBridgeHandler) ReferencePublish(c *gin.Context) {
-	user, ok := bridgeUser(c)
-	if !ok {
-		return
-	}
-	var in clientbridge.ReferencePublication
-	if !decodePricePublication(c, &in) {
-		return
-	}
-	version, err := h.store.PublishReferencePrices(c.Request.Context(), user, in)
-	portalReply(c, gin.H{"reference_version": version}, err)
 }
 
 func decodePricePublication(c *gin.Context, out any) bool {

@@ -97,28 +97,85 @@ func (s *Store) IssueCodes(ctx context.Context, operator int64, operation string
 	return codes, err
 }
 
-const consoleCodeRows = `SELECT r.id,'redemption' kind,right(r.code,6) suffix,COALESCE(r.ob_face_fen,v.credited_units::numeric/1000000) face_fen,
+const consoleCodeRows = `SELECT r.id,'redemption' kind,r.code,right(r.code,6) suffix,COALESCE(r.ob_face_fen,v.credited_units::numeric/1000000) face_fen,
 	NULL::int discount_bps,r.notes note,r.expires_at,r.created_at,
 	CASE WHEN r.status='used' THEN 'used' WHEN r.status<>'unused' THEN 'void' WHEN r.expires_at<=now() THEN 'expired' ELSE 'unused' END state
 	FROM redeem_codes r LEFT JOIN ob_redeem_valuations v ON v.redeem_id=r.id WHERE r.type='onebridge_cny'
-	UNION ALL SELECT c.id,'coupon',right(c.code,6),NULL::bigint,c.ob_discount_bps,c.notes,c.expires_at,c.created_at,
+	UNION ALL SELECT c.id,'coupon',c.code,right(c.code,6),NULL::bigint,c.ob_discount_bps,c.notes,c.expires_at,c.created_at,
 	CASE WHEN c.used_count>0 THEN 'used' WHEN o.id IS NOT NULL THEN 'reserved' WHEN c.status<>'active' THEN 'void'
 	WHEN c.expires_at<=now() THEN 'expired' ELSE 'unused' END FROM promo_codes c LEFT JOIN ob_topup_orders o ON o.coupon_id=c.id WHERE c.ob_discount_bps IS NOT NULL`
 
 func (s *Store) ListCodes(ctx context.Context, kind, state string, offset int) (json.RawMessage, error) {
-	if (kind != "redemption" && kind != "coupon") || offset < 0 || offset > 1000000 {
-		return nil, fault(422, "invalid_filter")
+	return s.SearchCodes(ctx, CodeFilter{Kind: kind, State: state, Offset: offset})
+}
+
+type CodeFilter struct {
+	Kind   string `json:"kind"`
+	State  string `json:"state"`
+	Query  string `json:"query"`
+	Offset int    `json:"offset"`
+}
+
+func (f CodeFilter) validate() error {
+	if (f.Kind != "redemption" && f.Kind != "coupon") || f.Offset < 0 || f.Offset > 1000000 || utf8.RuneCountInString(f.Query) > 200 || strings.ContainsRune(f.Query, 0) {
+		return fault(422, "invalid_filter")
 	}
-	switch state {
+	switch f.State {
 	case "", "unused", "used", "expired", "void", "reserved":
-	default:
-		return nil, fault(422, "invalid_filter")
+		return nil
+	}
+	return fault(422, "invalid_filter")
+}
+
+const filteredCodes = `WITH entries AS (` + consoleCodeRows + `), filtered AS (
+    SELECT * FROM entries WHERE kind=$1 AND ($2='' OR state=$2)
+      AND ($3='' OR strpos(lower(code),lower($3))>0 OR strpos(lower(note),lower($3))>0)
+) `
+
+func (s *Store) SearchCodes(ctx context.Context, f CodeFilter) (json.RawMessage, error) {
+	if err := f.validate(); err != nil {
+		return nil, err
 	}
 	var raw []byte
-	err := s.db.QueryRowContext(ctx, `WITH entries AS (`+consoleCodeRows+`), filtered AS (SELECT * FROM entries WHERE kind=$1 AND ($2='' OR state=$2))
-		SELECT jsonb_build_object('total',(SELECT count(*) FROM filtered),'items',COALESCE((SELECT jsonb_agg(to_jsonb(page) ORDER BY id DESC)
-		FROM (SELECT * FROM filtered ORDER BY id DESC LIMIT 50 OFFSET $3) page),'[]'::jsonb))`, kind, state, offset).Scan(&raw)
+	err := s.db.QueryRowContext(ctx, filteredCodes+`
+        SELECT jsonb_build_object('total',(SELECT count(*) FROM filtered),
+           'unused',(SELECT count(*) FROM filtered WHERE state='unused'),
+           'items',COALESCE((SELECT jsonb_agg(to_jsonb(page)-'code' ORDER BY id DESC)
+        FROM (SELECT * FROM filtered ORDER BY id DESC LIMIT 50 OFFSET $4) page),'[]'::jsonb))`,
+		f.Kind, f.State, strings.TrimSpace(f.Query), f.Offset).Scan(&raw)
 	return raw, err
+}
+
+// Only explicit operator copy actions may read unmasked usable codes. Repeat
+// the eligibility check here, even if a stale list still showed an unused code.
+func (s *Store) CopyCodes(ctx context.Context, f CodeFilter, id int64) ([]string, error) {
+	if err := f.validate(); err != nil {
+		return nil, err
+	}
+	if id < 0 || (f.State != "" && f.State != "unused") {
+		return nil, fault(422, "invalid_filter")
+	}
+	rows, err := s.db.QueryContext(ctx, filteredCodes+`SELECT code FROM filtered WHERE state='unused'
+       AND ($4::bigint=0 OR id=$4) ORDER BY id DESC`, f.Kind, f.State, strings.TrimSpace(f.Query), id)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	codes := []string{}
+	for rows.Next() {
+		var code string
+		if err := rows.Scan(&code); err != nil {
+			return nil, err
+		}
+		codes = append(codes, code)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if len(codes) == 0 {
+		return nil, fault(409, "code_unavailable")
+	}
+	return codes, nil
 }
 
 func (s *Store) VoidCode(ctx context.Context, kind string, id int64) error {

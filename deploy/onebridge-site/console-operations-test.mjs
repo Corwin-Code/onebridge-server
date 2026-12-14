@@ -218,23 +218,16 @@ async function run() {
     const visible = await rest('/api/v1/client/announcements', member.session);
     assert.equal(visible.value.items.some(n => hidden.includes(n.id)), false);
     for (const id of hidden) assert.equal((await rest('/api/v1/client/announcements/' + id + '/read', member.session, 'POST', {})).status, 404);
-    await a.getByLabel('标题', {
-      exact: true
-    }).fill(title);
-    await a.getByRole('combobox', {
-      name: /分类/
-    }).selectOption('desktop');
-    await a.getByLabel('正文', {
-      exact: true
-    }).fill(body);
-    await a.getByRole('button', {
-      name: '发布公告',
-      exact: true
-    }).click();
-    await a.getByRole('heading', {
-      name: title,
-      exact: true
-    }).waitFor();
+    await a.locator('#view-announcements [data-create]').click();
+    await a.locator('#ann-title-input').fill(title);
+    await a.locator('#ann-cat-input').click();
+    await a.locator('#ann-categories').getByText('功能升级').click();
+    await a.locator('#ann-body-input').fill(body);
+    await a.locator('[data-draft]').click();
+    const announceRow=a.locator('#admin-ann-tbody').getByText(title,{exact:true}).locator('../..');
+    await announceRow.getByText('草稿',{exact:true}).waitFor();
+    await announceRow.getByRole('button',{name:'发布'}).click();
+    await announceRow.getByText('已发布').waitFor();
     await f.locator('#notice-dot').waitFor({
       state: 'visible'
     });
@@ -263,10 +256,6 @@ async function run() {
     assert.equal(record.category, 'desktop');
     assert.equal(record.read, true);
     assert.deepEqual(Object.keys(record).sort(), ['id', 'category', 'title', 'content', 'read', 'published_at'].sort());
-    const announceRow = a.getByRole('heading', {
-      name: title,
-      exact: true
-    }).locator('../..');
     await announceRow.getByRole('button', {
       name: '下线'
     }).click();
@@ -307,24 +296,23 @@ async function run() {
       name: '兑换码与优惠码',
       exact: true
     }).click();
-    await a.getByLabel('人民币面额（元）').fill('20');
-    await a.getByLabel('生成数量').fill('2');
-    await a.getByLabel('备注 / 活动标签').fill('本机验收');
-    await a.getByRole('button', {
-      name: '批量生成'
-    }).click();
-    const issue = a.getByRole('textbox', {
-      name: '本次生成的码'
-    });
-    await issue.waitFor();
-    const codes = (await issue.inputValue()).split('\n');
-    assert.equal(codes.length, 2);
-    await a.getByRole('button', {
-      name: '复制全部'
-    }).click();
-    const copied = await admin.page.evaluate(() => navigator.clipboard.readText());
-    assert.ok(copied === codes.join('\n'), 'Bulk copy must contain exactly both issued codes');
-    await screenshot(admin.page, 'operator-codes', [issue]);
+    const issue = async (count,value) => {
+      await a.locator('#view-codes [data-create]').click();
+      await a.locator('#code-amt-input').fill(value);
+      await a.locator('#code-qty-input').fill(String(count));
+      await a.locator('#code-note-input').fill('本机验收');
+      await a.locator('#code-modal button[type=submit]').click();
+      await a.locator('#code-modal').waitFor({state:'hidden'});
+      await a.locator('#admin-codes-tbody [data-op=copy]').first().waitFor();
+      await a.locator('#copy-usable').click();
+      await a.getByText('已复制。',{exact:true}).waitFor();
+      return (await admin.page.evaluate(()=>navigator.clipboard.readText())).split('\n');
+    };
+    const codes=await issue(2,'20');
+    assert.equal(codes.length,2);
+    assert.equal(new Set(codes).size,2);
+    assert.ok(!((await a.locator('#admin-codes-tbody').innerText()).includes(codes[0])));
+    await screenshot(admin.page, 'operator-codes', [a.locator('#admin-codes-tbody')]);
     const before = await balance(member.session);
     await f.getByRole('button', {
       name: '透明账单',
@@ -380,23 +368,16 @@ async function run() {
     const list = async (kind, state) => (await rest('/api/admin/commerce/codes?kind=' + kind + '&state=' + state, admin.session)).value.items;
     const unused = (await list('redemption', 'unused')).find(c => c.suffix === codes[1].slice(-6));
     assert.ok(unused);
-    await a.locator('select[name="state"]').selectOption('unused');
-    const row = a.getByText(new RegExp(codes[1].slice(-6))).locator('../..');
-    await row.getByRole('button', {
-      name: '作废'
-    }).click();
+    await a.locator('[data-cfilter=unused]').click();
+    const row=a.locator('#admin-codes-tbody tr').filter({hasText:codes[1].slice(-6)});
+    await row.getByRole('button',{name:'作废'}).click();
+    await row.getByRole('button',{name:'确认作废'}).click();
     await wait(async () => (await list('redemption', 'void')).some(c => c.id === unused.id));
     await a.getByRole('button', {
       name: '优惠码',
       exact: true
     }).click();
-    await a.getByLabel('减免比例（%）').fill('25');
-    await a.getByLabel('生成数量').fill('1');
-    await a.getByRole('button', {
-      name: '批量生成'
-    }).click();
-    await issue.waitFor();
-    const coupon = await issue.inputValue();
+    const [coupon]=await issue(1,'25');
     await f.locator('#btn-topup-header').click();
     await f.locator('[data-product="cny-20"]').click();
     await f.getByRole('button', {

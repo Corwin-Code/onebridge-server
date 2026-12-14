@@ -91,7 +91,7 @@ async function load() {
     Object.assign(snapshot,{redemptions,profile,summary,activity,devices,orders,denominations,commission,catalog,referral:referral && {aff_count:referral.aff_count,aff_code:referral.aff_code}})
     products=profile.topup_products || []
   }
-  if(version===revision){channel?.postMessage({snapshot});void watchNotices(account)}
+  if(version===revision){channel?.postMessage({snapshot});if(role==='user')void watchNotices(account)}
 }
 const orderKey=()=>'onebridge:checkout:'+account
 type Intent = {
@@ -230,16 +230,19 @@ function loaded(){
               case 'messages': value=await portalGet(path+'/messages?after='+Math.max(0,Number(args.after)||0));break
               case 'read': value=await portalPost(path+'/read',{through_id:args.through});break
               case 'reply': value=await portalPost(path+'/messages',{operation_id:args.operation,content:args.content});break
+              case 'reopen': value=await portalPost(path+'/reopen',{});break
               case 'close': value=await portalPost(path+'/close',{});break
-              case 'announcements': value=await get('/admin/announcements?page_size=30&page='+Math.max(1,Number(args.page)||1));break
+              case 'announcements': value=await get('/admin/announcements?'+new URLSearchParams({
+                page_size:'30',page:String(Math.max(1,Number(args.page)||1)),status:args.status||''
+              }));break
+              case 'deleteNotice': value=(await api.delete('/admin/announcements/'+encodeURIComponent(args.id))).data;break
               case 'saveNotice': value=args.id?(await api.put('/admin/announcements/'+encodeURIComponent(args.id),args.body)).data:(await api.post('/admin/announcements',args.body)).data;break
-              case 'codes': value=await portalGet(endpoint+'commerce/codes?'+new URLSearchParams({kind:args.kind,state:args.state||'',offset:String(args.offset||0)}));break
+              case 'codes': value=await portalPost(endpoint+'commerce/codes/search',args.filter);break
+              case 'copyCodes': value=await portalPost(endpoint+'commerce/codes/copy',args.filter);break
               case 'issueCodes': value=(await api.post(endpoint+'commerce/codes',args.body,{baseURL:'/api',headers:{'Idempotency-Key':args.operation}})).data;break
               case 'voidCode': value=await portalPost(endpoint+'commerce/codes/'+encodeURIComponent(args.kind)+'/'+encodeURIComponent(args.id)+'/void',{});break
               case 'prices': value=await portalGet(endpoint+'pricing');break
               case 'publish': value=await portalPost(endpoint+'pricing/publish',args.publication);break
-              case 'references': value=await portalGet(endpoint+'pricing/references');break
-              case 'publishReferences': value=await portalPost(endpoint+'pricing/references/publish',args.publication);break
               default:return
             }
             channel?.postMessage({rpc:args.call,ok:true,value})

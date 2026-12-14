@@ -28,6 +28,23 @@ func (h *ClientBridgeHandler) ListConsoleCodes(c *gin.Context) {
 	rows, err := h.store.ListCodes(c.Request.Context(), c.Query("kind"), c.Query("state"), offset)
 	portalReply(c, rows, err)
 }
+func (h *ClientBridgeHandler) SearchConsoleCodes(c *gin.Context) {
+	var body clientbridge.CodeFilter
+	if decodeBridge(c, &body, false) {
+		rows, err := h.store.SearchCodes(c.Request.Context(), body)
+		portalReply(c, rows, err)
+	}
+}
+func (h *ClientBridgeHandler) CopyConsoleCodes(c *gin.Context) {
+	var body struct {
+		clientbridge.CodeFilter
+		ID int64 `json:"id"`
+	}
+	if decodeBridge(c, &body, false) {
+		codes, err := h.store.CopyCodes(c.Request.Context(), body.CodeFilter, body.ID)
+		portalReply(c, gin.H{"codes": codes}, err)
+	}
+}
 func (h *ClientBridgeHandler) VoidConsoleCode(c *gin.Context) {
 	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil {

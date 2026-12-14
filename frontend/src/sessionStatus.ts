@@ -75,7 +75,7 @@ function visitorIdentity() {
   return value
 }
 
-type Action = { method: string; after?: number; operation_id?: string; content?: string }
+type Action = { method: string; after?: number; operation_id?: string; content?: string; source?: string }
 async function action(a: Action) {
   if (a.method === 'logout') {
     await endWebSession()
@@ -103,7 +103,7 @@ async function action(a: Action) {
       ...(access ? { Authorization: 'Bearer ' + access } : { 'OneBridge-Visitor': visitorIdentity() }),
       ...(send ? { 'Content-Type': 'application/json' } : {})
     },
-    body: send ? JSON.stringify({ content: a.content, operation_id: a.operation_id }) : undefined
+    body: send ? JSON.stringify({ content: a.content, operation_id: a.operation_id, source: a.source }) : undefined
   })
   let response = await run(token)
   if (response.status === 401 && token) {

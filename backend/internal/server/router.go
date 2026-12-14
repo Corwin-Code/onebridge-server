@@ -149,14 +149,16 @@ func registerRoutes(
 		operator.POST("/support/sessions/:session/messages", b.SupportSend)
 		operator.POST("/support/sessions/:session/read", b.SupportRead)
 		operator.POST("/support/sessions/:session/close", b.SupportClose)
+		operator.POST("/support/sessions/:session/reopen", b.SupportReopen)
 		operator.GET("/portal", b.OperatorView)
 		operator.GET("/commerce/codes", b.ListConsoleCodes)
+		operator.POST("/commerce/codes/search", b.SearchConsoleCodes)
+		operator.POST("/commerce/codes/copy", b.CopyConsoleCodes)
 		operator.POST("/commerce/codes", gin.HandlerFunc(auditLog), b.IssueConsoleCodes)
 		operator.POST("/commerce/codes/:kind/:id/void", gin.HandlerFunc(auditLog), b.VoidConsoleCode)
 		operator.GET("/pricing", b.CatalogDraft)
 		operator.POST("/pricing/publish", b.CatalogPublish)
-		operator.GET("/pricing/references", b.ReferencePrices)
-		operator.POST("/pricing/references/publish", b.ReferencePublish)
+
 	}
 	// 注册各模块路由
 	routes.RegisterAuthRoutes(v1, h, jwtAuth, auditLog, redisClient, settingService, panelRateLimiter)
