@@ -24,15 +24,15 @@ import exampleReceipt from './session-example.js';
         openConsole: '打开网页控制台',
         switchAccount: '登录 / 切换账号',
         bannerTitle: 'Claude Code、Codex 与 WorkBuddy',
-        bannerSub: '一键以 0600 权限安全写入原生配置文件，退出桌面端后终端依然独立直连。',
+        bannerSub: '将专属设备密钥安全直写原生配置文件，退出桌面端后终端依然直连。',
         enableAll: '一键接通全部工具',
         enabledAll: '全部已接通',
         connected: '已接通',
         ready: '待接通',
         cfgBtn: '查看写入配置',
-        claudeSub: '原生 /v1/messages · 粘性会话缓存已开启',
-        codexSub: '原生 /v1/responses · CLI 与桌面端共用（写入后重启一次生效）',
-        wbSub: 'OpenAI 兼容 / Chat Completions · 腾讯 WorkBuddy 本地模型配置',
+        claudeSub: '长对话自动复用缓存',
+        codexSub: 'CLI 与桌面端共用，重启 Codex 生效',
+        wbSub: '在本地配置中添加自定义模型',
         proTitle: '多供应商路由与本地快照',
         proSub: '自由切换 OneBridge 直连或自备 Key，切换前自动归档本地配置快照。',
         proSwitch: '热切换当前主线路',
@@ -42,7 +42,7 @@ import exampleReceipt from './session-example.js';
         billingSub: '新账号自动赠体验金 · 人民币面值直充永不过期',
         topupBtn: '微信 / 支付宝扫码充值',
         devicesTitle: '本机设备绑定与密钥轮换',
-        devicesSub: '轮换后自动以 0600 权限重写本地配置并作废旧密钥，不影响其他电脑',
+        devicesSub: '轮换会更新本地配置并作废旧密钥，不影响其他电脑',
         rotateBtn: '一键轮换本机 Key',
         mcpTitle: 'MCP 服务与提示词模板',
         mcpSub: '专业模式下统一管理本机 MCP 工具并同步到 Claude Code、Codex 与 WorkBuddy'
@@ -61,15 +61,15 @@ import exampleReceipt from './session-example.js';
         openConsole: 'Open Web Console',
         switchAccount: 'Sign In / Account',
         bannerTitle: 'Claude Code, Codex & WorkBuddy',
-        bannerSub: 'Write 0600 native configs in 1 click. Terminal stays connected after quitting.',
+        bannerSub: 'Save your device key securely in each tool’s settings. Your terminal stays connected after you quit.',
         enableAll: 'Enable All Tools',
         enabledAll: 'All Connected',
         connected: 'Connected',
         ready: 'Ready',
         cfgBtn: 'Inspect Config',
-        claudeSub: 'Native /v1/messages · Sticky cache ON',
-        codexSub: 'Native /v1/responses · CLI & Desktop shared (restart Codex to apply)',
-        wbSub: 'OpenAI-compatible / Chat Completions · WorkBuddy local models',
+        claudeSub: 'Automatic conversation caching',
+        codexSub: 'Shared by CLI and Desktop. Restart Codex to apply.',
+        wbSub: 'Add a custom model in your local settings',
         proTitle: 'Multi-Provider Routing & Snapshots',
         proSub: 'Switch between OneBridge Direct and BYOK providers with automatic snapshots.',
         proSwitch: 'Switch Active Route',
@@ -79,7 +79,7 @@ import exampleReceipt from './session-example.js';
         billingSub: 'New accounts receive trial credit · Top-up credits never expire',
         topupBtn: 'WeChat / Alipay QR Top-Up',
         devicesTitle: 'Machine Binding & Key Rotation',
-        devicesSub: 'Rotating updates 0600 local configs and revokes the old key automatically',
+        devicesSub: 'Rotation updates local settings and revokes the old key.',
         rotateBtn: 'Rotate Machine Key',
         mcpTitle: 'MCP Servers & Prompts',
         mcpSub: 'Manage local MCP servers in Pro Mode across Claude Code, Codex & WorkBuddy'
@@ -189,7 +189,7 @@ import exampleReceipt from './session-example.js';
                   <div><h3 class="font-heading font-bold text-base text-charcoal-950">Claude Code</h3><p class="text-xs text-charcoal-500 mt-1">${d.claudeSub}</p></div>
                   <span class="shrink-0 whitespace-nowrap px-2.5 py-1 rounded-full text-[11px] font-semibold ${isManaged('claude_code') ? 'bg-teal-50 text-tealcta-700 border border-teal-200/70' : 'bg-cream-100 text-charcoal-500'}">${isManaged('claude_code') ? d.connected : d.ready}</span>
                 </div>
-                <div data-config-path class="claude-well mt-auto rounded-xl px-3 py-2 min-w-0 font-mono text-[11px] text-charcoal-700 grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_auto] items-center gap-2"><span class="min-w-0 overflow-x-auto whitespace-nowrap">~/.claude/settings.json</span><span class="shrink-0 text-[10px] text-charcoal-400">0600</span></div>
+                <div data-config-path class="claude-well mt-auto rounded-xl px-3 py-2 min-w-0 font-mono text-[11px] text-charcoal-700 break-all">~/.claude/settings.json</div>
                 <div class="flex items-center justify-between pt-2 border-t border-cream-100">
                   <button id="d-cfg-claude" type="button" class="text-xs font-medium text-charcoal-500 hover:text-charcoal-950">${d.cfgBtn}</button>
                   <span class="text-[11px] font-medium text-charcoal-400">${state.lang === 'zh' ? '直连原生配置' : 'Native Config'}</span>
@@ -200,7 +200,7 @@ import exampleReceipt from './session-example.js';
                   <div><h3 class="font-heading font-bold text-base text-charcoal-950">Codex (CLI / Desktop)</h3><p class="text-xs text-charcoal-500 mt-1">${d.codexSub}</p></div>
                   <span class="shrink-0 whitespace-nowrap px-2.5 py-1 rounded-full text-[11px] font-semibold ${isManaged('codex_cli') ? 'bg-teal-50 text-tealcta-700 border border-teal-200/70' : 'bg-cream-100 text-charcoal-500'}">${isManaged('codex_cli') ? d.connected : d.ready}</span>
                 </div>
-                <div data-config-path class="claude-well mt-auto rounded-xl px-3 py-2 min-w-0 font-mono text-[11px] text-charcoal-700 grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_auto] items-center gap-2"><span class="min-w-0 overflow-x-auto whitespace-nowrap">~/.codex/config.toml</span><span class="shrink-0 text-[10px] text-charcoal-400">0600</span></div>
+                <div data-config-path class="claude-well mt-auto rounded-xl px-3 py-2 min-w-0 font-mono text-[11px] text-charcoal-700 break-all">~/.codex/config.toml</div>
                 <div class="flex items-center justify-between pt-2 border-t border-cream-100">
                   <button id="d-cfg-codex" type="button" class="text-xs font-medium text-charcoal-500 hover:text-charcoal-950">${d.cfgBtn}</button>
                   <span class="text-[11px] font-medium text-charcoal-400">${state.lang === 'zh' ? '直连原生配置' : 'Native Config'}</span>
@@ -211,7 +211,7 @@ import exampleReceipt from './session-example.js';
                   <div><h3 class="font-heading font-bold text-base text-charcoal-950">WorkBuddy</h3><p class="text-xs text-charcoal-500 mt-1">${d.wbSub}</p></div>
                   <span class="shrink-0 whitespace-nowrap px-2.5 py-1 rounded-full text-[11px] font-semibold ${isManaged('workbuddy') ? 'bg-teal-50 text-tealcta-700 border border-teal-200/70' : 'bg-cream-100 text-charcoal-500'}">${isManaged('workbuddy') ? d.connected : d.ready}</span>
                 </div>
-                <div data-config-path class="claude-well mt-auto rounded-xl px-3 py-2 min-w-0 font-mono text-[11px] text-charcoal-700 grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_auto] items-center gap-2"><span class="min-w-0 overflow-x-auto whitespace-nowrap">~/.workbuddy/models.json</span><span class="shrink-0 text-[10px] text-charcoal-400">0600</span></div>
+                <div data-config-path class="claude-well mt-auto rounded-xl px-3 py-2 min-w-0 font-mono text-[11px] text-charcoal-700 break-all">~/.workbuddy/models.json</div>
                 <div class="flex items-center justify-between pt-2 border-t border-cream-100">
                   <button id="d-cfg-wb" type="button" class="text-xs font-medium text-charcoal-500 hover:text-charcoal-950">${d.cfgBtn}</button>
                   <span class="text-[11px] font-medium text-charcoal-400">${state.lang === 'zh' ? '直连原生配置' : 'Native Config'}</span>
@@ -308,6 +308,24 @@ import exampleReceipt from './session-example.js';
                 </button>
               `).join('')}
             </nav>
+            ${preview ? `
+              <div data-preview-summary class="hidden md:block mt-auto space-y-3 pt-4 border-t border-cream-200">
+                <div class="claude-well rounded-2xl p-3 space-y-1">
+                  <div class="flex flex-wrap justify-between gap-1 text-xs text-charcoal-500">
+                    <span>${state.lang==='zh'?'可用余额':'Available balance'}</span>
+                    <span class="text-[11px]">${state.lang==='zh'?'示例':'Example'}</span>
+                  </div>
+                  <div class="font-mono text-xl font-bold tabular-nums text-charcoal-950">${money(state.snapshot.available)}</div>
+                  <div class="flex items-center gap-1.5 text-xs text-charcoal-700">
+                    <span class="h-2 w-2 shrink-0 rounded-full bg-tealcta-500"></span>
+                    ${state.lang==='zh'?'网关直连正常':'Gateway connected'}
+                  </div>
+                </div>
+                <div class="flex items-center justify-center gap-2 text-xs text-charcoal-500">
+                  <span class="font-semibold text-charcoal-950">${d.simple}</span>
+                  <span class="text-charcoal-400">/</span><span>${d.pro}</span>
+                </div>
+              </div>` : ''}
             <div class="window-account space-y-2.5 pt-4 border-t border-cream-200">
               <div class="flex items-center gap-1.5 text-[11px] text-charcoal-500 px-1"><i data-lucide="shield-check" class="w-3.5 h-3.5 text-tealcta-600 shrink-0"></i><span>${d.vaultBadge}</span></div>
               <button id="d-open-web" type="button" class="w-full py-2 px-3 rounded-xl btn-outline text-xs font-semibold flex items-center justify-center gap-1.5"><i data-lucide="external-link" class="w-3.5 h-3.5"></i>${d.openConsole}</button>
@@ -347,7 +365,7 @@ import exampleReceipt from './session-example.js';
       };
       const file={claude_code:'~/.claude/settings.json',codex_cli:'~/.codex/config.toml',workbuddy:'~/.workbuddy/models.json'}[tool];
       const box=document.getElementById('modal-box');
-      box.innerHTML=`<div class="px-6 py-5 border-b border-cream-200 flex items-center justify-between"><div class="font-heading text-base font-bold text-charcoal-950">${file}</div><button id="m-close" class="p-1.5 rounded-lg text-charcoal-400 hover:bg-cream-100" aria-label="Close"><i data-lucide="x" class="w-4 h-4"></i></button></div><div class="p-6"><pre class="p-4 rounded-2xl bg-charcoal-950 text-cream-50 font-mono text-xs overflow-x-auto leading-relaxed"></pre></div>`;
+      box.innerHTML=`<div class="px-6 py-5 border-b border-cream-200 flex items-center justify-between"><div class="font-heading text-base font-bold text-charcoal-950">${file}</div><button id="m-close" class="p-1.5 rounded-lg text-charcoal-400 hover:bg-cream-100" aria-label="Close"><i data-lucide="x" class="w-4 h-4"></i></button></div><div class="p-6"><pre class="dark-code p-4 rounded-2xl bg-charcoal-950 text-cream-50 font-mono text-xs overflow-x-auto leading-relaxed"></pre></div>`;
       box.querySelector('pre').textContent=examples[tool];document.getElementById('m-close').onclick=closeModal;document.getElementById('modal-overlay').classList.remove('hidden');window.lucide?.createIcons();
     }
     function closeModal(){document.getElementById('modal-overlay').classList.add('hidden');}

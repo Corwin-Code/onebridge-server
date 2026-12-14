@@ -44,7 +44,6 @@ async function asset(name, extension, bytes) {
 }
 
 await mkdir(assets, { recursive: true });
-await copyFile(join(here, "architecture.svg"), join(assets, "architecture.svg"));
 await buildWindow(join(assets,"window"));
 const consoleDir=join(assets,"console");
 await mkdir(consoleDir,{recursive:true});
@@ -148,7 +147,7 @@ function legalMain(kind, lang) {
     '<p class="prose-measure">' + words(kind + "Intro") + '</p><p class="text-sm text-charcoal-500">' +
     words("operator") + ' · ' + words("updated") + '</p></header>' + sections +
     '<article class="space-y-4"><h2 class="font-heading text-2xl font-bold">' + words("support") +
-    '</h2><a class="text-tealcta-700 underline" href="mailto:superagi.ai@gmail.com">superagi.ai@gmail.com</a></article></div></section></main>';
+    '</h2><p>superagi.ai@gmail.com</p><button type="button" id="legal-open-chat" class="text-tealcta-700 underline" data-portal-copy="chat">在线咨询</button></article></div></section></main>';
 }
 
 function legalPage(kind, lang) {

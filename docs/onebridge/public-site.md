@@ -19,11 +19,13 @@ node deploy/onebridge-site/build.mjs deploy/onebridge-site/dist
 python3 -B deploy/onebridge-site/verify.py --dir deploy/onebridge-site/dist
 ```
 
-构建复用原稿的布局、自定义样式、双语词典和 SVG。下载链接指向官网的下载中心，网关状态链接指向公开健康端点。首页以只读模式嵌入桌面客户端的同一窗口。工具场景展示三份 0600 配置，账单场景从审核过的公开样例读取用量，逐项展示八位小数的人民币费用。控制台、登录、注册分别位于 API 域名的 `/dashboard`、`/login`、`/register`。共用页脚直接链接至独立隐私政策、服务条款和公开价目。站点地图的条目和更新时间取自原稿，构建时统一域名。
+构建复用原稿的布局、自定义样式、双语词典和 SVG。下载链接指向官网的下载中心，网关状态仅作静态展示。首页以只读模式嵌入桌面客户端的同一窗口。工具场景展示三份原生配置路径。侧栏展示示例余额、连接状态和视图标识，账单场景从审核过的公开样例读取用量，逐项展示八位小数的人民币费用。控制台、登录、注册分别位于 API 域名的 `/dashboard`、`/login`、`/register`。共用页脚直接链接至独立隐私政策、服务条款和公开价目。站点地图的条目和更新时间取自原稿，构建时统一域名。
+
+首页、手册、合规页和页脚的在线咨询都打开共用抽屉。页脚进入视口时只隐藏悬浮按钮，邮件链接仅保留在页脚及抽屉内。发布前在 1280×800、1440×900 检查菜单、咨询入口、架构图和桌面预览，并核对下载页两种系统下三款工具的完整命令及复制结果。首页缓存节省示例只比较已命中输入的单价，与桌面示例采用相同的普通输入和缓存读取价格，不代表整笔账单折扣。
 
 首页与合规页沿用已验收的导航。自 1024px 起，顶栏单行平铺核心优势、客户端预览、透明价目，细竖线后接用户手册、下载中心。间距自 1280px 起由 20px 增至 28px。小于 1024px 时，右上角汉堡按钮打开包含相同五项的右侧抽屉，支持 Escape、关闭按钮和点击遮罩。常见问题保留在首页正文，下载页与手册沿用各自原稿的页眉。仅已登录用户看到顶栏控制台，访客看到登录和注册。网关状态位于页脚。真实发信、OAuth 授权、下载发行与商业可用性各自有独立的验收依据。新增合资格活动的默认赠额为 ¥5.00，等于 500,000,000 个赠额单位，仅用于站内技术验证、不可提现。[邀请试点运行手册](invitation-runbook.md)
 
-官网、手册、下载、价目和法律页面共用两层页脚。发布时在 1080×800、1440×900 和 390×844 检查版权单行、邮箱与 GitHub 图标对齐，并在同一宽度往返切换两种桌面示例，核对窗口高度一致。官网内嵌预览按当前宽度和语言为两个面板预留共同高度，至少 420px。
+官网、手册、下载、价目和法律页面共用两层页脚。发布时在 1080×800、1440×900 和 390×844 检查版权单行、邮件图标对齐，并确保页脚咨询和邮件入口不受悬浮按钮遮挡，并在同一宽度往返切换两种桌面示例，核对窗口高度一致。官网内嵌预览按当前宽度和语言为两个面板预留共同高度，至少 420px。
 
 托管控制台直接使用现有用户和管理员鉴权。老版本前端调用管理员部署确认接口时得到 `required: false`。发布验收覆盖普通用户及管理员的 Google OAuth 登录、管理接口角色隔离及控制台直达。
 
@@ -34,7 +36,8 @@ python3 -B deploy/onebridge-site/verify.py --dir deploy/onebridge-site/dist
 ```sh
 node deploy/onebridge-site/visual-verify.mjs --reference "$APPROVED_HTML" --target https://onebridge.site/ --browser "$CHROME_BIN" --out "$PRIVATE_CAPTURE_DIR"
 node deploy/onebridge-site/interaction-test.mjs --target https://onebridge.site/ --browser "$CHROME_BIN"
-node deploy/onebridge-site/navigation-test.mjs --dir "$SITE_DIST" --browser "$CHROME_BIN"
+node deploy/onebridge-site/navigation-test.mjs --dir "$SITE_DIST" --browser "$CHROME_BIN" --screenshots "$PRIVATE_CAPTURE_DIR/navigation"
+node deploy/onebridge-site/session-frame-test.mjs --dir backend/internal/web/dist --browser "$CHROME_BIN"
 python3 -B deploy/onebridge-site/verify.py --live --dir deploy/onebridge-site/dist
 ```
 
@@ -77,9 +80,9 @@ node deploy/onebridge-site/compare-surfaces.cjs --site "$SITE_DIST" --desktop "$
 ## 账户、价格与下载
 
 - 官网和 API 域名的首页与合规页均应直接返回 200。旧入口 `/home` 永久跳转至官网。官网的 `/guide`、`/pricing`、`/downloads` 提供双语内容。
-- 官网向 API 域名的专属会话页面询问登录状态。仅该页面允许官网嵌入，仅向来源匹配的父窗口返回布尔值。账户详情、设备密钥和会话令牌始终留在 API 域名。首屏及等待登录状态时，主按钮进入控制台。收到访客状态后才显示登录与注册入口。
+- 官网向 API 域名的专属会话页面询问登录状态。仅该页面允许官网嵌入，只向来源匹配的父窗口发送登录状态。账号菜单另用专用消息通道请求昵称和邮箱。未设置昵称时显示邮箱前缀，设备密钥和会话令牌始终留在 API 域名。首屏及等待登录状态时，主按钮进入控制台。收到访客状态后才显示登录与注册入口。
 - 发布前用 `session-frame-test.mjs` 加载 Vue 生产构建的 `/session-status.html`。检查访客、会员和令牌过期后续期三种情况，确认该页只加载同源会话脚本。其 CSP 禁止样式与外站脚本，HTTP 客户端须独立打包，避免引入控制台样式或支付 SDK。
-- 注册首先读取服务端支持的登录方式。邮箱验证、注册开放策略、邀请码、频率限制与已开启的 TOTP 共同生效。账号资料和安全偏好沿用已登录控制台的个人设置页。
+- 注册首先读取服务端支持的登录方式。邮箱验证、注册开放策略、邀请码、频率限制与已开启的 TOTP 共同生效。账号资料和安全偏好在控制台「账号与安全」内编辑。
 - `reference-prices.json` 保存按采购目录两倍换算的人民币参考报价。运维私有记录保存获价时间、计价单位和分组限制。首页估算器只纳入目录和单价均有核验记录的型号。仅有价格的型号在完整价目表列为规划参考。可用模型、真实结算与逐笔账单使用实际开通线路的不可变价目。只有报价而缺少用量回执的线路须继续暂停。
 - 签名 DMG 和经过 Authenticode 验证的 NSIS 安装程序 经对应系统安装、签名、公证（macOS）与 SHA-256 复核后，原子放入站点卷的 `installers/OneBridge-macOS-universal.dmg` 或 `installers/OneBridge-windows-x64.exe`。在同目录最后原子替换 `manifest.json`，以完整下载路径为键记录已签名文件的 `sha256` 和字节数 `bytes`。页面核对文件存在、字节数和下载响应头才开放该系统入口。签名包就绪前显示网页控制台和手动接入指南。WorkBuddy 安装入口指向官网的稳定下载页。工具安装入口来自各工具官方文档与包管理器。下载页以系统切换联动三种工具的安装说明。Claude Code 说明区依次提供 Claude 桌面端官方下载入口和手册第 5 节的 Developer Mode 配置指南。发布前从 [Claude 官方下载页](https://claude.com/download) 和 [Homebrew 桌面应用条目](https://formulae.brew.sh/cask/claude) 核对链接。
 - 透明账单支持按订单登记发票。实付净额超过 50,000 分且已结算的无争议订单可提交一次。退款变动转入复核。开票服务接入后由适配器回填真实开具凭据和文件，仅原订单所有者可查看、下载。其他开票问题可经支持邮箱处理。

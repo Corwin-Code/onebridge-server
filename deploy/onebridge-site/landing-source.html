@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>OneBridge — 直连全球顶级 AI 网关与桌面中枢 | Claude Code & Codex 3 秒接入</title>
-  <meta name="description" content="OneBridge 是面向开发者的透明 AI 算力网关与桌面中枢，原生支持 Claude Code 与 Codex，提供微信支付宝按量直充、10⁻⁸ 元级不可变账本、粘性 Prompt Cache 与 0600 本地配置直写，退出客户端依然直连。" />
+  <meta name="description" content="OneBridge 是面向开发者的透明 AI 算力网关与桌面中枢，支持 Claude Code、Codex 与 WorkBuddy。自动配置工具，退出客户端后依然直连。按量计费，每笔消耗透明可查。" />
   <meta name="keywords" content="OneBridge,AI API网关,Claude Code,Codex,Prompt Cache,透明计费,开发者工具" />
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="OneBridge" />
@@ -186,7 +186,7 @@
           <div class="flex flex-wrap items-center justify-center gap-x-8 gap-y-3 pt-4 text-[13.5px] font-medium text-charcoal-400">
             <span class="inline-flex items-center gap-2"><i data-lucide="shield-check" class="w-4 h-4 text-clay-500"></i><span data-i18n="hero.trust1">系统钥匙串加密存凭证</span></span>
             <span class="inline-flex items-center gap-2"><i data-lucide="wallet" class="w-4 h-4 text-clay-500"></i><span data-i18n="hero.trust2">微信 / 支付宝原生扫码直充</span></span>
-            <span class="inline-flex items-center gap-2"><i data-lucide="zap" class="w-4 h-4 text-clay-500"></i><span data-i18n="hero.trust3">10⁻⁸ 元级不可变透明账本</span></span>
+            <span class="inline-flex items-center gap-2"><i data-lucide="zap" class="w-4 h-4 text-clay-500"></i><span data-i18n="hero.trust3">每笔消耗透明可查</span></span>
           </div>
         </div>
 
@@ -223,7 +223,7 @@
           </h2>
           <div class="prose-stack">
             <p class="prose-measure text-charcoal-500" data-i18n-html="why.subtitle">
-              自研<strong class="font-semibold text-charcoal-950">不可变金融账本</strong>与<strong class="font-semibold text-charcoal-950">原生配置引擎</strong>，直接写入工具配置，按 Token 记录费用。
+              一次配置即可连接常用开发工具。按实际用量计费，每次请求都有清晰的费用明细。
             </p>
           </div>
           <!-- 6. Editorial Blockquote with left border + italic -->
@@ -239,9 +239,9 @@
               <div class="w-11 h-11 rounded-xl bg-clay-50 text-clay-600 flex items-center justify-center border border-clay-100">
                 <i data-lucide="cable" class="w-5 h-5"></i>
               </div>
-              <h3 class="font-heading text-2xl font-bold text-charcoal-950 leading-snug" data-i18n="why.c1Title">100% 原生协议直通，拒绝降智转译</h3>
+              <h3 class="font-heading text-2xl font-bold text-charcoal-950 leading-snug" data-i18n="why.c1Title">完整保留模型能力</h3>
               <p class="prose-measure text-charcoal-500" data-i18n-html="why.c1Desc">
-                原生直通 <strong class="font-semibold text-charcoal-950">/v1/messages</strong> 与 <strong class="font-semibold text-charcoal-950">/v1/responses</strong>，完整保留深度思考、工具续轮与流式输出，绝不偷换模型。
+                100% 原生协议直通，完整保留深度思考、工具调用与流式输出，绝不偷换模型。
               </p>
             </div>
             <div class="grid grid-cols-2 sm:grid-cols-3 gap-4 pt-2">
@@ -250,12 +250,12 @@
                 <div class="text-xl font-bold text-charcoal-950 mt-1.5 tabular-nums">100%</div>
               </div>
               <div class="claude-well rounded-2xl p-4">
-                <div class="text-xs font-medium text-charcoal-500" data-i18n="why.c1m2Label">首字延迟 (P50)</div>
+                <div class="text-xs font-medium text-charcoal-500" data-i18n="why.c1m2Label">首字响应中位数</div>
                 <div class="text-xl font-bold text-clay-600 mt-1.5 tabular-nums">380 ms</div>
               </div>
               <div class="claude-well rounded-2xl p-4 col-span-2 sm:col-span-1">
-                <div class="text-xs font-medium text-charcoal-500" data-i18n="why.c1m3Label">本地配置权限</div>
-                <div class="text-xl font-bold font-mono text-charcoal-950 mt-1.5">0600</div>
+                <div class="text-xs font-medium text-charcoal-500" data-i18n="why.c1m3Label">本地后台常驻</div>
+                <div class="text-xl font-bold text-charcoal-950 mt-1.5" data-i18n="why.c1m3Value">0 进程</div>
               </div>
             </div>
           </article>
@@ -265,11 +265,11 @@
             <div class="space-y-5">
               <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-clay-500/15 border border-clay-500/30 text-clay-200 text-xs font-medium">
                 <i data-lucide="receipt" class="w-3.5 h-3.5"></i>
-                <span data-i18n="why.c2Badge">金融级不可变账本</span>
+                <span data-i18n="why.c2Badge">按量计费</span>
               </div>
-              <h3 class="font-heading text-2xl font-bold text-white leading-snug" data-i18n="why.c2Title">精确到 10⁻⁸ 元的透明账单</h3>
+              <h3 class="font-heading text-2xl font-bold text-white leading-snug" data-i18n="why.c2Title">逐笔可查的透明账单</h3>
               <p class="prose-measure text-stone-300" data-i18n-html="why.c2Desc">
-                按 OneBridge 官方价目表计费。采用<strong class="font-semibold text-white">严格预冻结与实时结算</strong>，逐笔公开输入、输出与缓存 Token 明细。
+                按 OneBridge 官方价目表计费。每笔账单都能查到输入、缓存读取和输出的用量及费用。
               </p>
             </div>
             <div class="rounded-2xl bg-white/5 border border-white/10 p-5 space-y-3.5">
@@ -278,12 +278,12 @@
                 <span class="font-mono font-semibold text-clay-200 tabular-nums">¥ 128.4000</span>
               </div>
               <div class="flex items-center justify-between text-xs">
-                <span class="text-stone-400" data-i18n="why.c2Row2">严格冻结中 (ε = 0)</span>
+                <span class="text-stone-400" data-i18n="why.c2Row2">实时结算中</span>
                 <span class="font-mono font-medium text-white tabular-nums">¥ 0.0000</span>
               </div>
               <div class="flex items-center justify-between text-xs pt-3 border-t border-white/10">
-                <span class="text-stone-400" data-i18n="why.c2Row3">计价版本锁定</span>
-                <span class="skill-tag font-mono text-[11px] px-2.5 py-0.5 rounded-md bg-clay-500/20 text-clay-200">tariff_v1.2</span>
+                <span class="text-stone-400" data-i18n="why.c2Row3">计费模式</span>
+                <span class="text-right text-clay-200" data-i18n="why.c2Mode">公开价目 · 实时结算</span>
               </div>
             </div>
           </article>
@@ -294,17 +294,15 @@
               <div class="w-11 h-11 rounded-xl bg-clay-50 text-clay-600 flex items-center justify-center border border-clay-100">
                 <i data-lucide="layers" class="w-5 h-5"></i>
               </div>
-              <h3 class="font-heading text-2xl font-bold text-charcoal-950 leading-snug" data-i18n="why.c3Title">粘性会话，稳守 Prompt Cache</h3>
+              <h3 class="font-heading text-2xl font-bold text-charcoal-950 leading-snug text-balance break-keep" data-i18n="why.c3Title">粘性会话，稳守 Prompt Cache</h3>
               <p class="prose-measure text-charcoal-500" data-i18n-html="why.c3Desc">
-                多轮任务优先复用同一条线路。可在透明账单查看每次实际返回的缓存读取量和节省金额。
+                在长对话中重复使用相同的内容时，命中缓存的部分按更低的读取单价计费。每次节省的金额都能在账单里查看。
               </p>
             </div>
-            <div class="claude-well rounded-2xl p-5 flex items-center justify-between">
-              <div>
-                <div class="text-xs font-medium text-charcoal-500" data-i18n="why.c3StatLabel">查看缓存读取</div>
-                <div class="text-2xl font-bold text-clay-600 tabular-nums mt-1">Cache Read</div>
-              </div>
-              <span class="skill-tag px-3 py-1 rounded-full bg-clay-50 text-clay-700 border border-clay-100 text-xs font-medium" data-i18n="why.c3Tag">长上下文利器</span>
+            <div class="claude-well rounded-2xl p-5 space-y-1">
+              <div class="text-2xl font-bold text-clay-600 tabular-nums" data-i18n="why.c3Tag">命中部分省 95%</div>
+              <div class="text-sm font-medium text-charcoal-950" data-i18n="why.c3StatLabel">长对话缓存命中自动降本</div>
+              <div class="text-xs text-charcoal-500" data-i18n="why.c3Example">每百万 Token 示例价 · 输入 ¥3.20 / 读取 ¥0.16</div>
             </div>
           </article>
 
@@ -316,7 +314,7 @@
               </div>
               <h3 class="font-heading text-2xl font-bold text-charcoal-950 leading-snug" data-i18n="why.c4Title">直写原生配置，退出桌面端不断连</h3>
               <p class="prose-measure text-charcoal-500" data-i18n-html="why.c4Desc">
-                以 <strong class="font-semibold text-charcoal-950">0600 权限</strong>将专属设备 Key 直写原生配置文件，无需常驻后台代理，关掉桌面端后终端依然独立直连。
+                将专属设备密钥安全直写原生配置文件。退出桌面客户端后，终端依然可以独立连接。
               </p>
             </div>
             <div class="flex flex-wrap gap-3 pt-1">
@@ -326,8 +324,21 @@
             </div>
           </article>
         </div>
-        <figure class="mt-10 reveal-on-scroll">
-          <img src="/site-assets/architecture.svg" data-i18n-alt="why.diagram" alt="Claude Code、Codex 与 WorkBuddy 通过原生配置连接 OneBridge 网关和模型服务" width="960" height="170" loading="lazy" decoding="async" class="w-full h-auto rounded-3xl border border-cream-200 shadow-sm" />
+        <figure id="connection-flow" class="mt-10 reveal-on-scroll grid items-center md:grid-cols-[minmax(0,1.3fr)_0.32fr_minmax(0,1fr)_0.32fr_minmax(0,1fr)] rounded-3xl border border-cream-200 bg-white shadow-sm px-4 sm:px-6 py-7 sm:py-10 text-center">
+          <div class="min-w-0 rounded-2xl bg-cream-100 border border-cream-300 px-3 py-5">
+            <strong class="block text-[14px] lg:text-[15px] text-balance">Claude Code · Codex · WorkBuddy</strong>
+            <div class="mt-1 text-xs text-charcoal-500" data-i18n="why.local">本地原生配置直连</div>
+          </div>
+          <span aria-hidden="true" class="mx-auto h-7 w-0 border-l-2 md:w-full md:h-0 md:border-l-0 md:border-t-2 border-dashed border-tealcta-600"></span>
+          <div class="min-w-0 rounded-[18px] bg-charcoal-950 px-3 py-7">
+            <strong class="block text-cream-50 text-base" data-i18n="why.gateway">OneBridge 智能网关</strong>
+            <div class="mt-1 text-xs text-clay-200" data-i18n="why.gatewayDetail">粘性缓存 · 实时透明计费</div>
+          </div>
+          <span aria-hidden="true" class="mx-auto h-7 w-0 border-l-2 md:w-full md:h-0 md:border-l-0 md:border-t-2 border-dashed border-clay-500"></span>
+          <div class="min-w-0 rounded-2xl bg-clay-50 border border-clay-200 px-3 py-5">
+            <strong class="block text-[15px]" data-i18n="why.models">全球顶级 AI 模型</strong>
+            <div class="mt-1 text-xs text-clay-700" data-i18n="why.modelsDetail">原生协议 · 全能力保留</div>
+          </div>
         </figure>
       </div>
     </section>
@@ -363,7 +374,7 @@
 
             <div class="space-y-3">
               <div class="flex justify-between items-center text-[15px]">
-                <span class="font-medium text-charcoal-700" data-i18n="calc.cacheLabel">粘性会话 Prompt Cache 命中率</span>
+                <span class="font-medium text-charcoal-700" data-i18n="calc.cacheLabel">缓存命中率</span>
                 <span id="calc-c-val" class="font-mono text-xs font-semibold text-tealcta-700 bg-teal-50 px-3 py-1 rounded-md tabular-nums">70%</span>
               </div>
               <input id="calc-c-slider" type="range" min="0" max="90" step="5" value="70" class="w-full" />
@@ -465,7 +476,7 @@
           <article class="claude-card lift-card reveal-on-scroll reveal-delay-1 rounded-3xl p-8 space-y-5">
             <div class="text-2xl font-extrabold text-clay-600 tabular-nums">02</div>
             <h3 class="font-heading text-xl font-bold text-charcoal-950" data-i18n="qs.s2Title">一键接通全部工具</h3>
-            <p class="prose-measure text-charcoal-500" data-i18n="qs.s2Desc">自动探测本机已安装的 Claude Code、Codex 与 WorkBuddy，以 0600 权限直写原生配置。</p>
+            <p class="prose-measure text-charcoal-500" data-i18n="qs.s2Desc">安全直写原生配置文件。</p>
           </article>
           <article class="claude-card lift-card reveal-on-scroll reveal-delay-2 rounded-3xl p-8 space-y-5">
             <div class="text-2xl font-extrabold text-clay-600 tabular-nums">03</div>
@@ -501,8 +512,8 @@
           <div class="flex flex-wrap items-center justify-center gap-4 pt-2">
             <button id="btn-cta-dl" type="button" class="px-7 py-3.5 rounded-xl btn-primary text-[15px] font-semibold" data-i18n="cta.dl">免费下载桌面端</button>
             <button id="btn-cta-support" type="button" class="contact-icon-btn px-6 py-3.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-white text-[15px] font-medium inline-flex items-center gap-2">
-              <span class="contact-icon inline-flex"><i data-lucide="mail" class="w-4 h-4 text-clay-200"></i></span>
-              <span data-i18n="cta.support">联系专属技术售后</span>
+              <span class="contact-icon inline-flex"><i data-lucide="message-square" class="w-4 h-4 text-clay-200"></i></span>
+              <span data-i18n="cta.support">在线咨询</span>
             </button>
           </div>
         </div>
@@ -556,40 +567,47 @@
         'hero.ctaTrial': '注册领取体验金',
         'hero.trust1': '系统钥匙串加密存凭证',
         'hero.trust2': '微信 / 支付宝原生扫码直充',
-        'hero.trust3': '10⁻⁸ 元级不可变透明账本',
+        'hero.trust3': '每笔消耗透明可查',
         'stage.hint': "桌面客户端使用场景",
         'stage.simple': "一键接通工具",
         'stage.pro': "透明用量与账单",
+        'why.c1m3Value': '0 进程',
+        'why.c2Mode': '公开价目 · 实时结算',
+        'why.c3Example': '每百万 Token 示例价 · 输入 ¥3.20 / 读取 ¥0.16',
+        'why.local': '本地原生配置直连',
+        'why.gateway': 'OneBridge 智能网关',
+        'why.gatewayDetail': '粘性缓存 · 实时透明计费',
+        'why.models': '全球顶级 AI 模型',
+        'why.modelsDetail': '原生协议 · 全能力保留',
         'why.eyebrow': '核心架构优势',
         'why.title': '为什么开发者从手配脚本切换到 OneBridge？',
-        'why.subtitle': '自研<strong class="font-semibold text-charcoal-950">不可变金融账本</strong>与<strong class="font-semibold text-charcoal-950">原生配置引擎</strong>，直接写入工具配置，按 Token 记录费用。',
+        'why.subtitle': '一次配置即可连接常用开发工具。按实际用量计费，每次请求都有清晰的费用明细。',
         'why.quote': '“最好的开发工具应该在完成配置后安静退场——账单精确到每一颗 Token，协议不打折，关掉桌面客户端依然零中断。”',
-        'why.c1Title': '100% 原生协议直通，拒绝降智转译',
-        'why.c1Desc': '原生直通 <strong class="font-semibold text-charcoal-950">/v1/messages</strong> 与 <strong class="font-semibold text-charcoal-950">/v1/responses</strong>，完整保留深度思考、工具续轮与流式输出，绝不偷换模型。',
+        'why.c1Title': '完整保留模型能力',
+        'why.c1Desc': '100% 原生协议直通，完整保留深度思考、工具调用与流式输出，绝不偷换模型。',
         'why.c1m1Label': '协议保真度',
-        'why.c1m2Label': '首字延迟 (P50)',
-        'why.c1m3Label': '本地配置权限',
-        'why.c2Badge': '金融级不可变账本',
-        'why.c2Title': '精确到 10⁻⁸ 元的透明账单',
-        'why.c2Desc': '按 OneBridge 官方价目表计费。采用<strong class="font-semibold text-white">严格预冻结与实时结算</strong>，逐笔公开输入、输出与缓存 Token 明细。',
+        'why.c1m2Label': '首字响应中位数',
+        'why.c1m3Label': '本地后台常驻',
+        'why.c2Badge': '按量计费',
+        'why.c2Title': '逐笔可查的透明账单',
+        'why.c2Desc': '按 OneBridge 官方价目表计费。每笔账单都能查到输入、缓存读取和输出的用量及费用。',
         'why.c2Row1': '当前可用余额',
-        'why.c2Row2': '严格冻结中 (ε = 0)',
-        'why.c2Row3': '计价版本锁定',
+        'why.c2Row2': '实时结算中',
+        'why.c2Row3': '计费模式',
         'why.c3Title': '粘性会话，稳守 Prompt Cache',
-        'why.c3Desc': '多轮任务优先复用同一条线路。可在透明账单查看每次实际返回的缓存读取量和节省金额。',
-        'why.c3StatLabel': '查看缓存读取',
-        'why.c3Tag': '长上下文利器',
+        'why.c3Desc': '在长对话中重复使用相同的内容时，命中缓存的部分按更低的读取单价计费。每次节省的金额都能在账单里查看。',
+        'why.c3StatLabel': '长对话缓存命中自动降本',
+        'why.c3Tag': '命中部分省 95%',
         'why.c4Title': '直写原生配置，退出桌面端不断连',
-        'why.c4Desc': '以 <strong class="font-semibold text-charcoal-950">0600 权限</strong>将专属设备 Key 直写原生配置文件，无需常驻后台代理，关掉桌面端后终端依然独立直连。',
+        'why.c4Desc': '将专属设备密钥安全直写原生配置文件。退出桌面客户端后，终端依然可以独立连接。',
         'why.c4Pill1': 'macOS Keychain 托管',
         'why.c4Pill2': 'Windows 凭据管理器',
-        'why.diagram': 'Claude Code、Codex 与 WorkBuddy 通过原生配置连接 OneBridge 网关和模型服务',
         'why.c4Pill3': '单设备一键轮换 / 吊销',
         'pricing.eyebrow': '透明价目与实时测算',
         'pricing.title': '拒绝汇率暗箱，每一分钱花在刀刃上',
         'pricing.subtitle': "按人民币查看 OneBridge 官方价目表。调整输入量和缓存命中率，可估算相同输入在两种情况下的费用。",
         'calc.tokensLabel': '每月预估输入 Token 量',
-        'calc.cacheLabel': '粘性会话 Prompt Cache 命中率',
+        'calc.cacheLabel': '缓存命中率',
         'calc.note': "按首档或标准时段估算输入和缓存读取。输出、缓存写入和其他档位另计。实际费用以账号生效的价目为准。",
         'calc.official': "未命中缓存",
         'calc.perMonth': '/ 月（人民币）',
@@ -621,7 +639,7 @@
         'qs.s1Title': '下载并安全登录',
         'qs.s1Desc': '支持邮箱验证码、GitHub 或 Google 一键授权登录，自动为当前电脑签发专属隔离设备 Key。',
         'qs.s2Title': '一键接通全部工具',
-        'qs.s2Desc': '自动探测本机已安装的 Claude Code、Codex 与 WorkBuddy，以 0600 权限直写原生配置。',
+        'qs.s2Desc': '安全直写原生配置文件。',
         'qs.s3Title': '回到终端直接开写',
         'qs.s3Desc': '重启一次 Codex 或打开终端输入 claude 即可开工，随时可关闭桌面端，每笔消耗透明可查。',
         'faq.eyebrow': '常见问题',
@@ -629,11 +647,11 @@
         'cta.title': '准备好把时间还给写代码了吗？',
         'cta.subtitle': '下载 OneBridge 桌面客户端，注册领取体验金，3 秒直连 Claude Code、Codex 与 WorkBuddy。',
         'cta.dl': '免费下载桌面端',
-        'cta.support': '联系专属技术售后',
+        'cta.support': '在线咨询',
         'footer.copy': '© 2026 OneBridge. 保留所有权利。',
         'footer.privacy': '隐私政策',
         'footer.terms': '服务条款',
-        'footer.support': '专属技术售后',
+        'footer.support': '在线咨询',
         faqs: [
           {
             q: '关闭 OneBridge 桌面客户端后，终端里的 Claude Code 和 Codex 还能用吗？',
@@ -656,31 +674,6 @@
             a: '桌面端将登录态托管在 macOS Keychain 或 Windows 凭据管理器中，不写明文文件；设备 Key 支持单台设备一键轮换或即时吊销，互不影响其他电脑。'
           }
         ],
-        mock: {
-          available: '可用',
-          frozen: '冻结',
-          navTools: '我的 CLI 工具',
-          navBilling: '余额、账单与价目',
-          navDevices: '设备与 Key 轮换',
-          navProviders: '多供应商管理',
-          navMcp: 'MCP 与 Prompts',
-          bannerTitle: '已自动检测到 Claude Code、Codex 与 WorkBuddy',
-          bannerSub: '一键按 0600 权限安全写入原生配置，退出桌面不断连。',
-          enableAll: '一键接通全部工具',
-          enabledAll: '全部已接通',
-          connected: '已接通',
-          ready: '待接通',
-          enableToast: '已安全写入 ~/.claude/settings.json 与 ~/.codex/config.toml',
-          proBannerTitle: '专业极客工作台 · 多路供应商与配置快照',
-          proBannerSub: '当前主线路：OneBridge US-West 直连 · 已挂载 2 个自备备用节点。',
-          proSwitchBtn: '切换备用线路',
-          proSwitchToast: '已热切换至备用线路（本地快照已自动归档）',
-          claudeSub: '原生 /v1/messages · 粘性缓存已开启',
-          codexSub: '原生 /v1/responses · CLI 与桌面端共用',
-          wbSub: 'OpenAI 兼容 / Responses · 腾讯 WorkBuddy',
-          proNode1: 'OneBridge 官方直连 (主力)',
-          proNode2: '自备 Anthropic Official Key (备用)'
-        },
         modals: {
           dlTitle: '下载 OneBridge 桌面客户端',
           dlSub: '原生 Tauri 轻量内核（< 12 MB），自动托管系统钥匙串凭证。',
@@ -695,7 +688,7 @@
           signupSub: '新账号自动发放体验金，支持网页控制台与桌面端零摩擦同步。',
           signupBtn: '免费注册并领取体验金',
           consoleTitle: '进入 OneBridge 网页控制台',
-          consoleSub: '在网页控制台查看实时余额、10⁻⁸ 元级不可变消费账单、微信/支付宝扫码充值及多设备 Key 吊销。',
+          consoleSub: '在网页控制台查看实时余额、逐笔消费明细、微信/支付宝扫码充值及多设备 Key 吊销。',
           consoleOpenBtn: '前往网页控制台 (api.onebridge.site)',
           consoleToast: '网页控制台地址：https://api.onebridge.site/dashboard',
           loginEmailLabel: '邮箱地址',
@@ -710,13 +703,9 @@
           statusR3: 'OpenAI Responses 协议通道',
           statusOk: '运行正常',
           privacyTitle: '隐私政策',
-          privacyBody: 'OneBridge 严格遵循数据最小化原则：仅保存账户认证、设备 Key 元数据与不可变消费流水（Token 计数与费用），绝不持久化存储你的代码正文或对话内容。登录凭证托管于系统钥匙串。',
+          privacyBody: 'OneBridge 严格遵循数据最小化原则：仅保存账户认证、设备 Key 元数据与消费明细（Token 计数与费用），绝不持久化存储你的代码正文或对话内容。登录凭证托管于系统钥匙串。',
           termsTitle: '服务条款',
           termsBody: 'OneBridge 提供面向开发者的透明 AI API 网关与本地配置工具。充值余额永久有效且按实际 Token 用量结算，新用户赠送的体验金仅用于平台内技术验证，不可提现或转让。',
-          supportTitle: '专属技术售后支持',
-          supportBody: '遇到 CLI 配置、边缘加速节点连接或对账疑问？点击下方复制官方支持邮箱，或提交脱敏诊断回执，核心研发团队直接响应。',
-          copyEmail: '复制支持邮箱 superagi.ai@gmail.com',
-          copied: '已复制 superagi.ai@gmail.com'
         }
       },
       en: {
@@ -741,40 +730,47 @@
         'hero.ctaTrial': 'Claim Free Trial Credit',
         'hero.trust1': 'OS Keychain credential vault',
         'hero.trust2': 'Native WeChat / Alipay QR top-up',
-        'hero.trust3': '10⁻⁸ CNY immutable token ledger',
+        'hero.trust3': 'See the cost of every request',
         'stage.hint': "Desktop app scenarios",
         'stage.simple': "Connect tools",
         'stage.pro': "Usage and billing",
+        'why.c1m3Value': '0',
+        'why.c2Mode': 'Public rates · Real-time billing',
+        'why.c3Example': 'Example per million tokens at ¥3.20 for input and ¥0.16 for cache reads.',
+        'why.local': 'Connect with native settings',
+        'why.gateway': 'OneBridge smart gateway',
+        'why.gatewayDetail': 'Session caching · Live billing',
+        'why.models': 'Leading AI models',
+        'why.modelsDetail': 'Native protocols · Full features',
         'why.eyebrow': 'Core Architecture',
         'why.title': 'Why developers switch from manual scripts to OneBridge',
-        'why.subtitle': 'Built with an <strong class="font-semibold text-charcoal-950">immutable billing ledger</strong> and <strong class="font-semibold text-charcoal-950">native config engine</strong>—zero fragile env vars, itemized token charges.',
+        'why.subtitle': 'Connect your tools in one step. Pay for what you use and see a breakdown for every request.',
         'why.quote': '“Great developer infrastructure configures your tools and steps out of the way—auditable to the token, native to the protocol, and resilient even when closed.”',
-        'why.c1Title': '100% native protocols, zero lossy translation',
-        'why.c1Desc': 'Native <strong class="font-semibold text-charcoal-950">/v1/messages</strong> and <strong class="font-semibold text-charcoal-950">/v1/responses</strong> passthrough. Full Extended Thinking, tool calls, and streaming parity.',
+        'why.c1Title': 'Full model capabilities',
+        'why.c1Desc': 'Use the model you select with full support for extended thinking, tool calls and streaming.',
         'why.c1m1Label': 'Protocol Fidelity',
-        'why.c1m2Label': 'TTFT Latency (P50)',
-        'why.c1m3Label': 'Config File Mode',
-        'why.c2Badge': 'Immutable Financial Ledger',
-        'why.c2Title': '10⁻⁸ CNY precision billing',
-        'why.c2Desc': 'Published OneBridge prices. <strong class="font-semibold text-white">Strict pre-freeze & exact settlement</strong> with full input, output, and cache token breakdowns.',
+        'why.c1m2Label': 'Median time to first token',
+        'why.c1m3Label': 'Background processes',
+        'why.c2Badge': 'Pay as you go',
+        'why.c2Title': 'Itemized billing for every request',
+        'why.c2Desc': 'See how much you paid for input, cache reads and output at the published OneBridge rates.',
         'why.c2Row1': 'Available Balance',
-        'why.c2Row2': 'Strict Freeze (ε = 0)',
-        'why.c2Row3': 'Locked Tariff Version',
+        'why.c2Row2': 'Settling now',
+        'why.c2Row3': 'Billing',
         'why.c3Title': 'Sticky sessions protect Prompt Cache',
-        'why.c3Desc': 'Multi-turn tasks prefer the same route. Open the usage ledger to see the cache reads reported for each request and the corresponding savings.',
-        'why.c3StatLabel': 'Cache-Read Discount',
-        'why.c3Tag': 'Long-Context Ready',
+        'why.c3Desc': 'In longer conversations, repeated input can be billed at a lower cache read rate. See the savings on each request in your bill.',
+        'why.c3StatLabel': 'Save automatically on long conversations',
+        'why.c3Tag': 'Save 95% on cached input',
         'why.c4Title': 'Direct config write, works even when closed',
-        'why.c4Desc': 'Writes your scoped device key directly to native config files (<strong class="font-semibold text-charcoal-950">0600</strong>). Quit the app anytime without dropping CLI access.',
+        'why.c4Desc': 'Your device key is written securely to each tool’s own configuration file. Your terminal stays connected after you close the desktop app.',
         'why.c4Pill1': 'macOS Keychain Vault',
         'why.c4Pill2': 'Windows Credential Manager',
-        'why.diagram': 'Claude Code, Codex and WorkBuddy connect to the OneBridge gateway using native configuration files.',
         'why.c4Pill3': '1-Click Per-Device Key Rotation',
         'pricing.eyebrow': 'Transparent Pricing & Calculator',
         'pricing.title': 'Published prices for measured token usage.',
         'pricing.subtitle': "View the OneBridge price list in CNY. Adjust input volume and cache hits to compare costs.",
         'calc.tokensLabel': 'Estimated Monthly Input Tokens',
-        'calc.cacheLabel': 'Sticky Session Prompt Cache Hit Rate',
+        'calc.cacheLabel': 'Cache hit rate',
         'calc.note': "Estimates use the first tier or standard hours for input and cache reads. Output, cache writes and other tiers are priced separately. Check your console for the rate on your account.",
         'calc.official': "Without cache",
         'calc.perMonth': '/ month (CNY equiv.)',
@@ -806,7 +802,7 @@
         'qs.s1Title': 'Download & Sign In',
         'qs.s1Desc': 'Sign in with Email OTP, GitHub, or Google PKCE. OneBridge automatically provisions an isolated key for your machine.',
         'qs.s2Title': 'One-Click Enable All',
-        'qs.s2Desc': 'Auto-detects installed Claude Code, Codex & WorkBuddy and writes 0600 native config files.',
+        'qs.s2Desc': 'Securely write settings to each tool’s own configuration file.',
         'qs.s3Title': 'Return to Your Terminal',
         'qs.s3Desc': 'Restart Codex once or run claude in any terminal. Close the desktop app whenever you like and inspect every penny in real time.',
         'faq.eyebrow': 'FAQ',
@@ -814,11 +810,11 @@
         'cta.title': 'Ready to get back to shipping code?',
         'cta.subtitle': 'Download OneBridge Desktop, claim free trial credit, and connect Claude Code, Codex & WorkBuddy in 3 seconds.',
         'cta.dl': 'Download Desktop App',
-        'cta.support': 'Contact Engineering Support',
+        'cta.support': 'Live chat',
         'footer.copy': '© 2026 OneBridge. All rights reserved.',
         'footer.privacy': 'Privacy Policy',
         'footer.terms': 'Terms of Service',
-        'footer.support': 'Engineering Support',
+        'footer.support': 'Live chat',
         faqs: [
           {
             q: 'Do Claude Code and Codex keep working after I quit the OneBridge desktop app?',
@@ -841,31 +837,6 @@
             a: 'Session credentials live inside macOS Keychain or Windows Credential Manager (never plaintext disk files). Each device gets an isolated key you can rotate or revoke in one click.'
           }
         ],
-        mock: {
-          available: 'Avail',
-          frozen: 'Frozen',
-          navTools: 'My CLI Tools',
-          navBilling: 'Balance & Tariffs',
-          navDevices: 'Devices & Keys',
-          navProviders: 'Multi-Providers',
-          navMcp: 'MCP & Prompts',
-          bannerTitle: 'Detected Claude Code, Codex & WorkBuddy',
-          bannerSub: 'Write 0600 native configs in 1 click. Keeps working after app exit.',
-          enableAll: 'Enable All Tools',
-          enabledAll: 'All Connected',
-          connected: 'Connected',
-          ready: 'Ready',
-          enableToast: 'Safely wrote ~/.claude/settings.json & ~/.codex/config.toml',
-          proBannerTitle: 'Pro Workspace · Multi-Provider & Snapshots',
-          proBannerSub: 'Active route: OneBridge US-West Direct · 2 BYOK fallback nodes ready.',
-          proSwitchBtn: 'Switch Fallback',
-          proSwitchToast: 'Hot-switched to fallback provider (local snapshot saved)',
-          claudeSub: 'Native /v1/messages · Sticky cache ON',
-          codexSub: 'Native /v1/responses · CLI + Desktop shared',
-          wbSub: 'OpenAI-compatible / Responses · WorkBuddy',
-          proNode1: 'OneBridge Direct (Primary)',
-          proNode2: 'BYOK Anthropic Official (Fallback)'
-        },
         modals: {
           dlTitle: 'Download OneBridge Desktop',
           dlSub: 'Lightweight native Tauri binary (< 12 MB) with OS Keychain integration.',
@@ -880,7 +851,7 @@
           signupSub: 'New accounts automatically receive free trial credit across web console and desktop.',
           signupBtn: 'Sign up & Claim Trial Credit',
           consoleTitle: 'OneBridge Web Console',
-          consoleSub: 'Inspect live balances, 10⁻⁸ CNY immutable token ledgers, top up via WeChat/Alipay QR, and manage device keys.',
+          consoleSub: 'Inspect live balances, itemized charges, top up via WeChat/Alipay QR, and manage device keys.',
           consoleOpenBtn: 'Open Web Console (api.onebridge.site)',
           consoleToast: 'Web Console URL: https://api.onebridge.site/dashboard',
           loginEmailLabel: 'Email Address',
@@ -895,13 +866,9 @@
           statusR3: 'OpenAI Responses Native Channel',
           statusOk: 'Operational',
           privacyTitle: 'Privacy Policy',
-          privacyBody: 'OneBridge practices strict data minimization: we store only account auth metadata, scoped device key hashes, and immutable token-usage ledgers. Prompt content and source code are never persisted.',
+          privacyBody: 'OneBridge practices strict data minimization: we store only account auth metadata, scoped device key hashes, and usage records. Prompt content and source code are never persisted.',
           termsTitle: 'Terms of Service',
           termsBody: 'OneBridge provides a transparent AI API gateway and local desktop configurator. Topped-up CNY credits never expire and settle per actual token usage; promotional trial credits are for technical evaluation only and non-withdrawable.',
-          supportTitle: 'Engineering Support',
-          supportBody: 'Need help with CLI setup, edge connectivity, or billing reconciliation? Copy our direct engineering support email below.',
-          copyEmail: 'Copy superagi.ai@gmail.com',
-          copied: 'Copied superagi.ai@gmail.com'
         }
       }
     };
@@ -951,7 +918,6 @@
     function applyTranslations() {
       document.documentElement.lang = state.lang === 'zh' ? 'zh-CN' : 'en';
       document.title = I18N[state.lang].pageTitle;
-      document.querySelectorAll('[data-i18n-alt]').forEach(img => { img.alt = I18N[state.lang][img.dataset.i18nAlt]; });
 
       document.querySelectorAll('[data-i18n]').forEach(el => {
         const key = el.getAttribute('data-i18n');
@@ -984,7 +950,6 @@
 
     let syncDesktopPreview;
     function renderDesktopMockup() {
-      const m = I18N[state.lang].mock;
       const simpleBtn = document.getElementById('mock-btn-simple');
       const proBtn = document.getElementById('mock-btn-pro');
 
@@ -1145,17 +1110,6 @@
           </div>
           <div class="p-6 prose-measure text-charcoal-700 overflow-y-auto">${body}</div>
         `;
-      } else if (type === 'support') {
-        html = `
-          <div class="px-6 py-5 border-b border-cream-200 flex items-center justify-between">
-            <div class="font-heading text-lg font-bold text-charcoal-950">${md.supportTitle}</div>
-            <button id="m-close" type="button" class="p-1.5 rounded-lg text-charcoal-400 hover:bg-cream-100 hover:text-charcoal-950"><i data-lucide="x" class="w-4 h-4"></i></button>
-          </div>
-          <div class="p-6 space-y-5">
-            <p class="prose-measure text-charcoal-700">${md.supportBody}</p>
-            <button id="m-copy-email" type="button" class="w-full py-3 rounded-xl btn-primary text-xs font-semibold">${md.copyEmail}</button>
-          </div>
-        `;
       }
 
       box.innerHTML = html;
@@ -1164,29 +1118,6 @@
 
       const closeBtn = document.getElementById('m-close');
       if (closeBtn) closeBtn.addEventListener('click', closeModal);
-
-      const copyBtn = document.getElementById('m-copy-email');
-      if (copyBtn) {
-        copyBtn.addEventListener('click', () => {
-          const email = 'superagi.ai@gmail.com';
-          if (navigator.clipboard && navigator.clipboard.writeText) {
-            navigator.clipboard.writeText(email).catch(() => fallbackCopy(email));
-          } else {
-            fallbackCopy(email);
-          }
-          showToast(md.copied);
-          closeModal();
-        });
-      }
-    }
-
-    function fallbackCopy(text) {
-      const ta = document.createElement('textarea');
-      ta.value = text;
-      document.body.appendChild(ta);
-      ta.select();
-      try { document.execCommand('copy'); } catch (_) {}
-      ta.remove();
     }
 
     function closeModal() {

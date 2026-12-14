@@ -35,7 +35,7 @@ try {
           authRequests.push('me');
           const expired = request.headers().authorization === 'Bearer expired';
           assert.ok(expired || request.headers().authorization === 'Bearer member');
-          return route.fulfill({ status: expired ? 401 : 200, json: expired ? {} : { code: 0, data: { id: 1 } } });
+          return route.fulfill({ status: expired ? 401 : 200, json: expired ? {} : { code: 0, data: { id: 1, email: 'lin@example.com', username: ' Lin ' } } });
         }
         if (state === 'expired' && url.href === api + '/api/v1/auth/refresh' && request.method() === 'POST') {
           authRequests.push('refresh');
@@ -55,6 +55,15 @@ try {
       await page.goto(www, { waitUntil: 'networkidle' });
       await page.waitForFunction(() => window.answer !== undefined);
       assert.deepEqual(await page.evaluate(() => window.answer), { type: 'onebridge-session', authenticated: state !== 'guest' });
+      const identity = await page.evaluate(origin => {
+        const channel = new MessageChannel();
+        const result = new Promise(resolve => { channel.port1.onmessage = event => resolve(event.data); });
+        document.querySelector('iframe').contentWindow.postMessage(
+          { type: 'onebridge-action', method: 'identity' }, origin, [channel.port2]);
+        return result;
+      }, api);
+      assert.deepEqual(identity, { ok: true, data: state === 'guest'
+        ? { email: '', username: '' } : { email: 'lin@example.com', username: 'Lin' } });
       assert.deepEqual(authRequests, state === 'guest' ? [] : state === 'member' ? ['me'] : ['me', 'refresh', 'me']);
       assert.deepEqual(unexpected, []);
       assert.deepEqual(errors, []);

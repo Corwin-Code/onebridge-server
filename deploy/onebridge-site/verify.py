@@ -23,6 +23,11 @@ MIMES = {
 BLOCKED = re.compile(r"sub2api|cc-switch|supergpt|\bkiro\b|\bccmax\b|(?<![\d.])[35]\.00(?!\d)|免费连通探针|free live ping", re.I)
 
 
+IMPLEMENTATION_COPY = re.compile(
+    r"10⁻⁸|10\^-8|\b0600\b|tariff_v1\.2|/v1/(messages|responses)|不可变|immutable|ε\s*=\s*0", re.I
+)
+
+
 def require(condition, message):
     if not condition:
         raise ValueError(message)
@@ -42,6 +47,7 @@ class Metadata(HTMLParser):
 
 def inspect_html(body, path, lang):
     html = body.decode("utf-8")
+    require(not IMPLEMENTATION_COPY.search(html), f"{path} {lang} contains internal implementation copy")
     require(not BLOCKED.search(html), f"{path} contains an excluded term")
     require(not re.search(r'>\s*undefined\s*<', html), f"{path} {lang} has a missing translation")
     doc = Metadata()
@@ -114,6 +120,8 @@ def verify_source(directory):
         return
     source = (source_dir / "landing-source.html").read_text().replace("<!-- public-footer -->", (source_dir / "public-footer.html").read_text().strip())
     source = source.replace("<!-- member-menu -->",(source_dir / "member-menu.html").read_text().strip())
+    preview = (directory / "site-assets/window/window.js").read_text()
+    require(not IMPLEMENTATION_COPY.search(preview), "desktop preview contains internal implementation copy")
     built = (directory / "index.html").read_text()
     public_copy = {
         "experienceMode 仅控制": "切换模式仅控制",
