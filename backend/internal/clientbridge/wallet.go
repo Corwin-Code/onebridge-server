@@ -47,6 +47,7 @@ func (s *Store) Reserve(ctx context.Context, a Admission) (id string, err error)
 		var trialRoute bool
 		e = tx.QueryRowContext(ctx, `SELECT r.trial_available FROM ob_effective_routes r JOIN ob_tariff_versions t ON t.version=r.tariff_version
             JOIN groups g ON g.id=t.group_id JOIN ob_device_bindings b ON (b.tool=t.tool OR b.tool='universal') WHERE r.enabled AND t.effective_at<=now() AND t.version=$1
+            AND (NOT (t.rules ? 'pilot_binding') OR (b.tool=t.tool AND b.id::text=t.rules->>'pilot_binding'))
             AND b.user_id=$2 AND b.id=$3 AND b.state='active' AND (b.expires_at IS NULL OR b.expires_at>now()) AND g.status='active' AND g.deleted_at IS NULL
             AND (NOT g.is_exclusive OR EXISTS (SELECT 1 FROM user_allowed_groups a WHERE a.user_id=$2 AND a.group_id=g.id))`, a.TariffVersion, a.UserID, a.BindingID).Scan(&trialRoute)
 		if errors.Is(e, sql.ErrNoRows) {
@@ -102,6 +103,8 @@ func (s *Store) Dispatch(ctx context.Context, id string, finalHash []byte, final
         JOIN ob_routes a ON a.tariff_version=COALESCE(ct.base_version,t.version)
         WHERE r.id=$1 AND b.state='active' AND (b.expires_at IS NULL OR b.expires_at>now()) AND u.status='active' AND u.deleted_at IS NULL
         AND g.status='active' AND g.deleted_at IS NULL AND g.subscription_type='standard' AND a.enabled
+        AND (NOT (t.rules ? 'pilot_binding') OR (b.tool=t.tool AND b.id::text=t.rules->>'pilot_binding'
+            AND EXISTS(SELECT FROM ob_effective_routes e WHERE e.enabled AND e.tariff_version=t.version)))
         AND (NOT g.is_exclusive OR EXISTS(SELECT 1 FROM user_allowed_groups ag WHERE ag.user_id=u.id AND ag.group_id=g.id))
         FOR SHARE OF b,u,g,a`, id).Scan(&model, &allow)
 		if errors.Is(err, sql.ErrNoRows) {

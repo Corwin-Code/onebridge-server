@@ -202,7 +202,7 @@ func (s *Store) publishCatalog(ctx context.Context, user *int64, in PricePublica
 			// Every base route retains its own limits, cache-write terms and switching policy.
 			_, e = tx.ExecContext(ctx, `WITH picked AS MATERIALIZED (
               SELECT t.*, $1::text||'/'||row_number() OVER(ORDER BY t.version) AS fresh
-              FROM ob_routes r JOIN ob_tariff_versions t ON t.version=r.tariff_version WHERE t.model=$2
+              FROM ob_public_catalog_routes r JOIN ob_tariff_versions t ON t.version=r.tariff_version WHERE t.model=$2
             ), snapshots AS (
               INSERT INTO ob_tariff_versions(version,group_id,tool,protocol,model,purchase_unit,source_quote,exchange_rate,multiplier,retail_bands,rules,effective_at)
               SELECT fresh,group_id,tool,protocol,model,purchase_unit,source_quote,exchange_rate,multiplier,

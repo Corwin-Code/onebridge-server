@@ -18,6 +18,7 @@ import (
 )
 
 type NativeRules struct {
+	PilotBinding string `json:"pilot_binding,omitempty"`
 	OutputPolicy
 	AllowedBetas    []string `json:"allowed_anthropic_betas"`
 	Bearer          bool     `json:"messages_bearer"`
@@ -208,7 +209,8 @@ func (s *Store) PrepareNative(ctx context.Context, d DeviceIdentity, protocol st
       LEFT JOIN ob_wallets w ON w.user_id=$1 WHERE t.protocol=$2 AND t.model=$3 AND t.tool=$4 AND r.enabled AND t.effective_at<=now()
       AND t.purchase_unit IN ('USD','CNY') AND g.status='active' AND g.deleted_at IS NULL AND g.subscription_type='standard'
       AND (NOT g.is_exclusive OR EXISTS(SELECT 1 FROM user_allowed_groups a WHERE a.user_id=$1 AND a.group_id=g.id))
-      ORDER BY t.effective_at DESC,t.version LIMIT 1`, d.User, protocol, out.Model, d.Tool).Scan(&out.Version, &out.GroupID, &rules, &bands, &trialRoute, &available, &paid, &low)
+      AND (NOT (t.rules ? 'pilot_binding') OR t.rules->>'pilot_binding'=$5)
+      ORDER BY t.effective_at DESC,t.version LIMIT 1`, d.User, protocol, out.Model, d.Tool, d.ID).Scan(&out.Version, &out.GroupID, &rules, &bands, &trialRoute, &available, &paid, &low)
 	if errors.Is(e, sql.ErrNoRows) {
 		return out, fault(503, "route_budget_unverified")
 	}
