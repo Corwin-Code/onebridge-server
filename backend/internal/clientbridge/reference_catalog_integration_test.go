@@ -52,9 +52,10 @@ func TestUnifiedPublishedPrices(t *testing.T) {
 	require.Len(t, page.Reference.Items, 49)
 	require.Empty(t, page.Items)
 	require.Equal(t, "3.25", page.Reference.Items[0].Input)
+	seedPublicAccounts(t, s)
 	_, err = s.db.Exec(`INSERT INTO ob_tariff_versions SELECT 'ref-route', group_id, 'codex_cli', 'responses', 'm1', 'CNY',
         '{"input_per_million":1,"cache_read_per_million":0.1,"output_per_million":4}',
-        1,2,retail_bands,rules,now() FROM ob_tariff_versions WHERE version='c1';
+        1,2,retail_bands,'{"verified_account_id":90,"verified_origin":"https://public.invalid"}',now() FROM ob_tariff_versions WHERE version='c1';
         INSERT INTO ob_routes(tariff_version,enabled) VALUES ('ref-route',true)`)
 	require.NoError(t, err)
 	live, err := s.PublicCatalog(ctx)

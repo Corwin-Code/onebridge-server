@@ -191,8 +191,12 @@ func (a *Account) EffectiveLoadFactor() int {
 	return 1
 }
 
+func (a *Account) IsPrivateMetered() bool {
+	return a.Extra["onebridge_private_only"] == true
+}
+
 func (a *Account) IsSchedulable() bool {
-	if !a.IsActive() || !a.Schedulable {
+	if a.IsPrivateMetered() || !a.IsActive() || !a.Schedulable {
 		return false
 	}
 	now := time.Now()

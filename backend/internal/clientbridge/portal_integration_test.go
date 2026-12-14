@@ -68,15 +68,23 @@ func TestPortalConversations(t *testing.T) {
 	require.Equal(t, "member@example.test", page.Session.Email)
 }
 
+func seedPublicAccounts(t *testing.T, s *Store) {
+	t.Helper()
+	_, err := s.db.Exec(`INSERT INTO accounts(id,credentials) VALUES (90,'{"api_key":"synthetic","base_url":"https://public.invalid"}');
+ INSERT INTO account_groups VALUES(90,1);`)
+	require.NoError(t, err)
+}
+
 func TestSavedCatalogDraftRequiresOperatorPublication(t *testing.T) {
 	s := integrationStore(t)
+	seedPublicAccounts(t, s)
 	ctx := context.Background()
 	_, err := s.db.Exec(`INSERT INTO public_pricing_catalog(model_id, protocol, tools, input_price_cny,
         cache_read_price_cny, output_price_cny, is_public, pricing_version)
         VALUES ('review-model', 'responses', '{}', 2.10, 0.20, 8.50, false, 0);
         INSERT INTO ob_tariff_versions SELECT 'review-route', group_id, tool, protocol, 'review-model', 'CNY',
            '{"input_per_million":1,"cache_read_per_million":0.1,"output_per_million":4}',
-           1, 2, retail_bands, rules, now() FROM ob_tariff_versions WHERE version='c1';
+           1, 2, retail_bands, '{"verified_account_id":90,"verified_origin":"https://public.invalid"}', now() FROM ob_tariff_versions WHERE version='c1';
         INSERT INTO ob_routes(tariff_version, enabled) VALUES ('review-route', true)`)
 	require.NoError(t, err)
 
@@ -107,11 +115,12 @@ func TestSavedCatalogDraftRequiresOperatorPublication(t *testing.T) {
 
 func TestPortalCatalogPublication(t *testing.T) {
 	s := integrationStore(t)
+	seedPublicAccounts(t, s)
 	db := s.db
 	ctx := context.Background()
-	_, e := db.Exec(`INSERT INTO groups(id) VALUES(2),(3);
+	_, e := db.Exec(`INSERT INTO groups(id) VALUES(2),(3); INSERT INTO account_groups VALUES (90,2),(90,3);
     INSERT INTO ob_tariff_versions SELECT 'p'||n,CASE n WHEN 4 THEN 1 ELSE n END,CASE n WHEN 4 THEN 'workbuddy' ELSE 'codex_cli' END,'responses','quoted','USD',
-        jsonb_build_object('input_per_million',CASE n WHEN 2 THEN 3.005 WHEN 3 THEN 99 ELSE 1.005 END,'cache_read_per_million',0.05,'output_per_million',8),1,1,retail_bands,rules,now()
+        jsonb_build_object('input_per_million',CASE n WHEN 2 THEN 3.005 WHEN 3 THEN 99 ELSE 1.005 END,'cache_read_per_million',0.05,'output_per_million',8),1,1,retail_bands,'{"verified_account_id":90,"verified_origin":"https://public.invalid"}',now()
         FROM ob_tariff_versions CROSS JOIN generate_series(1,4) n WHERE version='c1';
     INSERT INTO ob_routes(tariff_version,enabled) SELECT 'p'||n,n<>3 FROM generate_series(1,4) n`)
 	require.NoError(t, e)
