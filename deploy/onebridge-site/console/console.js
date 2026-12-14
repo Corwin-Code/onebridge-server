@@ -352,7 +352,7 @@ function openModal(id) {
 
 function closeModal() {
   consoleCommerce.resetCheckout();
-  for (const el of all('[role=dialog]')) el.classList.add('hidden');
+  for (const el of all('[role=dialog]')) if (!el.closest('#managed-content')) el.classList.add('hidden');
   $('redeem-code-input').value = '';
   $('coupon-area').replaceChildren();
   $('modal-box').replaceChildren();
@@ -426,18 +426,29 @@ function renderTab() {
   $('sidebar-user').classList.toggle('hidden', admin);
   $('sidebar-admin').classList.toggle('hidden', !admin);
   const root = $('managed-content');
+  operatorUI.unmount();
   root.hidden = !admin;
+  $('btn-topup-header').hidden = admin;
+  $('menu-go-user').hidden = !admin;
+  $('menu-go-account').hidden = $('menu-go-ledger').hidden = admin;
+  $('dropdown-role').className = 'shrink-0 px-1.5 py-0.5 rounded-md text-[10px] font-medium ' +
+    (admin ? 'bg-[#FDF6F3] text-[#B8593A]' : 'bg-[#F4F3EE] text-[#6E6D68]');
   if (!admin) $('admin-unread-badge').hidden = true;
   for (const btn of all('[data-user-tab],[data-a-tab]')) {
     const active = admin ? btn.dataset.aTab === state.adminTab : btn.dataset.userTab === state.userTab;
+    if (btn.dataset.aTab) {
+      btn.classList.remove('bg-[#F4F3EE]', 'text-[#141413]', 'text-[#5A5954]', 'hover:bg-[#FAF9F5]', 'hover:text-[#141413]');
+      btn.classList.add(...(active ? ['bg-[#F4F3EE]', 'text-[#141413]'] : ['text-[#5A5954]', 'hover:bg-[#FAF9F5]', 'hover:text-[#141413]']));
+      btn.setAttribute('aria-current', active ? 'page' : 'false');
+      continue;
+    }
     btn.classList.remove('bg-[#F4F3EE]', 'text-[#0F766E]', 'text-[#5A5954]', 'hover:bg-[#FAF9F5]');
     btn.classList.add(...(active ? ['bg-[#F4F3EE]', 'text-[#0F766E]'] : ['text-[#5A5954]', 'hover:bg-[#FAF9F5]']));
     btn.setAttribute('aria-current', active ? 'page' : 'false');
   }
   if (admin) {
     root.replaceChildren();
-    if (state.adminTab === 'profit') profit(root);
-    else operatorUI.mount(root, state, act);
+    operatorUI.mount(root, state, act);
   } else {
     root.replaceChildren();
     ({
@@ -457,6 +468,9 @@ function render() {
   $('role-switch').hidden = !state.isAdmin;
   for (const role of ['user', 'admin']) {
     $('role-' + role).className = roleClasses[role === state.role ? 0 : 1];
+    if (role === 'admin' && state.role === role) {
+      $('role-admin').className = 'px-3.5 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 bg-[#D97757] text-white shadow-sm';
+    }
     $('role-' + role).setAttribute('aria-selected', String(role === state.role));
   }
   if (pendingRecharge && state.role === 'user') {
@@ -523,13 +537,12 @@ const english = {
   "下载桌面客户端": "Download desktop app",
   "在线咨询": "Live chat",
   "返回官网 onebridge.site ↗": "Back to onebridge.site ↗",
-  "管理员运营视图": "Admin workspace",
+  "切换至用户端": "Switch to user view",
   "客户咨询会话": "Customer conversations",
   "价目表管理与发布": "Pricing & publication",
   "公告管理": "Announcements",
   "兑换码与优惠码": "Redemptions & coupons",
   "营收与毛利": "Revenue & margin",
-  "网关集群正常": "Service operational",
   "高级运维后台": "Advanced operations",
   "可用余额（人民币）": "Available balance (CNY)",
   "余额永久有效": "No expiry",
@@ -657,16 +670,6 @@ function translateUI() {
   $('redeem-code-input').placeholder = label('例如：OB-2026-8888', 'Example: OB-2026-8888');
 }
 
-function profit(root) {
-  const ops = state.ops || {};
-  root.innerHTML = `<div class="grid md:grid-cols-3 gap-5">${[
- [label('本月实付消费','Monthly spend'),units(ops.revenue_units)],
- [label('本月算力调用毛利','Gross profit'),units(ops.gross_profit_units)],
- [label('活跃用户','Active users'),Number(ops.active_users||0)]
- ].map(([title,n],i)=>`<article class="${i?'bg-white border border-[#E8E6DF]':'balance-dark text-white'} p-6 rounded-2xl"><p class="text-xs">${title}</p><p class="mt-3 text-2xl font-mono-num font-semibold">${n}</p></article>`).join('')}</div>
- <button type="button" data-action="review" class="mt-5 text-sm text-[#0F766E]">${label('财务复核','Financial review')} ↗</button>`;
-}
-
 function bindProvider(provider) {
   const linked = state.person.bindings?.[provider]?.bound;
   if (!linked || confirm(label('解除绑定后需要重新登录，是否继续？', 'Unlink and sign in again?'))) act(linked ? 'unlinkProvider' :
@@ -675,7 +678,11 @@ function bindProvider(provider) {
   });
 }
 const commands = {
-  overview: () => navigate('overview'),
+  overview: () => {
+    if (state.role !== 'admin') return navigate('overview');
+    state.adminTab = 'chats';
+    renderTab();
+  },
   user: () => navigate('overview'),
   admin: () => {
     if (state.isAdmin) act('admin');
@@ -797,7 +804,10 @@ document.addEventListener('click', event => {
   if (action && Object.hasOwn(commands, action)) return commands[action]();
   if (d.userTab) return navigate(d.userTab);
   if (d.aTab && state.isAdmin) {
+    if (d.aTab === state.adminTab && state.role === 'admin') return;
+    for (const item of all('[data-a-tab]')) item.classList.add('justify-between', 'gap-2.5');
     state.adminTab = d.aTab;
+    window.scrollTo(0,0);
     renderTab();
   }
   if (d.priceFilter) {

@@ -4,113 +4,166 @@ package clientbridge
 
 import (
 	"context"
+	"encoding/json"
+	"strings"
 	"testing"
+	"time"
 
+	"github.com/Wei-Shaw/sub2api/migrations"
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 )
 
-func TestReferencePricePublicationIsIndependentOfBilling(t *testing.T) {
+func TestUnifiedPublishedPrices(t *testing.T) {
 	s := integrationStore(t)
 	ctx := context.Background()
-	_, err := s.db.Exec(`INSERT INTO public_pricing_catalog(model_id,protocol,tools,input_price_cny,
-		cache_read_price_cny,output_price_cny,is_public,pricing_version)
-		VALUES ('review-model','responses','{}',2.10,0,8.50,false,0)`)
+	// Replay the data step with a retired snapshot, a later price list and an
+	// unrelated private draft. No billing route may result from this upgrade.
+	_, err := s.db.Exec(`INSERT INTO public_pricing_catalog VALUES ('private','responses','{}',9,9,9,false,0,now()),
+   ('m1','responses','{}',9,0,9,false,0,now());
+ INSERT INTO ob_reference_price_publications(version,published_by,items)
+ VALUES(1,1,'[{"model_id":"old","input_price_cny":"1","cache_read_price_cny":"1","output_price_cny":"1"}]');
+ INSERT INTO ob_reference_price_publications(version,published_by,items)
+ SELECT 2,1,jsonb_agg(jsonb_build_object('model_id','m'||n,'input_price_cny','2.10','cache_read_price_cny','0.00',
+ 'output_price_cny','8.50')) FROM generate_series(1,50) n`)
 	require.NoError(t, err)
-	p := ReferencePrice{Model: "review-model", Input: "2.10", Read: "0.00", Output: "8.50"}
-	var routesBefore, tariffsBefore int
-	require.NoError(t, s.db.QueryRow("SELECT (SELECT count(*) FROM ob_effective_routes), count(*) FROM ob_tariff_versions").Scan(&routesBefore, &tariffsBefore))
-	req := ReferencePublication{Items: []ReferencePrice{p}}
-	v, err := s.PublishReferencePrices(ctx, 1, req)
+	raw, err := migrations.FS.ReadFile("266_onebridge_admin_v3.sql")
 	require.NoError(t, err)
-	require.EqualValues(t, 1, v)
-	replay, err := s.PublishReferencePrices(ctx, 1, req)
+	_, step, ok := strings.Cut(string(raw), "WITH latest")
+	require.True(t, ok)
+	_, err = s.db.Exec("WITH latest" + step)
 	require.NoError(t, err)
-	require.Equal(t, v, replay)
-
 	page, err := s.WebsiteCatalog(ctx)
 	require.NoError(t, err)
+	require.Len(t, page.Reference.Items, 50)
 	require.Empty(t, page.Items)
-	require.Zero(t, page.Version)
-	require.Equal(t, []ReferencePrice{p}, page.Reference.Items)
+	require.Equal(t, "2.10", page.Reference.Items[0].Input)
+	require.Equal(t, page.Version, page.Reference.Version)
+	var snapshots int
+	require.NoError(t, s.db.QueryRow("SELECT count(*) FROM ob_catalog_tariffs").Scan(&snapshots))
+	require.Zero(t, snapshots)
+	change := PricePublication{Expected: page.Version, Changes: []PriceChange{{"m1", true, "3.25", "0.15", "9.00"}, {"m2", false, "2.10", "0.00", "8.50"}}}
+	v, err := s.PublishCatalog(ctx, 1, change)
+	require.NoError(t, err)
+	_, err = s.PublishCatalog(ctx, 1, change)
+	wantFault(t, err, "price_version_changed")
+	page, err = s.WebsiteCatalog(ctx)
+	require.NoError(t, err)
+	require.Len(t, page.Reference.Items, 49)
+	require.Empty(t, page.Items)
+	require.Equal(t, "3.25", page.Reference.Items[0].Input)
+	_, err = s.db.Exec(`INSERT INTO ob_tariff_versions SELECT 'ref-route', group_id, 'codex_cli', 'responses', 'm1', 'CNY',
+        '{"input_per_million":1,"cache_read_per_million":0.1,"output_per_million":4}',
+        1,2,retail_bands,rules,now() FROM ob_tariff_versions WHERE version='c1';
+        INSERT INTO ob_routes(tariff_version,enabled) VALUES ('ref-route',true)`)
+	require.NoError(t, err)
 	live, err := s.PublicCatalog(ctx)
 	require.NoError(t, err)
 	require.Empty(t, live.Items)
-	var effective, liveEvents, editions, operator int
-	require.NoError(t, s.db.QueryRow(`SELECT (SELECT count(*) FROM ob_catalog_tariffs),
-		(SELECT count(*) FROM ob_catalog_publications),count(*),max(published_by)
-		FROM ob_reference_price_publications`).Scan(&effective, &liveEvents, &editions, &operator))
-	require.Equal(t, []int{0, 0, 1, 1}, []int{effective, liveEvents, editions, operator})
-	var routesAfter, tariffsAfter int
-	require.NoError(t, s.db.QueryRow("SELECT (SELECT count(*) FROM ob_effective_routes), count(*) FROM ob_tariff_versions").Scan(&routesAfter, &tariffsAfter))
-	require.Equal(t, []int{routesBefore, tariffsBefore}, []int{routesAfter, tariffsAfter})
-
-	// Editing a hidden draft cannot change a published snapshot.
-	_, err = s.db.Exec(`UPDATE public_pricing_catalog SET output_price_cny=9 WHERE model_id='review-model'`)
+	change.Expected = v
+	_, err = s.PublishCatalog(ctx, 1, change)
 	require.NoError(t, err)
 	page, err = s.WebsiteCatalog(ctx)
 	require.NoError(t, err)
-	require.Equal(t, p.Output, page.Reference.Items[0].Output)
-	changed := p
-	changed.Output = "9.00"
-	_, err = s.PublishReferencePrices(ctx, 1, ReferencePublication{0, []ReferencePrice{changed}})
-	wantFault(t, err, "reference_version_changed")
-	stale := p
-	stale.Read = "2.00"
-	_, err = s.PublishReferencePrices(ctx, 1, ReferencePublication{1, []ReferencePrice{stale}})
-	wantFault(t, err, "reference_draft_changed")
-	_, err = s.PublishReferencePrices(ctx, 1, ReferencePublication{1, []ReferencePrice{p, p}})
-	wantFault(t, err, "invalid_reference_price")
-
-	// A later callable publication supersedes its preview without duplicating the model.
-	_, err = s.db.Exec(`INSERT INTO ob_tariff_versions SELECT 'ref-route', group_id, tool, protocol, 'review-model', 'CNY',
-		'{"input_per_million":1,"cache_read_per_million":0.1,"output_per_million":4}',
-		1, 2, retail_bands, rules, now() FROM ob_tariff_versions WHERE version='c1';
-		INSERT INTO ob_routes(tariff_version,enabled) VALUES ('ref-route',true)`)
-	require.NoError(t, err)
-	_, err = s.PublishCatalog(ctx, 1, PricePublication{Changes: []PriceChange{{p.Model, true, "2.10", "0.00", "9.00"}}})
-	require.NoError(t, err)
-	page, err = s.WebsiteCatalog(ctx)
-	require.NoError(t, err)
+	require.Len(t, page.Reference.Items, 48)
 	require.Len(t, page.Items, 1)
-	require.Empty(t, page.Reference.Items)
-	require.Equal(t, "9.00", *page.Items[0].Output)
-	v, err = s.PublishReferencePrices(ctx, 1, ReferencePublication{1, []ReferencePrice{}})
-	require.NoError(t, err)
-	require.EqualValues(t, 2, v)
-	edition, err := s.ReferenceEdition(ctx)
-	require.NoError(t, err)
-	require.EqualValues(t, 2, edition.Version)
-	require.Empty(t, edition.Items)
+	require.Equal(t, "m1", page.Items[0].Model)
 }
 
-func TestConcurrentReferencePublications(t *testing.T) {
+func TestOperatorInteractions(t *testing.T) {
 	s := integrationStore(t)
 	ctx := context.Background()
-	_, err := s.db.Exec(`INSERT INTO public_pricing_catalog(model_id,protocol,tools,input_price_cny,
-		cache_read_price_cny,output_price_cny,is_public,pricing_version)
-		SELECT model,'responses','{}',1,0,2,false,0 FROM unnest(ARRAY['example-a','example-b']) model`)
+	seedFunds(t, s, 1, 10*UnitsPerYuan, 0)
+	_, err := s.db.Exec("UPDATE users SET email='user@example.test' WHERE id=1")
 	require.NoError(t, err)
-	start := make(chan struct{})
-	results := make(chan error, 2)
-	for _, model := range []string{"example-a", "example-b"} {
-		go func() {
-			<-start
-			_, e := s.PublishReferencePrices(ctx, 1, ReferencePublication{0, []ReferencePrice{{model, "1.00", "0.00", "2.00"}}})
-			results <- e
-		}()
-	}
-	close(start)
-	success := 0
-	for range 2 {
-		if e := <-results; e == nil {
-			success++
-		} else {
-			wantFault(t, e, "reference_version_changed")
-		}
-	}
-	require.Equal(t, 1, success)
-	edition, err := s.ReferenceEdition(ctx)
+	_, err = s.SupportSend(ctx, SupportActor{User: 1, Source: "console"}, "", SupportInput{uuid.NewString(), "feedback"})
 	require.NoError(t, err)
-	require.EqualValues(t, 1, edition.Version)
-	require.Len(t, edition.Items, 1)
+	box, err := s.SupportInbox(ctx, 0)
+	require.NoError(t, err)
+	require.Equal(t, "console", box[0].Source)
+	require.Equal(t, "1000000000", *box[0].Available)
+	id := box[0].ID
+	require.NoError(t, s.SupportMark(ctx, id, 0, true))
+	m := SupportInput{uuid.NewString(), "hello"}
+	_, err = s.SupportSend(ctx, SupportActor{User: 3}, id, m)
+	wantFault(t, err, "session_closed")
+	page, err := s.Conversation(ctx, SupportActor{User: 1}, "", 0)
+	require.NoError(t, err)
+	require.Len(t, page.Messages, 1)
+	require.Equal(t, "closed", page.Session.Status)
+	require.Nil(t, page.Session.Available)
+	require.NoError(t, s.SupportReopen(ctx, id))
+	msg, err := s.SupportSend(ctx, SupportActor{User: 3}, id, m)
+	require.NoError(t, err)
+	require.NoError(t, s.SupportMark(ctx, id, 0, true))
+	replay, err := s.SupportSend(ctx, SupportActor{User: 3}, id, m)
+	require.NoError(t, err)
+	require.Equal(t, msg.ID, replay.ID)
+	guest := SupportActor{Visitor: strings.Repeat("a0", 32), Source: "/pricing"}
+	_, err = s.SupportSend(ctx, guest, "", m)
+	require.NoError(t, err)
+	box, err = s.SupportInbox(ctx, 0)
+	require.NoError(t, err)
+	require.Equal(t, "/pricing", box[0].Source)
+	require.Nil(t, box[0].Available)
+	require.Equal(t, "closed", box[1].Status)
+	codes, err := s.IssueCodes(ctx, 3, uuid.NewString(), CodeBatch{Kind: "redemption", Count: 2, FaceFen: 500, Note: "Event"})
+	require.NoError(t, err)
+	f := CodeFilter{Kind: "redemption", Query: "event"}
+	list, err := s.SearchCodes(ctx, f)
+	require.NoError(t, err)
+	require.NotContains(t, string(list), codes[0])
+	copied, err := s.CopyCodes(ctx, f, 0)
+	require.NoError(t, err)
+	require.ElementsMatch(t, codes, copied)
+	f.Query = codes[0]
+	copied, err = s.CopyCodes(ctx, f, 0)
+	require.NoError(t, err)
+	require.Equal(t, codes[:1], copied)
+	_, err = s.RedeemCNY(ctx, 1, codes[0])
+	require.NoError(t, err)
+	_, err = s.CopyCodes(ctx, f, 0)
+	wantFault(t, err, "code_unavailable")
+}
+
+func TestOperatorRevenue(t *testing.T) {
+	s := integrationStore(t)
+	ctx := context.Background()
+	report := func() map[string]any {
+		raw, err := s.ConsoleOperations(ctx)
+		require.NoError(t, err)
+		var result map[string]any
+		require.NoError(t, json.Unmarshal(raw, &result))
+		return result
+	}
+	zero := report()
+	require.Equal(t, "0", zero["cost_units"])
+	require.Equal(t, "0", zero["gross_profit_units"])
+	require.Len(t, zero["daily"], 7)
+	require.Empty(t, zero["models"])
+	_, err := s.db.Exec(`INSERT INTO ob_tariff_versions SELECT 'rev', group_id, 'codex_cli', 'responses', 'model-a','USD',
+        '{"input_per_million":1,"cache_read_per_million":0.1,"output_per_million":4}',
+        2,2,retail_bands,rules,now() FROM ob_tariff_versions WHERE version='c1';
+        INSERT INTO ob_routes(tariff_version,enabled,trial_available) VALUES ('rev',true,true)`)
+	require.NoError(t, err)
+	seedFunds(t, s, 1, 10*UnitsPerYuan, UnitsPerYuan)
+	device := testDevice(t, s, 1, "codex_cli")
+	payload := digest("model-report")
+	settle := func(m Metering) {
+		id, e := s.Reserve(ctx, Admission{UserID: 1, BindingID: device.ID, RequestID: uuid.NewString(), TariffVersion: "rev", Hold: 5 * UnitsPerYuan, OutputCap: 4096, BodyHash: payload, EvidenceDeadline: time.Now().Add(time.Hour)})
+		require.NoError(t, e)
+		require.NoError(t, s.Dispatch(ctx, id, payload, 4096))
+		require.NoError(t, s.Settle(ctx, id, &Receipt{Reference: id, RetailUnits: 4 * UnitsPerYuan, Metering: m}))
+	}
+	input, read, output := int64(1000000), int64(500000), int64(1000)
+	settle(Metering{Input: &input, CacheRead: &read, Output: &output})
+	res := report()
+	require.Equal(t, "300000000", res["revenue_units"])
+	require.Equal(t, "110800000", res["cost_units"])
+	require.Equal(t, "189200000", res["gross_profit_units"])
+	require.Len(t, res["models"], 1)
+	settle(Metering{})
+	res = report()
+	require.Nil(t, res["cost_units"])
+	require.Nil(t, res["gross_profit_units"])
 }

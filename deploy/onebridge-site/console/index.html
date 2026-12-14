@@ -77,6 +77,15 @@
       background: radial-gradient(circle at 88% 18%, rgba(217, 119, 87, 0.22), transparent 46%),
                   linear-gradient(135deg, #1A1918 0%, #111110 100%);
     }
+    #managed-content .ob-input:not([type=text].text-xs) { padding: .5625rem .875rem }
+    #managed-content .ob-switch { width: 40px; height: 22px }
+    #managed-content .ob-switch-thumb { width: 16px; height: 16px }
+    #managed-content .ob-switch[aria-checked="true"] .ob-switch-thumb { transform: translateX(21px) }
+    #managed-content button:focus-visible { outline:2px solid #0F766E; outline-offset:2px }
+    .kpi-dark {
+      background: radial-gradient(circle at 86% 18%, rgba(217, 119, 87, 0.22), transparent 48%),
+                  linear-gradient(135deg, #1A1918 0%, #111110 100%);
+    }
     [hidden] {display:none!important}
     :root {color-scheme:light}
     input:focus,textarea:focus,select:focus,.ob-input:focus {
@@ -165,6 +174,10 @@
               </div>
               <p id="dropdown-email" class="text-xs text-[#6E6D68] truncate mt-0.5"></p>
             </div>
+            <button id="menu-go-user" hidden data-action="user" type="button" class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm text-[#141413] hover:bg-[#F4F3EE] transition-colors">
+              <svg class="w-4 h-4 text-[#6E6D68]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+              切换至用户端
+            </button>
             <button data-action="account" id="menu-go-account" type="button" class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm text-[#141413] hover:bg-[#F4F3EE] transition-colors">
               <svg class="w-4 h-4 text-[#6E6D68]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
               账号与安全
@@ -240,52 +253,47 @@
 
     <aside id="sidebar-admin" class="hidden w-full lg:w-[232px] shrink-0">
       <div class="lg:sticky lg:top-[88px] lg:min-h-[calc(100vh-112px)] bg-white rounded-2xl border border-[#E8E6DF] p-3.5 flex flex-col justify-between shadow-[0_1px_2px_rgba(20,20,19,0.03)]">
-        <div>
-          <div class="px-3 py-2 mb-3 rounded-xl bg-[#FDF6F3] border border-[#F3DDD4] flex items-center gap-2 text-xs font-semibold text-[#B8593A]">
-            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-            管理员运营视图
-          </div>
-          <nav class="space-y-1" aria-label="管理员控制台导航">
-            <button data-a-tab="chats" type="button" data-admin-tab="support" class="admin-nav-btn w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors bg-[#F4F3EE] text-[#141413]">
-              <span class="flex items-center gap-2.5">
-                <svg class="w-4 h-4 text-[#D97757]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
-                客户咨询会话
-              </span>
-              <span id="admin-unread-badge" hidden class="px-1.5 py-0.5 rounded-full bg-[#D97757] text-white text-[10px] font-semibold"></span>
-            </button>
-            <button data-a-tab="prices" type="button" data-admin-tab="admin-pricing" class="admin-nav-btn w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors text-[#5A5954] hover:bg-[#FAF9F5] hover:text-[#141413]">
-              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>
-              价目表管理与发布
-            </button>
-            <button data-a-tab="notices" type="button" data-admin-tab="announcements" class="admin-nav-btn w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors text-[#5A5954] hover:bg-[#FAF9F5] hover:text-[#141413]">
-              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
-              公告管理
-            </button>
-            <button data-a-tab="codes" type="button" data-admin-tab="codes" class="admin-nav-btn w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors text-[#5A5954] hover:bg-[#FAF9F5] hover:text-[#141413]">
-              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg>
-              兑换码与优惠码
-            </button>
-            <button data-a-tab="profit" type="button" data-admin-tab="revenue" class="admin-nav-btn w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors text-[#5A5954] hover:bg-[#FAF9F5] hover:text-[#141413]">
-              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg>
-              营收与毛利
-            </button>
-          </nav>
-        </div>
-
+        <nav class="space-y-1" aria-label="管理员端导航">
+          <button type="button" data-admin-tab="support" data-a-tab="chats" class="admin-nav-btn w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors bg-[#F4F3EE] text-[#141413]">
+            <span class="flex items-center gap-2.5">
+              <svg class="w-4 h-4 text-[#D97757] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+              客户咨询会话
+            </span>
+            <span id="admin-unread-badge" hidden class="px-1.5 py-0.5 rounded-full bg-[#D97757] text-white text-[10px] font-semibold"></span>
+          </button>
+          <button type="button" data-admin-tab="pricing" data-a-tab="prices" class="admin-nav-btn w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors text-[#5A5954] hover:bg-[#FAF9F5] hover:text-[#141413]">
+            <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>
+            价目表管理与发布
+          </button>
+          <button type="button" data-admin-tab="announcements" data-a-tab="notices" class="admin-nav-btn w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors text-[#5A5954] hover:bg-[#FAF9F5] hover:text-[#141413]">
+            <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+            公告管理
+          </button>
+          <button type="button" data-admin-tab="codes" data-a-tab="codes" class="admin-nav-btn w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors text-[#5A5954] hover:bg-[#FAF9F5] hover:text-[#141413]">
+            <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg>
+            兑换码与优惠码
+          </button>
+          <button type="button" data-admin-tab="revenue" data-a-tab="profit" class="admin-nav-btn w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors text-[#5A5954] hover:bg-[#FAF9F5] hover:text-[#141413]">
+            <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg>
+            营收与毛利
+          </button>
+        </nav>
         <div class="mt-6 pt-4 border-t border-[#F0EFE9] space-y-2.5">
           <div class="px-3 py-2 rounded-xl bg-[#FAF9F5] border border-[#ECEAE3] flex items-center justify-between">
             <span class="inline-flex items-center gap-2 text-xs font-medium text-[#4A4945]">
               <span class="w-2 h-2 rounded-full bg-[#10B981]"></span>
-              网关集群正常
+              服务运行正常
             </span>
+            <span class="text-[11px] text-[#8A8882]">在线</span>
           </div>
-          <a href="/admin/accounts" target="_blank" rel="noopener noreferrer" class="w-full py-2.5 px-3 rounded-xl border border-[#E5E3DC] bg-[#FAF9F5] hover:bg-[#F0EFE9] text-xs font-medium text-[#141413] flex items-center justify-between transition-colors">
+          <a href="/admin/accounts" target="_blank" rel="noopener noreferrer" class="w-full py-2.5 px-3 rounded-xl border border-[#DFDDD4] bg-[#FAF9F5] hover:bg-[#F0EFE9] text-xs font-medium text-[#141413] flex items-center justify-between transition-colors">
             <span class="flex items-center gap-1.5">
-              <svg class="w-3.5 h-3.5 text-[#6E6D68]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+              <svg class="w-3.5 h-3.5 text-[#5A5954]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
               高级运维后台
             </span>
             <span class="text-[#8A8882]">↗</span>
           </a>
+          <a href="https://onebridge.site/" target="_blank" rel="noopener noreferrer" class="inline-block w-full text-center text-[11px] text-[#8A8882] hover:text-[#141413] pt-1 transition-colors">返回官网 onebridge.site ↗</a>
         </div>
       </div>
     </aside>

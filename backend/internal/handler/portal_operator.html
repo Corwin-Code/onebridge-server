@@ -1,61 +1,290 @@
 <template id="operator-chat">
-        <div class="bg-white rounded-2xl border border-[#E8E6DF] overflow-hidden grid grid-cols-1 lg:grid-cols-12 min-h-[580px]">
-          <div class="lg:col-span-4 border-b lg:border-b-0 lg:border-r border-[#ECEAE3] p-4 flex flex-col">
-            <div class="flex items-center justify-between mb-3">
-              <h2 class="text-sm font-semibold text-[#141413]" data-zh="客户在线咨询" data-en="Customer conversations">客户在线咨询</h2>
-              <span class="text-[11px] text-[#6E6D68]" data-zh="实时同步官网" data-en="Live">实时同步官网</span>
+      <section id="view-support" class="admin-view">
+        <div class="bg-white rounded-2xl border border-[#E8E6DF] overflow-hidden grid grid-cols-1 lg:grid-cols-12 lg:grid-rows-1 lg:h-[calc(100vh-112px)] min-h-[calc(100vh-112px)] shadow-[0_1px_2px_rgba(20,20,19,0.03)]">
+          <div class="min-w-0 min-h-0 lg:col-span-4 border-b lg:border-b-0 lg:border-r border-[#ECEAE3] p-4 flex flex-col">
+            <div class="flex items-center justify-between gap-2 mb-3">
+              <h2 class="text-sm font-semibold text-[#141413]" data-en="Conversations">会话列表</h2>
+              <span class="text-xs text-[#8A8882]" id="chat-count-label"></span>
             </div>
-            <div data-session-list class="space-y-2 flex-1"></div>
-            <button data-load-more hidden type="button" class="text-xs text-[#0F766E]" data-zh="更多会话" data-en="More conversations">更多会话</button>
+            <div class="flex items-center gap-1.5 mb-3">
+              <button type="button" data-chat-filter="all" class="chat-filter-btn px-2.5 py-1 rounded-lg text-xs font-medium bg-[#141413] text-white" data-en="All">全部</button>
+              <button type="button" data-chat-filter="open" class="chat-filter-btn px-2.5 py-1 rounded-lg text-xs font-medium bg-[#F4F3EE] text-[#5A5954] hover:text-[#141413]" data-en="Open">进行中</button>
+              <button type="button" data-chat-filter="closed" class="chat-filter-btn px-2.5 py-1 rounded-lg text-xs font-medium bg-[#F4F3EE] text-[#5A5954] hover:text-[#141413]" data-en="Closed">已关闭</button>
+            </div>
+            <div data-session-list id="chat-list" class="space-y-1.5 flex-1 overflow-y-auto"></div>
           </div>
-          <div class="lg:col-span-8 flex flex-col">
-            <div class="px-5 py-4 border-b border-[#ECEAE3] flex items-center justify-between">
-              <div>
-                <h3 data-correspondent class="text-sm font-semibold text-[#141413]"></h3>
-                <p class="text-xs text-[#6E6D68] mt-0.5" data-zh="支持邮箱：superagi.ai@gmail.com" data-en="Support · superagi.ai@gmail.com">支持邮箱：superagi.ai@gmail.com</p>
+          <div class="min-w-0 min-h-0 lg:col-span-8 flex flex-col">
+            <div class="px-5 py-4 border-b border-[#ECEAE3] flex items-center justify-between gap-4">
+              <div class="min-w-0">
+                <div class="flex items-center gap-2">
+                  <h3 id="chat-header-name" class="text-sm font-semibold text-[#141413] truncate"></h3>
+                  <span hidden id="chat-header-status" class="px-2 py-0.5 rounded-full text-[11px] font-medium bg-[#ECFDF5] text-[#047857]"></span>
+                </div>
+                <p id="chat-header-meta" class="text-xs text-[#6E6D68] mt-0.5 truncate"></p>
               </div>
-              <button data-close-chat type="button" disabled class="px-3 py-1.5 rounded-xl bg-[#F0FDFA] text-[#0F766E] text-xs font-medium hover:bg-[#CCFBF1] transition-colors" data-zh="标记已解决" data-en="Resolve">标记已解决</button>
+              <button id="chat-toggle-status-btn" hidden type="button" class="shrink-0 px-3.5 py-1.5 rounded-xl border border-[#E5E3DC] bg-[#FAF9F5] hover:bg-[#F0EFE9] text-xs font-medium text-[#141413] transition-colors" data-en="Close conversation">关闭会话</button>
             </div>
-            <div data-thread class="flex-1 p-5 space-y-3 overflow-y-auto bg-[#FAF9F5]/50"></div>
-            <form class="p-4 border-t border-[#ECEAE3] bg-white flex items-center gap-2.5">
-              <input id="admin-reply-input" required maxlength="2000" type="text" placeholder="输入回复内容，客户将实时收到…" class="ob-input flex-1" />
-              <button type="submit" class="shrink-0 px-4 py-2.5 rounded-xl bg-[#0F766E] hover:bg-[#0D9488] text-white text-xs font-medium transition-colors" data-zh="发送回复" data-en="Reply">发送回复</button>
+            <div id="operator-messages" class="flex-1 min-h-0 p-5 space-y-3 overflow-y-auto bg-[#FAF9F5]/55"></div>
+            <form hidden id="chat-reply-form" class="p-4 border-t border-[#ECEAE3] bg-white flex items-center gap-2.5">
+              <input maxlength="2000" required id="chat-reply-input" type="text" placeholder="输入回复内容，客户将在官网或控制台实时收到…" data-placeholder="Reply to this customer…" class="ob-input flex-1" />
+              <button type="submit" class="shrink-0 px-4 py-2.5 rounded-xl bg-[#0F766E] hover:bg-[#0D9488] text-white text-xs font-medium transition-colors" data-en="Send reply">发送回复</button>
             </form>
+            <div hidden id="chat-closed-banner" class="p-4 border-t border-[#ECEAE3] bg-[#FAF9F5] flex items-center justify-between gap-3">
+              <span class="text-xs text-[#6E6D68]" data-en="This conversation is closed. Reopen it to reply.">该咨询会话已关闭，如需继续回复客户请先重新打开会话。</span>
+              <button type="button" class="shrink-0 px-3.5 py-1.5 rounded-xl bg-white border border-[#DFDDD4] hover:bg-[#F4F3EE] text-xs font-medium text-[#141413] transition-colors" data-en="Reopen">重新打开</button>
+            </div>
           </div>
         </div>
+      </section>
 </template>
-
-<template id="operator-prices"><article class="bg-white border border-[#E8E6DF] rounded-2xl p-6 space-y-6 fade-in">
-            <div class="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 class="text-base font-semibold text-charcoal-950" data-en="Pricing catalogue" data-zh="官方价目表管理（按均价 2 倍统一定价）">官方价目表管理（按均价 2 倍统一定价）</h2>
-                <p class="text-xs text-charcoal-500 mt-1" data-en="Set live rates or announce the saved standard retail prices of models awaiting access." data-zh="可发布在售价目，也可单独预告尚未开放调用的模型标准价。">可发布在售价目，也可单独预告尚未开放调用的模型标准价。</p>
+<template id="operator-prices">
+      <section data-missing="未配置上游" id="view-admin-pricing" class="admin-view">
+        <div class="bg-white rounded-2xl border border-[#E8E6DF] p-6 min-h-[calc(100vh-112px)] flex flex-col">
+          <div class="flex flex-wrap items-start justify-between gap-4 pb-5 border-b border-[#F0EFE9]">
+            <div>
+              <h2 class="text-lg font-semibold text-[#141413]" data-en="Official pricing">官方价目表管理</h2>
+              <p class="text-xs text-[#6E6D68] mt-1" data-en="The default price is twice the average cost for each model. Only public prices appear on the website and in the user console.">多分组同模型默认按上游均价 × 2 生成单一对外价；仅开启「对外开放」的模型会展示在官网与用户控制台。</p>
+            </div>
+            <div class="flex items-center gap-2.5 shrink-0">
+              <button type="button" id="a-recalc-2x" disabled class="px-3.5 py-2 rounded-xl border border-[#E5E3DC] bg-[#FAF9F5] hover:bg-[#F0EFE9] text-xs font-medium text-[#141413] transition-colors" data-en="Recalculate at 2× average cost">按上游均价 × 2 重算</button>
+              <button type="button" id="a-publish-price" disabled class="px-4 py-2 rounded-xl bg-[#0F766E] hover:bg-[#0D9488] text-white text-xs font-medium shadow-sm transition-colors" data-en="Save and publish">保存并发布至官网</button>
+            </div>
+          </div>
+          <div class="flex flex-wrap items-center justify-between gap-3 py-4">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <button type="button" data-pfilter="all" class="pfilter-btn px-3 py-1.5 rounded-full text-xs font-medium bg-[#141413] text-white">全部 (0)</button>
+              <button type="button" data-pfilter="open" class="pfilter-btn px-3 py-1.5 rounded-full text-xs font-medium bg-[#F4F3EE] text-[#5A5954] hover:text-[#141413]">已开放 (0)</button>
+              <button type="button" data-pfilter="hidden" class="pfilter-btn px-3 py-1.5 rounded-full text-xs font-medium bg-[#F4F3EE] text-[#5A5954] hover:text-[#141413]">未开放 (0)</button>
+            </div>
+            <div class="w-full sm:w-64">
+              <input id="price-search-input" type="text" placeholder="搜索模型名称或系列…" data-placeholder="Search model or family…" class="ob-input py-1.5 text-xs" />
+            </div>
+          </div>
+          <div class="overflow-x-auto flex-1">
+            <table class="w-full text-left border-collapse min-w-[760px]">
+              <thead>
+                <tr class="border-b border-[#ECEAE3] text-xs text-[#6E6D68]">
+                  <th class="py-3 pr-3 font-medium" data-en="Model name">模型名称</th>
+                  <th class="py-3 px-3 font-medium" data-en="Family">所属系列</th>
+                  <th class="py-3 px-3 font-medium text-right" data-en="Input cost">参考成本 (入)</th>
+                  <th class="py-3 px-3 font-medium text-right" data-en="Input (¥/1M)">对外输入 (¥/1M)</th>
+                  <th class="py-3 px-3 font-medium text-right" data-en="Cache read (¥/1M)">对外缓存读取 (¥/1M)</th>
+                  <th class="py-3 px-3 font-medium text-right" data-en="Output (¥/1M)">对外输出 (¥/1M)</th>
+                  <th class="py-3 pl-3 font-medium text-right" data-en="Public">对外开放</th>
+                </tr>
+              </thead>
+              <tbody id="admin-pricing-tbody" class="divide-y divide-[#F4F3EE] text-sm"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+</template>
+<template id="operator-notices">
+      <section id="view-announcements" class="admin-view">
+        <div class="bg-white rounded-2xl border border-[#E8E6DF] p-6 min-h-[calc(100vh-112px)] flex flex-col">
+          <div class="flex flex-wrap items-start justify-between gap-4 pb-5 border-b border-[#F0EFE9]">
+            <div>
+              <h2 class="text-lg font-semibold text-[#141413]" data-en="Announcements">公告管理</h2>
+              <p class="text-xs text-[#6E6D68] mt-1" data-en="Published notices appear in the notification menu without interrupting users.">已发布的公告将实时推送至所有用户控制台顶栏铃铛，不打断用户当前操作。</p>
+            </div>
+            <button type="button" data-create class="px-4 py-2 rounded-xl bg-[#0F766E] hover:bg-[#0D9488] text-white text-xs font-medium flex items-center gap-1.5 shadow-sm transition-colors" data-en="New announcement">
+              <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+              发布新公告
+            </button>
+          </div>
+          <div class="flex items-center gap-1.5 py-4">
+            <button type="button" data-afilter="all" class="afilter-btn px-3 py-1.5 rounded-full text-xs font-medium bg-[#141413] text-white" data-en="All">全部</button>
+            <button type="button" data-afilter="active" class="afilter-btn px-3 py-1.5 rounded-full text-xs font-medium bg-[#F4F3EE] text-[#5A5954]" data-en="Published">已发布</button>
+            <button type="button" data-afilter="draft" class="afilter-btn px-3 py-1.5 rounded-full text-xs font-medium bg-[#F4F3EE] text-[#5A5954]" data-en="Draft">草稿</button>
+            <button type="button" data-afilter="archived" class="afilter-btn px-3 py-1.5 rounded-full text-xs font-medium bg-[#F4F3EE] text-[#5A5954]" data-en="Offline">已下线</button>
+          </div>
+          <div class="overflow-x-auto flex-1">
+            <table class="w-full text-left border-collapse min-w-[680px]">
+              <thead>
+                <tr class="border-b border-[#ECEAE3] text-xs text-[#6E6D68]">
+                  <th class="py-3 pr-4 font-medium" data-en="Title and summary">公告标题与摘要</th>
+                  <th class="py-3 px-4 font-medium" data-en="Category">分类</th>
+                  <th class="py-3 px-4 font-medium" data-en="Status">状态</th>
+                  <th class="py-3 px-4 font-medium" data-en="Published">发布时间</th>
+                  <th class="py-3 pl-4 font-medium text-right" data-en="Actions">操作</th>
+                </tr>
+              </thead>
+              <tbody id="admin-ann-tbody" class="divide-y divide-[#F4F3EE] text-sm"></tbody>
+            </table>
+          </div>
+          <div data-pages hidden class="flex items-center justify-between gap-3 pt-4 text-xs text-[#6E6D68]"></div>
+        </div>
+      </section>
+  <div id="announcement-modal" role="dialog" aria-modal="true" aria-labelledby="dialog-title" hidden class="fixed inset-0 z-50 bg-black/35 backdrop-blur-[2px] flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl border border-[#E8E6DF] shadow-2xl w-full max-w-lg max-h-full overflow-y-auto">
+      <div class="px-6 py-4 border-b border-[#F0EFE9] flex items-center justify-between">
+        <h3 id="dialog-title" class="text-base font-semibold text-[#141413]" data-en="New announcement">发布新公告</h3>
+        <button type="button" data-dismiss class="w-8 h-8 rounded-lg hover:bg-[#F4F3EE] text-[#6E6D68] flex items-center justify-center" aria-label="关闭">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <form class="p-6 space-y-4">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div class="sm:col-span-2">
+            <label for="ann-title-input" class="block text-xs font-medium text-[#4A4945] mb-1.5" data-en="Title">公告标题</label>
+            <input id="ann-title-input" maxlength="100" type="text" placeholder="例如：Claude Sonnet 4.6 全量开放通知" data-placeholder="Example: A new model is available" class="ob-input" required />
+          </div>
+          <div>
+            <label for="ann-cat-input" class="block text-xs font-medium text-[#4A4945] mb-1.5" data-en="Category">分类</label>
+            <div class="relative">
+              <button id="ann-cat-input" type="button" aria-expanded="false" aria-controls="ann-categories" class="ob-input flex justify-between items-center"><span></span><span aria-hidden="true">⌄</span></button>
+              <div id="ann-categories" hidden class="absolute z-10 mt-1 w-full p-1.5 rounded-xl bg-white border border-[#E8E6DF] shadow-lg"></div>
+            </div>
+          </div>
+        </div>
+        <div>
+          <label for="ann-body-input" class="block text-xs font-medium text-[#4A4945] mb-1.5" data-en="Message">公告正文</label>
+          <textarea id="ann-body-input" rows="4" placeholder="简明说明本次更新内容或影响范围…" data-placeholder="Summarize the change and its impact…" class="ob-input resize-none" required></textarea>
+        </div>
+        <div class="pt-2 flex items-center justify-end gap-2.5">
+          <button type="submit" data-draft class="px-4 py-2 rounded-xl border border-[#E5E3DC] bg-white hover:bg-[#FAF9F5] text-xs font-medium text-[#5A5954]" data-en="Save draft">存为草稿</button>
+          <button type="submit" class="px-4 py-2 rounded-xl bg-[#0F766E] hover:bg-[#0D9488] text-white text-xs font-medium" data-en="Publish now">立即发布</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</template>
+<template id="operator-codes">
+      <section id="view-codes" class="admin-view">
+        <div class="bg-white rounded-2xl border border-[#E8E6DF] p-6 min-h-[calc(100vh-112px)] flex flex-col">
+          <div class="flex flex-wrap items-center justify-between gap-4 pb-5 border-b border-[#F0EFE9]">
+            <div class="flex items-center gap-4">
+              <div class="inline-flex items-center bg-[#F4F3EE] p-1 rounded-xl border border-[#E8E6DF]">
+                <button type="button" id="tab-code-redeem" class="px-3.5 py-1.5 rounded-lg text-xs font-medium bg-white text-[#141413] shadow-sm" data-en="Redemptions">兑换码</button>
+                <button type="button" id="tab-code-promo" class="px-3.5 py-1.5 rounded-lg text-xs font-medium text-[#6E6D68] hover:text-[#141413]" data-en="Coupons">优惠码</button>
               </div>
-              <div class="flex items-center gap-2">
-                <button id="a-recalc-2x" type="button" class="px-3.5 py-2 rounded-xl btn-outline text-xs font-semibold" data-en="Recalculate at twice the mean cost" data-zh="按上游均价 × 2 重算">按上游均价 × 2 重算</button>
-                <button id="a-publish-price" type="button" class="px-4 py-2 rounded-xl btn-primary text-xs font-semibold" data-en="Save and publish" data-zh="保存并发布至官网">保存并发布至官网</button>
+              <p class="hidden md:block text-xs text-[#6E6D68]" id="code-type-desc" data-en="Redeem from top-up or billing">用户可在「扫码充值」或「透明账单」中一键核销入账</p>
+            </div>
+            <div class="flex items-center gap-2.5">
+              <button type="button" id="copy-usable" disabled class="px-3.5 py-2 rounded-xl border border-[#E5E3DC] bg-[#FAF9F5] hover:bg-[#F0EFE9] text-xs font-medium text-[#141413] transition-colors" data-en="Copy available codes">复制可用码</button>
+              <button type="button" data-create class="px-4 py-2 rounded-xl bg-[#0F766E] hover:bg-[#0D9488] text-white text-xs font-medium flex items-center gap-1.5 shadow-sm transition-colors" data-en="Generate codes">
+                <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                批量生成
+              </button>
+            </div>
+          </div>
+          <div class="flex flex-wrap items-center justify-between gap-3 py-4">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <button type="button" data-cfilter="all" class="cfilter-btn px-3 py-1.5 rounded-full text-xs font-medium bg-[#141413] text-white" data-en="All statuses">全部状态</button>
+              <button type="button" data-cfilter="unused" class="cfilter-btn px-3 py-1.5 rounded-full text-xs font-medium bg-[#F4F3EE] text-[#5A5954]" data-en="Unused">未使用</button>
+              <button type="button" data-cfilter="used" class="cfilter-btn px-3 py-1.5 rounded-full text-xs font-medium bg-[#F4F3EE] text-[#5A5954]" data-en="Used">已使用</button>
+              <button type="button" data-cfilter="void" class="cfilter-btn px-3 py-1.5 rounded-full text-xs font-medium bg-[#F4F3EE] text-[#5A5954]" data-en="Voided">已作废</button>
+            </div>
+            <div class="w-full sm:w-56">
+              <input id="code-search-input" type="text" placeholder="搜索兑换码或活动备注…" data-placeholder="Search codes or notes…" class="ob-input py-1.5 text-xs" />
+            </div>
+          </div>
+          <div class="overflow-x-auto flex-1">
+            <table class="w-full text-left border-collapse min-w-[680px]">
+              <thead>
+                <tr class="border-b border-[#ECEAE3] text-xs text-[#6E6D68]">
+                  <th class="py-3 pr-4 font-medium" data-en="Code">代码</th>
+                  <th class="py-3 px-4 font-medium" data-en="Amount / discount">面额 / 优惠</th>
+                  <th class="py-3 px-4 font-medium" data-en="Campaign note">活动备注</th>
+                  <th class="py-3 px-4 font-medium" data-en="Status">状态</th>
+                  <th class="py-3 px-4 font-medium" data-en="Expiry">有效期至</th>
+                  <th class="py-3 pl-4 font-medium text-right" data-en="Actions">操作</th>
+                </tr>
+              </thead>
+              <tbody id="admin-codes-tbody" class="divide-y divide-[#F4F3EE] text-sm"></tbody>
+            </table>
+          </div>
+          <div data-pages hidden class="flex items-center justify-between gap-3 pt-4 text-xs text-[#6E6D68]"></div>
+        </div>
+      </section>
+  <div id="code-modal" role="dialog" aria-modal="true" aria-labelledby="dialog-title" hidden class="fixed inset-0 z-50 bg-black/35 backdrop-blur-[2px] flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl border border-[#E8E6DF] shadow-2xl w-full max-w-md max-h-full overflow-y-auto">
+      <div class="px-6 py-4 border-b border-[#F0EFE9] flex items-center justify-between">
+        <h3 id="dialog-title" class="text-base font-semibold text-[#141413]" data-en="Generate redemption codes">批量生成兑换码</h3>
+        <button type="button" data-dismiss class="w-8 h-8 rounded-lg hover:bg-[#F4F3EE] text-[#6E6D68] flex items-center justify-center" aria-label="关闭">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <form class="p-6 space-y-4">
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label for="code-amt-input" class="block text-xs font-medium text-[#4A4945] mb-1.5" data-en="Face value (¥)">人民币面额 (¥)</label>
+            <input id="code-amt-input" type="number" min="0.01" step="0.01" value="20" class="ob-input font-mono-num" required />
+          </div>
+          <div>
+            <label for="code-qty-input" class="block text-xs font-medium text-[#4A4945] mb-1.5" data-en="Quantity">生成数量</label>
+            <input id="code-qty-input" type="number" min="1" max="50" value="3" class="ob-input font-mono-num" required />
+          </div>
+        </div>
+        <div>
+          <label for="code-note-input" class="block text-xs font-medium text-[#4A4945] mb-1.5" data-en="Campaign / note">活动 / 备注标签</label>
+          <input id="code-note-input" maxlength="200" type="text" placeholder="例如：小红书拉新体验码 / 大客户测试" data-placeholder="Example: Developer trial" class="ob-input" required />
+        </div>
+        <div class="pt-2 flex items-center justify-end gap-2.5">
+          <button type="button" data-dismiss class="px-4 py-2 rounded-xl border border-[#E5E3DC] bg-white hover:bg-[#FAF9F5] text-xs font-medium text-[#5A5954]" data-en="Cancel">取消</button>
+          <button type="submit" class="px-4 py-2 rounded-xl bg-[#0F766E] hover:bg-[#0D9488] text-white text-xs font-medium" data-en="Generate">确认生成</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</template>
+<template id="operator-profit">
+      <section id="view-revenue" class="admin-view space-y-5">
+        <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+          <div class="kpi-dark rounded-2xl p-5 text-white">
+            <p class="text-xs text-white/65 font-medium" data-en="Revenue this month">本月总营收</p>
+            <p id="kpi-rev" class="font-mono-num text-3xl font-semibold mt-2"></p>
+            <p id="kpi-rev-sub" class="text-xs text-[#F4B6A1] mt-2"></p>
+          </div>
+          <div class="bg-white rounded-2xl border border-[#E8E6DF] p-5">
+            <p class="text-xs text-[#6E6D68] font-medium" data-en="Model costs">模型服务成本</p>
+            <p id="kpi-cost" class="font-mono-num text-3xl font-semibold text-[#141413] mt-2"></p>
+            <p class="text-xs text-[#8A8882] mt-2" data-en="Based on measured token usage">按实际 Token 消耗核算</p>
+          </div>
+          <div class="bg-white rounded-2xl border border-[#E8E6DF] p-5">
+            <p class="text-xs text-[#6E6D68] font-medium" data-en="Gross profit / margin">净毛利 / 毛利率</p>
+            <p id="kpi-profit" class="font-mono-num text-3xl font-semibold text-[#0F766E] mt-2"></p>
+            <p id="kpi-margin" class="text-xs text-[#0F766E] font-medium mt-2"></p>
+          </div>
+          <div class="bg-white rounded-2xl border border-[#E8E6DF] p-5">
+            <p class="text-xs text-[#6E6D68] font-medium" data-en="Active developers · 7 days">近 7 日活跃开发者</p>
+            <p id="kpi-users" class="font-mono-num text-3xl font-semibold text-[#141413] mt-2"></p>
+            <p id="kpi-conversion" class="text-xs text-[#8A8882] mt-2"></p>
+          </div>
+        </div>
+        <div class="bg-white rounded-2xl border border-[#E8E6DF] p-6">
+          <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+            <div>
+              <h2 class="text-base font-semibold text-[#141413]" data-en="Revenue vs. model costs · 7 days">近 7 日平台营收 vs 模型服务成本</h2>
+              <p class="text-xs text-[#6E6D68] mt-0.5" data-en="Settled usage and model costs in CNY">实扣账单与服务成本逐笔汇总 · 单位：人民币（元）</p>
+            </div>
+            <div class="flex items-center gap-3">
+              <div class="flex items-center gap-3 text-xs text-[#6E6D68]">
+                <span class="inline-flex items-center gap-1.5" data-en="Revenue (¥)"><span class="w-2.5 h-2.5 rounded-sm bg-[#0F766E]"></span>平台营收 (¥)</span>
+                <span class="inline-flex items-center gap-1.5" data-en="Service cost (¥)"><span class="w-2.5 h-2.5 rounded-sm bg-[#D97757]"></span>服务成本 (¥)</span>
               </div>
             </div>
-            <div class="flex flex-wrap items-center gap-2">
-              <button id="a-publish-reference" type="button" disabled class="px-3.5 py-2 rounded-xl btn-outline text-xs font-semibold" data-zh="发布标准参考价" data-en="Publish reference prices">发布标准参考价</button>
-              <button id="a-withdraw-reference" type="button" disabled class="px-3.5 py-2 rounded-xl btn-outline text-xs font-semibold" data-zh="撤回参考价" data-en="Withdraw reference prices">撤回参考价</button>
-              <span data-reference-count class="text-xs text-charcoal-500"></span>
-            </div>
-            <div class="overflow-x-auto">
-              <table class="w-full text-left border-collapse text-xs">
-                <thead>
-                  <tr class="border-b border-cream-200 text-charcoal-500">
-                    <th class="py-3 pr-3" data-en="Model" data-zh="模型名称">模型名称</th>
-                    <th class="py-3 px-3 text-right" data-en="Mean input cost" data-zh="内部均价 (入)">内部均价 (入)</th>
-                    <th class="py-3 px-3 text-right" data-en="Input (¥/1M)" data-zh="对外输入 (¥/1M)">对外输入 (¥/1M)</th>
-                    <th class="py-3 px-3 text-right" data-en="Cache read" data-zh="对外缓存读">对外缓存读</th>
-                    <th class="py-3 px-3 text-right" data-en="Output (¥/1M)" data-zh="对外输出 (¥/1M)">对外输出 (¥/1M)</th>
-                    <th class="py-3 pl-3 text-right" data-en="Visibility" data-zh="对外开放状态">对外开放状态</th>
-                  </tr>
-                </thead>
-                <tbody data-prices class="divide-y divide-cream-100">
-
-                </tbody>
-              </table>
-            </div>
-          </article></template>
+          </div>
+          <div class="relative h-64">
+            <canvas id="revenueChart"></canvas>
+          </div>
+        </div>
+        <div class="bg-white rounded-2xl border border-[#E8E6DF] p-6">
+          <h3 class="text-base font-semibold text-[#141413] mb-4" data-en="Revenue and margin by model">模型营收与毛利分布</h3>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse min-w-[600px]">
+              <thead>
+                <tr class="border-b border-[#ECEAE3] text-xs text-[#6E6D68]">
+                  <th class="py-2.5 pr-4 font-medium" data-en="Model name">模型名称</th>
+                  <th class="py-2.5 px-4 font-medium text-right" data-en="Requests">调用次数</th>
+                  <th class="py-2.5 px-4 font-medium text-right" data-en="Paid revenue (¥)">平台实收 (¥)</th>
+                  <th class="py-2.5 px-4 font-medium text-right" data-en="Service cost (¥)">服务成本 (¥)</th>
+                  <th class="py-2.5 pl-4 font-medium text-right" data-en="Margin">毛利率</th>
+                </tr>
+              </thead>
+              <tbody id="revenue-breakdown-body" class="divide-y divide-[#F4F3EE] text-sm"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+</template>

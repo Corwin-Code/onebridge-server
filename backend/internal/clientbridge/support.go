@@ -15,6 +15,7 @@ import (
 type SupportActor struct {
 	User    int64
 	Visitor string
+	Source  string
 }
 
 func (a SupportActor) identity() ([]byte, error) {
@@ -35,13 +36,15 @@ type SupportMessage struct {
 	Created time.Time `json:"created_at"`
 }
 type SupportSession struct {
-	ID      string    `json:"session_id"`
-	Visitor string    `json:"visitor_label"`
-	Email   string    `json:"email,omitempty"`
-	Status  string    `json:"status"`
-	Unread  int       `json:"unread_admin_count,omitempty"`
-	Last    time.Time `json:"last_message_at"`
-	Preview string    `json:"preview,omitempty"`
+	ID        string    `json:"session_id"`
+	Visitor   string    `json:"visitor_label"`
+	Email     string    `json:"email,omitempty"`
+	Status    string    `json:"status"`
+	Unread    int       `json:"unread_admin_count,omitempty"`
+	Last      time.Time `json:"last_message_at"`
+	Preview   string    `json:"preview,omitempty"`
+	Source    string    `json:"source_path,omitempty"`
+	Available *string   `json:"available_units,omitempty"`
 }
 type Conversation struct {
 	Session  *SupportSession  `json:"session"`
@@ -128,8 +131,21 @@ func (s *Store) SupportSend(ctx context.Context, actor SupportActor, adminID str
 		id, role := adminID, "user"
 		if adminID != "" {
 			role = "admin"
-			if err := tx.QueryRowContext(ctx, "SELECT session_id FROM support_sessions WHERE session_id=$1 FOR UPDATE", adminID).Scan(&id); err != nil {
+			var state string
+			if err := tx.QueryRowContext(ctx, "SELECT session_id,status FROM support_sessions WHERE session_id=$1 FOR UPDATE", adminID).Scan(&id, &state); err != nil {
 				return queryError(err)
+			}
+			if state == "closed" {
+				// A retry of the same acknowledged request remains idempotent.
+				err := tx.QueryRowContext(ctx, `SELECT id,sender_role,content,created_at FROM support_messages
+                    WHERE session_id=$1 AND sender_role='admin' AND operation_id=$2`, id, in.Operation).Scan(&m.ID, &m.Role, &m.Content, &m.Created)
+				if errors.Is(err, sql.ErrNoRows) {
+					return fault(409, "session_closed")
+				}
+				if err == nil && m.Content != in.Content {
+					return fault(409, "message_operation_conflict")
+				}
+				return err
 			}
 		} else if actor.User > 0 {
 			err := tx.QueryRowContext(ctx, `INSERT INTO support_sessions(session_id,user_id,visitor_label,email)
@@ -159,7 +175,8 @@ func (s *Store) SupportSend(ctx context.Context, actor SupportActor, adminID str
 			return err
 		}
 		_, err = tx.ExecContext(ctx, `UPDATE support_sessions SET status='open', last_message_at=clock_timestamp(),
-          unread_admin_count=unread_admin_count+CASE WHEN $2='user' THEN 1 ELSE 0 END WHERE session_id=$1`, id, role)
+          source_path=CASE WHEN $2='user' AND $3::text IN ('/','/pricing','/guide','/downloads','/privacy','/terms','console') THEN $3 ELSE source_path END,
+          unread_admin_count=unread_admin_count+CASE WHEN $2='user' THEN 1 ELSE 0 END WHERE session_id=$1`, id, role, actor.Source)
 		return err
 	})
 	return m, e
@@ -169,7 +186,8 @@ func (s *Store) SupportInbox(ctx context.Context, offset int) ([]SupportSession,
 		return nil, fault(400, "invalid_cursor")
 	}
 	rows, e := s.db.QueryContext(ctx, "SELECT "+sessionColumns+`,COALESCE((SELECT left(content,100) FROM support_messages WHERE session_id=s.session_id ORDER BY id DESC LIMIT 1),'')
-      FROM support_sessions s ORDER BY s.last_message_at DESC,s.session_id LIMIT 100 OFFSET $1`, offset)
+      ,s.source_path,(coalesce(w.available_paid,0)::numeric+coalesce(w.available_grant,0))::text
+      FROM support_sessions s LEFT JOIN ob_wallets w ON w.user_id=s.user_id ORDER BY s.last_message_at DESC,s.session_id LIMIT 100 OFFSET $1`, offset)
 	if e != nil {
 		return nil, e
 	}
@@ -177,13 +195,23 @@ func (s *Store) SupportInbox(ctx context.Context, offset int) ([]SupportSession,
 	list := []SupportSession{}
 	for rows.Next() {
 		var v SupportSession
-		if e = rows.Scan(&v.ID, &v.Visitor, &v.Email, &v.Status, &v.Unread, &v.Last, &v.Preview); e != nil {
+		if e = rows.Scan(&v.ID, &v.Visitor, &v.Email, &v.Status, &v.Unread, &v.Last, &v.Preview, &v.Source, &v.Available); e != nil {
 			return nil, e
+		}
+		if v.Email == "" {
+			v.Available = nil
 		}
 		list = append(list, v)
 	}
 	return list, rows.Err()
 }
+func (s *Store) SupportReopen(ctx context.Context, id string) error {
+	if !validUUID(id) {
+		return fault(400, "invalid_session")
+	}
+	return queryError(s.db.QueryRowContext(ctx, "UPDATE support_sessions SET status='open' WHERE session_id=$1 RETURNING session_id", id).Scan(&id))
+}
+
 func (s *Store) SupportMark(ctx context.Context, id string, through int64, closeSession bool) error {
 	if !validUUID(id) || through < 0 {
 		return fault(400, "invalid_session")

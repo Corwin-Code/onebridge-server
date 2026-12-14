@@ -22,10 +22,22 @@ export async function consoleRegression(browser,configure,origin) {
       const ch=new MessageChannel();
       window.consoleActions=[];
       window.operatorSnapshot=managementView=>ch.port1.postMessage({snapshot:{
-        role:'admin',isAdmin:true,managementView,person:{email:'operator@example.invalid'}
+        role:'admin',isAdmin:true,managementView,person:{email:'operator@example.invalid'},
+        ops:{revenue_units:'0',cost_units:'0',gross_profit_units:'0',models:[],active_users:0,
+          daily:Array.from({length:7},(_,i)=>({day:'2026-12-0'+(i+1),spent_units:'0',cost_units:'0'}))}
       }});
       ch.port1.onmessage=({data})=>{
         window.consoleActions.push(data.name);
+        if(data.name==='manage'){
+          const {action,call}=data.fields;
+          const values={
+            inbox:{items:[{session_id:'local',status:'closed',visitor_label:'#001',source_path:'/guide',preview:'Test'}]},
+            messages:{messages:[]},codes:{items:[],total:0},announcements:{items:[],total:0},
+            prices:{pricing_version:1,items:[{model_id:'claude-example',is_public:true},
+              {model_id:'gpt-example',is_public:false}]}
+          };
+          ch.port1.postMessage({rpc:call,ok:true,value:values[action]});
+        }
         if(data.name==='ready'){
           ch.port1.postMessage({snapshot:{
             role:'user',isAdmin:false,
@@ -84,16 +96,49 @@ export async function consoleRegression(browser,configure,origin) {
     assert.equal(await f.locator('main > #managed-content').count(),1);
     const operator=await readFile(new URL('../../backend/internal/handler/portal_operator.html',import.meta.url),'utf8');
     await pg.evaluate(html=>window.operatorSnapshot(html),operator);
-    await f.locator('#managed-content [data-session-list]').waitFor({state:'visible'});
-    await f.locator('[data-a-tab=notices]').click();
-    const title=f.getByLabel('标题',{exact:true});
-    await title.fill('Regression check');
-    assert.equal(await title.inputValue(),'Regression check');
-    await f.locator('[data-a-tab=codes]').click();
-    await f.getByLabel('生成数量').waitFor();
-    await f.locator('[data-a-tab=profit]').click();
-    await f.locator('main > #managed-content').waitFor();
-    assert.equal(await f.locator('main > .user-view:visible').count(),0);
+    for(const [width,height] of [[1440,900],[1280,800]]){
+      await pg.setViewportSize({width,height});
+      await f.locator('[data-a-tab=chats]').click();
+      await f.locator('#chat-closed-banner').waitFor();
+      assert.equal(await f.locator('#chat-reply-form').isVisible(),false);
+      assert.equal(await f.locator('#chat-header-status').evaluate(n=>getComputedStyle(n).color),'rgb(110, 109, 104)');
+      assert.equal(await f.locator('#chat-toggle-status-btn').textContent(),'重新打开');
+      assert.equal(await f.locator('header #notice-wrap:visible,header #btn-topup-header:visible,main > .user-view:visible').count(),0);
+      assert.equal(await f.locator('#sidebar-admin>div').evaluate(n=>n.getBoundingClientRect().bottom),height-24);
+      assert.equal(await f.locator('#view-support>div').evaluate(n=>n.getBoundingClientRect().bottom),height-24);
+      assert.equal(await f.locator('#sidebar-admin a[href="/admin/accounts"]').getAttribute('target'),'_blank');
+      await f.locator('#btn-account-menu').click();
+      assert.equal(await f.locator('#account-popover').evaluate(n=>n.offsetWidth),240);
+      assert.equal(await f.locator('#dropdown-email').evaluate(n=>getComputedStyle(n).whiteSpace),'nowrap');
+      await pg.keyboard.press('Escape');
+      await f.locator('[data-a-tab=prices]').click();
+      await f.locator('[data-pfilter=hidden]').click();
+      await f.locator('#admin-pricing-tbody [role=switch]').waitFor();
+      await f.locator('#price-search-input').fill('Codex');
+      assert.equal(await f.locator('#admin-pricing-tbody [role=switch]').count(),1);
+      assert.doesNotMatch(await f.locator('#managed-content').innerText(), /参考价|预告/);
+      for(const [tab,field] of [['notices','#ann-title-input'],['codes','#code-qty-input']]){
+        await f.locator('[data-a-tab='+tab+']').click();
+        const panel=f.locator('#managed-content');
+        assert.equal(await panel.locator('select,input[type=checkbox],form:visible').count(),0);
+        await panel.locator('[data-create]').click();
+        await f.locator(field).focus();
+        await pg.waitForTimeout(225);
+        assert.match(await f.locator(field).evaluate(n=>getComputedStyle(n).boxShadow),/0\.14/);
+        await pg.keyboard.press('Escape');
+        await panel.locator('[role=dialog]').waitFor({state:'hidden'});
+      }
+      await f.locator('[data-a-tab=profit]').click();
+      await f.locator('#revenueChart').waitFor();
+      const scale=await f.locator('#revenueChart').evaluate(n=>{
+        const y=n.ownerDocument.defaultView.Chart.getChart(n).scales.y;
+        return [y.min,y.max,Math.min(...y.ticks.map(t=>t.value))];
+      });
+      assert.deepEqual(scale,[0,100,0]);
+      assert.equal(await f.locator('#kpi-cost').innerText(),'¥0.00');
+      assert.equal(await f.locator('#kpi-profit').innerText(),'¥0.00');
+      assert.match(await f.locator('#kpi-margin').innerText(),/0\.0%/);
+    }
     assert.equal(errors.length,0);
   } finally {
     await ctx.close();

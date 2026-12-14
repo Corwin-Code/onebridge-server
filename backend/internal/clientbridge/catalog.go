@@ -43,10 +43,14 @@ type Catalog[T any] struct {
 	Items   []T   `json:"items"`
 }
 
+const callablePriceSQL = `EXISTS (SELECT FROM ob_public_catalog_routes r
+   JOIN ob_catalog_tariffs b ON b.base_version=r.tariff_version AND b.pricing_version=p.pricing_version
+   WHERE r.model=p.model_id)`
+
 const publicCatalogSQL = `SELECT version,COALESCE((SELECT jsonb_agg(jsonb_build_object(
       'model_id',p.model_id,'protocol',p.protocol,'tools',p.tools,'input_price_cny',p.input_price_cny::text,
       'cache_read_price_cny',p.cache_read_price_cny::text,'output_price_cny',p.output_price_cny::text) ORDER BY p.model_id)
-      FROM public_pricing_catalog p WHERE p.is_public AND EXISTS (SELECT FROM ob_public_catalog_routes r WHERE r.model=p.model_id)),'[]') FROM ob_catalog_revision`
+      FROM public_pricing_catalog p WHERE p.is_public AND ` + callablePriceSQL + `),'[]') FROM ob_catalog_revision`
 
 func (s *Store) PublicCatalog(ctx context.Context) (Catalog[Price], error) {
 	result := Catalog[Price]{Items: []Price{}}
@@ -186,13 +190,14 @@ func (s *Store) publishCatalog(ctx context.Context, user *int64, in PricePublica
 			if !ok || !retailDecimal.MatchString(p.Input) || !retailDecimal.MatchString(p.Read) || !retailDecimal.MatchString(p.Output) {
 				return fault(422, "invalid_model_price")
 			}
-			if p.Public && !current.Available {
-				return fault(422, "model_not_available")
-			}
 			_, e = tx.ExecContext(ctx, `INSERT INTO public_pricing_catalog(model_id,protocol,tools,input_price_cny,cache_read_price_cny,output_price_cny,is_public,pricing_version) VALUES($1,$2,$3,$4,$5,$6,$7,$8)
               ON CONFLICT(model_id) DO UPDATE SET protocol=excluded.protocol,tools=excluded.tools,input_price_cny=excluded.input_price_cny,cache_read_price_cny=excluded.cache_read_price_cny,output_price_cny=excluded.output_price_cny,is_public=excluded.is_public,pricing_version=excluded.pricing_version,updated_at=now()`, p.Model, current.Protocol, pq.Array(current.Tools), p.Input, p.Read, p.Output, p.Public, next)
 			if e != nil {
 				return e
+			}
+			// Publishing a display price never enables an inactive model.
+			if !current.Available || !p.Public {
+				continue
 			}
 			// Every base route retains its own limits, cache-write terms and switching policy.
 			_, e = tx.ExecContext(ctx, `WITH picked AS MATERIALIZED (

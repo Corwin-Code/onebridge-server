@@ -74,7 +74,7 @@
   async function send(value){
     const input=by('chat-input'),button=by('chat-form').querySelector('[type=submit]'),content=value.trim();
     if(!content||button.disabled)return;
-    if(!operation||operation.content!==content)operation={content,operation_id:crypto.randomUUID()};
+    if(!operation||operation.content!==content)operation={content,operation_id:crypto.randomUUID(),source:by("managed-content")?"console":location.pathname};
     button.disabled=true;const stamp=epoch;
     try{await rt().request('send',operation);if(stamp!==epoch)return;operation=undefined;input.value='';clearTimeout(timer);await poll();}
     catch{if(stamp!==epoch)return;by('chat-feedback').textContent=t('发送失败，请重试。','Message not sent. Try again.');input.value=content;}
