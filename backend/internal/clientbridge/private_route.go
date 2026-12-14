@@ -143,11 +143,8 @@ func ConfigurePrivateRoute(ctx context.Context, db *sql.DB, p PrivateRoute, appl
 	if err != nil {
 		return v, err
 	}
-	h := sha256.New()
-	h.Write(raw)
-	h.Write(key)
-	h.Write(bands)
-	sum := hex.EncodeToString(h.Sum(nil))
+	digest := sha256.Sum256(bytes.Join([][]byte{raw, key, bands}, nil))
+	sum := hex.EncodeToString(digest[:])
 	v.Base = "private/" + sum
 	v.Snapshot = "snapshot/" + sum
 	v.Published = p.Pricing

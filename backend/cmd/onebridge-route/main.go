@@ -16,12 +16,12 @@ import (
 	_ "github.com/lib/pq"
 )
 
-var rejected = errors.New("operator request rejected")
+var errRejected = errors.New("operator request rejected")
 
 func privateFile(name string, v any) error {
 	info, err := os.Lstat(name)
 	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 || info.Size() > 65536 {
-		return rejected
+		return errRejected
 	}
 	f, err := os.Open(name)
 	if err != nil {
@@ -30,11 +30,11 @@ func privateFile(name string, v any) error {
 	defer func() { _ = f.Close() }()
 	got, err := f.Stat()
 	if err != nil || !os.SameFile(info, got) || got.Mode().Perm()&0077 != 0 {
-		return rejected
+		return errRejected
 	}
 	raw, err := io.ReadAll(io.LimitReader(f, 65537))
 	if err != nil || len(raw) > 65536 {
-		return rejected
+		return errRejected
 	}
 	return clientbridge.DecodeOperatorInput(raw, v)
 }
@@ -46,7 +46,7 @@ func run() error {
 	flag.Parse()
 	dsn := os.Getenv("ONEBRIDGE_ROUTE_DATABASE_URL")
 	if dsn == "" || flag.NArg() != 0 {
-		return rejected
+		return errRejected
 	}
 	db, err := sql.Open("postgres", dsn)
 	if err != nil {
@@ -59,7 +59,7 @@ func run() error {
 		return clientbridge.DisablePrivateRoute(ctx, db, *base)
 	}
 	if *base != "" || (*action != "check" && *action != "plan" && *action != "apply") {
-		return rejected
+		return errRejected
 	}
 	var p clientbridge.PrivateRoute
 	if err = privateFile(*file, &p); err != nil {
@@ -73,7 +73,7 @@ func run() error {
 		return err
 	}
 	if *action == "check" && !state.Installed {
-		return rejected
+		return errRejected
 	}
 	return nil
 }
