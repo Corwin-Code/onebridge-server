@@ -104,10 +104,18 @@ try {
   for (const path of ["/privacy","/terms"]){
     await open("/");
     await Promise.all([page.waitForURL(root+path),press(path==="/privacy"?"#btn-open-privacy":"#btn-open-terms")]);
-    assert.ok((await page.locator("main").innerText()).includes("柠唯科技"));
+    assert.match(await page.locator("main h1").innerText(), /^(隐私政策|服务条款|Privacy Policy|Terms of Service)$/);
     if(path==="/terms")assert.doesNotMatch(await page.locator("main").innerText(),/¥[35]\.00/);
     for (const lang of ["en","zh"]){
       await open(path+"?lang="+lang);assert.equal(await page.locator("html").getAttribute("lang"),lang==="en"?"en":"zh-CN");
+      const english = lang === "en";
+      const main = await page.locator("main").innerText();
+      assert.ok(main.includes("OneBridge") && main.includes("superagi.ai@gmail.com"));
+      assert.ok(main.includes(english ? "California, United States" : "美国加利福尼亚州"));
+      assert.doesNotMatch(main, /运营方|operator:|pricing version|selected route|digest|challenge/i);
+      if (english) assert.doesNotMatch(await page.locator("body").innerText(), /\p{Script=Han}/u);
+      await eqText("main header time", english ? "Updated December 13, 2026" : "更新于 2026 年 12 月 13 日");
+      assert.equal(await page.locator("main > section").evaluate(el => getComputedStyle(el).paddingTop), "32px");
       await press("#btn-lang-toggle");await press('[data-land-lang="'+(lang==="en"?"zh":"en")+'"]');
       assert.equal(await page.locator("html").getAttribute("lang"),lang==="en"?"zh-CN":"en");
     }

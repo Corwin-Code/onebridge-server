@@ -396,6 +396,16 @@ try {
         assert.equal(await page.locator('#connection-flow strong').first().textContent(),'Claude Code · Codex · WorkBuddy');
         assert.equal(await page.locator('[data-i18n="why.gateway"]').innerText(),lang==='zh'?'OneBridge 智能网关':'OneBridge smart gateway');
       }
+      if (path === '/privacy' || path === '/terms') {
+        const english = lang === 'en';
+        const main = page.locator('main');
+        assert.equal(await main.locator('h1').innerText(), path === '/privacy' ? privacy : terms);
+        assert.equal(await main.locator('time').innerText(), english ? 'Updated December 13, 2026' : '更新于 2026 年 12 月 13 日');
+        assert.match(await main.innerText(), /superagi\.ai@gmail\.com/);
+        assert.ok((await main.innerText()).includes(english ? 'California, United States' : '美国加利福尼亚州'));
+        assert.equal(await main.locator('section').evaluate(el => getComputedStyle(el).paddingTop), '32px');
+        if (english) assert.doesNotMatch(await page.locator('body').innerText(), /\p{Script=Han}/u);
+      }
       if(path==='/pricing'&&values.dir){
         const row=page.locator('#pricing-tbody tr').filter({hasText:'example-preview'});
         await row.getByText(lang==='en'?'Not available for use':'暂未开放调用',{exact:true}).waitFor();

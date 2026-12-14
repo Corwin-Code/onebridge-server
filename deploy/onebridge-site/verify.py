@@ -64,9 +64,16 @@ def inspect_html(body, path, lang):
     require(all(doc.attributes(t) for t in ("header", "main", "section", "footer")), f"{path} page structure")
     require(all("alt" in im and im.get("loading") == "lazy" for im in doc.attributes("img")), f"{path} images")
     scripts = [x["src"] for x in doc.attributes("script") if "src" in x]
-    require(len(scripts) == 2 and
-            {re.sub(r"\.[0-9a-f]{16}\.js$", "", x) for x in scripts} == {"/site-assets/lucide", "/site-assets/portal"} and
-            all(re.fullmatch(r"/site-assets/(lucide|portal)\.[0-9a-f]{16}\.js", x) for x in scripts), "local icons and session/support UI")
+    expected_scripts = ["lucide", "portal"]
+    if path in ("/privacy", "/terms"):
+        expected_scripts.insert(1, "policy")
+        require(doc.attributes("time", datetime="2026-12-13"), f"{path} update date")
+        require("superagi.ai@gmail.com" in html and "legal.operator" not in html, f"{path} contact")
+        if lang == "en":
+            require(not re.search(r"[\u3400-\u9fff]", html), f"{path} untranslated English HTML")
+    require(len(scripts) == len(expected_scripts) and
+            all(re.fullmatch(rf"/site-assets/{key}\.[0-9a-f]{{16}}\.js", src)
+                for key, src in zip(expected_scripts, scripts)), f"{path} local scripts")
     require(doc.attributes("div", id="chat-drawer") and doc.attributes("button", id="footer-open-chat"), "support entry")
     require(not any("github.com" in x.get("href","") for x in doc.attributes("a", id="btn-footer-github")), "retired repository link")
     styles = [x["href"] for x in doc.attributes("link", rel="stylesheet")]
@@ -81,7 +88,8 @@ def inspect_html(body, path, lang):
         hero = re.search(r'<button\b[^>]*\bid="btn-hero-trial"[^>]*>(.*?)</button>', html, re.S)
         require(hero and 'data-i18n="nav.console"' in hero[1], "initial console entry")
     if path in ("/", "/terms"):
-        require("体验金" in html and "¥5.00" not in html, f"{path} trial copy")
+        trial = "trial credit" if lang == "en" and path == "/terms" else "体验金"
+        require(trial in html.lower() and "¥5.00" not in html, f"{path} trial copy")
 
 
 def inspect_asset(body, path):
@@ -155,6 +163,13 @@ def verify_source(directory):
         require(match, f"missing {name} reference")
         payload = (directory / "site-assets" / match[1]).read_bytes()
         require(hashlib.sha256(payload).hexdigest().startswith(match[2]), f"{name} digest")
+    for name in ("privacy", "terms"):
+        for suffix in (".html", ".en.html"):
+            document = (directory / (name + suffix)).read_text()
+            match = re.search(r'/site-assets/(policy\.([0-9a-f]{16})\.js)', document)
+            require(match, f"missing {name} script")
+            payload = (directory / "site-assets" / match[1]).read_bytes()
+            require(hashlib.sha256(payload).hexdigest().startswith(match[2]), f"{name} script digest")
     references = set(re.findall(r"url\(([^)]+)\)", (fonts / "fonts.css").read_text()))
     require(references, "empty font stylesheet")
     for name in references:
