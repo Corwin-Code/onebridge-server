@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 
 // Exercise the shipped iframe through its real same-origin MessagePort. No
 // network login, user data, model requests or financial writes are needed.
@@ -20,6 +21,9 @@ export async function consoleRegression(browser,configure,origin) {
     await pg.evaluate(()=>{
       const ch=new MessageChannel();
       window.consoleActions=[];
+      window.operatorSnapshot=managementView=>ch.port1.postMessage({snapshot:{
+        role:'admin',isAdmin:true,managementView,person:{email:'operator@example.invalid'}
+      }});
       ch.port1.onmessage=({data})=>{
         window.consoleActions.push(data.name);
         if(data.name==='ready'){
@@ -73,8 +77,24 @@ export async function consoleRegression(browser,configure,origin) {
       await pg.keyboard.press('Escape');
       await f.locator('#redeem-modal').waitFor({state:'hidden'});
     }
-    assert.equal(errors.length,0);
     assert.deepEqual(await pg.evaluate(()=>[...new Set(window.consoleActions)].sort()),['ready','refreshPrices']);
+    // The admin panel must be a sibling of the six user views. Nesting it
+    // inside the hidden account view leaves a functional but invisible form.
+    assert.equal(await f.locator('main > section.user-view').count(),6);
+    assert.equal(await f.locator('main > #managed-content').count(),1);
+    const operator=await readFile(new URL('../../backend/internal/handler/portal_operator.html',import.meta.url),'utf8');
+    await pg.evaluate(html=>window.operatorSnapshot(html),operator);
+    await f.locator('#managed-content [data-session-list]').waitFor({state:'visible'});
+    await f.locator('[data-a-tab=notices]').click();
+    const title=f.getByLabel('标题',{exact:true});
+    await title.fill('Regression check');
+    assert.equal(await title.inputValue(),'Regression check');
+    await f.locator('[data-a-tab=codes]').click();
+    await f.getByLabel('生成数量').waitFor();
+    await f.locator('[data-a-tab=profit]').click();
+    await f.locator('main > #managed-content').waitFor();
+    assert.equal(await f.locator('main > .user-view:visible').count(),0);
+    assert.equal(errors.length,0);
   } finally {
     await ctx.close();
   }
