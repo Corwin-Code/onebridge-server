@@ -83,15 +83,15 @@
 
   <div id="support-dock" class="pointer-events-none fixed bottom-3 right-2 z-50 flex flex-col items-end gap-2">
     <div id="chat-drawer" role="dialog" aria-labelledby="chat-title" class="pointer-events-auto hidden w-[min(340px,calc(100vw-2.5rem))] sm:w-[370px] rounded-3xl bg-white border border-cream-300 shadow-2xl overflow-hidden flex flex-col fade-in">
-      <div class="px-5 py-4 bg-charcoal-950 text-cream-50 flex items-center justify-between">
-        <div class="flex items-center gap-2.5">
-          <span class="w-2.5 h-2.5 rounded-full bg-tealcta-500"></span>
-          <div>
+      <div class="px-5 py-4 bg-charcoal-950 text-cream-50 flex items-center justify-between gap-3">
+        <div class="min-w-0 flex items-center gap-2.5">
+          <span class="shrink-0 w-2.5 h-2.5 rounded-full bg-tealcta-500"></span>
+          <div class="min-w-0">
             <div class="font-heading font-bold text-sm text-white" id="chat-title" data-portal-copy="chatTitle">OneBridge 在线咨询</div>
-            <div class="text-white/75 text-xs"><span data-portal-copy="fallback">官方技术支持 · 邮件兜底</span> <a class="underline text-inherit" href="mailto:superagi.ai@gmail.com">superagi.ai@gmail.com</a></div>
+            <div class="text-white/75 text-xs"><span data-portal-copy="supportLabel">官方技术支持 ·</span> <a class="inline-block max-w-full break-all text-inherit hover:underline" href="mailto:superagi.ai@gmail.com">superagi.ai@gmail.com</a></div>
           </div>
         </div>
-        <button id="chat-close" aria-label="Close" type="button" class="p-1.5 rounded-lg text-stone-400 hover:text-white hover:bg-white/10"><i data-lucide="x" class="w-4 h-4"></i></button>
+        <button id="chat-close" aria-label="Close" type="button" class="shrink-0 p-1.5 rounded-lg text-stone-400 hover:text-white hover:bg-white/10"><i data-lucide="x" class="w-4 h-4"></i></button>
       </div>
 
       <div id="chat-messages" role="log" aria-live="polite" class="p-4 space-y-3 h-72 overflow-y-auto bg-cream-50/70 text-[13.5px]"></div>

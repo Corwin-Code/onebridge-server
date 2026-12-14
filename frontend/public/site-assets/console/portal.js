@@ -3,7 +3,7 @@
   const en=()=>document.documentElement.lang.startsWith('en');
   const t=(zh,english)=>en()?english:zh;
   const copy={
-    status:['服务运行正常','Service operational'],chatLink:['在线咨询','Live chat'],billing:['透明账单','Billing'],fallback:['官方技术支持 · 邮件兜底','Official support · Email'],
+    status:['服务运行正常','Service operational'],chatLink:['在线咨询','Live chat'],billing:['透明账单','Billing'],supportLabel:['官方技术支持 ·','Official support ·'],
     console:['进入控制台','Open console'],account:['账号与安全','Account & security'],logout:['退出登录','Sign out'],
     chatTitle:['OneBridge 在线咨询','OneBridge support'],send:['发送','Send'],chat:['在线咨询','Live chat']
   };
@@ -55,8 +55,8 @@
         more=page.has_more;
       }while(more);
       by('chat-feedback').textContent='';
-    }catch{if(open)by('chat-feedback').textContent=t('暂时无法连接，可邮件联系。','Unable to connect. Contact us by email.');}
-    finally{requesting=false;clearTimeout(timer);if(open&&!document.hidden)timer=setTimeout(poll,1800);}
+    }catch{if(open&&stamp===epoch)by('chat-feedback').textContent=t('暂时无法连接，可邮件联系。','Unable to connect. Contact us by email.');}
+    finally{requesting=false;clearTimeout(timer);if(open&&!document.hidden)timer=setTimeout(poll,stamp===epoch?1800:0);}
   }
   const fab=by('chat-fab'),footer=by('footer-bottom')?.closest('footer');
   let chatOpener;
@@ -77,7 +77,7 @@
     if(!operation||operation.content!==content)operation={content,operation_id:crypto.randomUUID()};
     button.disabled=true;const stamp=epoch;
     try{await rt().request('send',operation);if(stamp!==epoch)return;operation=undefined;input.value='';clearTimeout(timer);await poll();}
-    catch{by('chat-feedback').textContent=t('发送失败，请重试。','Message not sent. Try again.');input.value=content;}
+    catch{if(stamp!==epoch)return;by('chat-feedback').textContent=t('发送失败，请重试。','Message not sent. Try again.');input.value=content;}
     finally{button.disabled=false;}
   }
   if(fab && footer){
@@ -93,7 +93,7 @@
     const status=document.createElement('span');status.id='chat-feedback';status.setAttribute('role','status');status.className='text-xs text-clay-600 px-4';chatBox.before(status);
     chatBox.addEventListener('submit',e=>{e.preventDefault();void send(by('chat-input').value);});
     document.addEventListener('click',event=>{
-      const opener=event.target.closest('#chat-fab,#footer-open-chat,#btn-cta-support,#guide-open-chat,#legal-open-chat,#u-open-chat');
+      const opener=event.target.closest('#chat-fab,#footer-open-chat,#btn-cta-support,#guide-open-chat,#u-open-chat');
       if(opener)toggleChat(opener===fab?!open:true,opener);
     });
     document.addEventListener('onebridge-console-mode',event=>{
@@ -189,7 +189,11 @@
     }
     if(revision!==memberRevision)return;
     const next=member?'member:'+email:'visitor';
-    if(next!==identity){identity=next;epoch++;last=0;operation=undefined;transcript.clear();if(open){showMessages();void poll();}}
+    if(next!==identity){
+      identity=next;epoch++;last=0;operation=undefined;transcript.clear();
+      if(chatBox){by('chat-feedback').textContent='';by('chat-input').value='';}
+      if(open){showMessages();void poll();}
+    }
     if(menu){
       const name=by('member-name'),address=by('member-email');
       name.textContent=name.title=username;

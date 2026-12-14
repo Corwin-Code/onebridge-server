@@ -281,6 +281,13 @@ try {
       assert.ok(await summary.evaluate(el=>Math.abs(el.closest('aside').getBoundingClientRect().bottom-el.getBoundingClientRect().bottom-16)<2));
     }
     assert.equal(await frame.locator('article').count(),3);
+    // A stationary pointer can trigger a card's lift animation after anchor scrolling.
+    await page.mouse.move(0,0);
+    await frame.locator('article').first().evaluate(async el=>{
+      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+      const animations=Array.from(el.ownerDocument.querySelectorAll('article')).flatMap(card=>card.getAnimations());
+      await Promise.all(animations.map(a=>a.finished.catch(()=>{})));
+    });
     const positions=await frame.locator('article').evaluateAll(a=>a.map(n=>{const r=n.getBoundingClientRect();return [r.x,r.y]}));
     assert.ok(positions[0][0]<positions[1][0] && positions[0][1]===positions[1][1] && positions[2][1]>positions[0][1]);
     const pathTops=await frame.locator('[data-config-path]').evaluateAll(nodes=>nodes.map(n=>n.getBoundingClientRect().top));
@@ -367,6 +374,20 @@ try {
     await capture(page,width+'-downloads');
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   }
+  await page.setViewportSize({width:1280,height:800});
+  await page.goto(origin+'/?lang=zh',{waitUntil:'networkidle'});
+  await page.evaluate(()=>document.fonts.ready);
+  assert.equal(await page.locator('#top').evaluate(el=>el===document.body),true);
+  for (const id of ['why','desktop','pricing','quickstart','faq']) {
+    assert.equal(await page.locator('#'+id).evaluate(el=>getComputedStyle(el).scrollMarginTop),'80px');
+  }
+  await page.locator('#site-nav-inline a[href="#pricing"]').click();
+  await page.waitForFunction(()=>Math.abs(document.querySelector('#pricing').getBoundingClientRect().top-80)<2);
+  await page.locator('#site-header a[aria-label=OneBridge]').click();
+  await page.waitForFunction(()=>scrollY===0 && location.hash==='#top');
+  assert.ok(await page.locator('[data-i18n="hero.badge"]').evaluate(b=>
+    b.parentElement.getBoundingClientRect().top > document.querySelector('#site-header').getBoundingClientRect().bottom));
+
   // The fixture section below intentionally exercises rejected downloads. Collect console errors on the actual pages separately.
   const surfaceErrors=[];
   const recordError=msg=>{if(msg.type()==='error')surfaceErrors.push(msg.text());};
@@ -376,9 +397,20 @@ try {
       await page.goto(origin+path+'?lang='+lang,{waitUntil:'networkidle'});
       assert.equal(await page.locator('#btn-open-privacy').innerText(),privacy);
       assert.equal(await page.locator('#btn-open-terms').innerText(),terms);
-      assert.equal(await page.locator('a[href^="mailto:"]').count(),2);
+      const legal = path === '/privacy' || path === '/terms';
+      assert.equal(await page.locator('a[href="mailto:superagi.ai@gmail.com"]').count(),legal ? 3 : 2);
+      assert.equal(await page.locator('#legal-open-chat').count(),0);
+      if(legal){
+        const contact = page.locator('main article:last-child a');
+        assert.equal(await contact.getAttribute('href'),'mailto:superagi.ai@gmail.com');
+        assert.equal(await contact.evaluate(a=>getComputedStyle(a).color),'rgb(15, 118, 110)');
+        assert.equal(await page.locator('header a[aria-label=OneBridge]').getAttribute('href'),'/#top');
+      }
+      const footerStyles=await page.locator('#btn-open-privacy,#btn-open-terms,#footer-open-chat').evaluateAll(nodes=>
+        nodes.map(n=>[getComputedStyle(n).color,getComputedStyle(n).fontWeight]));
+      assert.deepEqual(footerStyles,[footerStyles[0],footerStyles[0],footerStyles[0]]);
       assert.equal(await page.locator('#footer-copy-mail[href^="mailto:"],#chat-drawer a[href^="mailto:"]').count(),2);
-      const opener={'/':'#btn-cta-support','/guide':'#guide-open-chat','/privacy':'#legal-open-chat','/terms':'#legal-open-chat'}[path];
+      const opener={'/':'#btn-cta-support','/guide':'#guide-open-chat'}[path];
       if(opener && (path!=='/guide' || await page.locator(opener).isVisible())){
         await page.locator(opener).click();
         await page.locator('#chat-input').waitFor();
@@ -388,6 +420,12 @@ try {
       await page.evaluate(()=>scrollTo({top:document.body.scrollHeight,behavior:'instant'}));
       await page.locator('#chat-fab').waitFor({state:'hidden'});
       await page.locator('#footer-open-chat').click();
+      await page.locator('#chat-input').waitFor();
+      const support = page.locator('#chat-drawer a[href^="mailto:"]');
+      assert.equal(await support.evaluate(a=>a.parentNode.textContent.trim()),
+        (lang==='en'?'Official support':'官方技术支持')+' · superagi.ai@gmail.com');
+      assert.equal(await support.evaluate(a=>getComputedStyle(a).textDecorationLine),'none');
+      assert.ok(await support.evaluate(a=>a.getBoundingClientRect().right+10 <= document.querySelector('#chat-close').getBoundingClientRect().left));
       await page.locator('#chat-close').click();
       await page.evaluate(()=>scrollTo({top:0,behavior:'instant'}));
       await page.waitForFunction(()=>document.querySelector('footer').getBoundingClientRect().top<=innerHeight || !document.querySelector('#chat-fab').inert);
