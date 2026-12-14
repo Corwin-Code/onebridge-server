@@ -12,11 +12,19 @@ CREATE TABLE ob_pilot_routes (
 CREATE TRIGGER ob_pilot_routes_immutable BEFORE UPDATE OR DELETE OR TRUNCATE
     ON ob_pilot_routes FOR EACH STATEMENT EXECUTE FUNCTION ob_reject_mutation();
 
+-- Migration 236 repairs a renamed or missing allowlist in place. Keep this
+-- lookup late-bound so the repair can recreate the column. If absent, the
+-- lookup fails rather than treating a missing policy as unrestricted.
+CREATE FUNCTION ob_route_allowlist(gid bigint) RETURNS jsonb
+LANGUAGE SQL STABLE STRICT AS $$
+    SELECT model_allowlist FROM groups WHERE id=gid
+$$;
+
 -- Only an exact, non-remapped native account with an explicit HTTPS origin.
 CREATE VIEW ob_route_accounts AS
     SELECT g.id AS group_id,a.id AS account_id,a.credentials->>'base_url' AS origin,
         a.schedulable,coalesce(a.extra @> '{"onebridge_private_only":true}',false) AS private_only,
-        g.is_exclusive,g.model_allowlist,g.platform,a.concurrency
+        g.is_exclusive,ob_route_allowlist(g.id) AS model_allowlist,g.platform,a.concurrency
     FROM groups g JOIN account_groups ag ON ag.group_id=g.id JOIN accounts a ON a.id=ag.account_id
     WHERE g.status='active' AND g.deleted_at IS NULL AND g.subscription_type='standard'
       AND g.fallback_group_id IS NULL AND g.fallback_group_id_on_invalid_request IS NULL
