@@ -38,7 +38,7 @@ try {
       });
     }
     await context.route('https://api.onebridge.site/session-status.html',r=>r.fulfill({contentType:'text/html',
-      body:"<script>onmessage=e=>{if(e.data==='onebridge-session-check')e.source.postMessage({type:'onebridge-session',authenticated:"+member+"},e.origin);else e.ports[0]?.postMessage({ok:true,data:{}})}</script>"}));
+      body:"<script>onmessage=e=>{if(e.data==='onebridge-session-check')e.source.postMessage({type:'onebridge-session',authenticated:"+member+"},e.origin);else e.ports[0]?.postMessage({ok:true,data:e.data.method==='identity'?{email:'lin@example.com',username:'Lin'}:{messages:[]}})}</script>"}));
   }
   const context=await browser.newContext({permissions:['clipboard-read','clipboard-write']});
   await configure(context);
@@ -212,7 +212,21 @@ try {
       await capture(page.locator('#site-header'),width+'-nav-'+(member?'member':'guest'));
       if ([1024,1080,1180,1440].includes(width)) await capture(page,width+'-home-'+(member?'member':'guest'));
     }
-    if ([1080,1440,390].includes(width)) {
+    if ([1280,1440].includes(width)) {
+      await page.locator('#btn-user-menu').click();
+      await page.locator('#member-name').filter({hasText:/^Lin$/}).waitFor();
+      assert.equal(await page.locator('#member-email').textContent(),'lin@example.com');
+      const dropdown=page.locator('#user-dropdown');
+      assert.ok(await dropdown.evaluate(el=>{
+        const css=getComputedStyle(el), width=el.clientWidth-parseFloat(css.paddingLeft)-parseFloat(css.paddingRight);
+        const actions=[...el.querySelectorAll('button')];
+        return actions.length===3 && actions.every(a=>a.offsetWidth===width && a.offsetHeight>=36);
+      }));
+      await capture(page,width+'-account');
+      await page.keyboard.press('Escape');
+      await page.locator('#user-dropdown').waitFor({state:'hidden'});
+    }
+    if ([1080,1280,1440,390].includes(width)) {
       const footer = page.locator('footer');
       assert.deepEqual(await footer.locator('[data-i18n="footer.g1"],[data-i18n="footer.g2"]').allTextContents(), ['产品与文档','合规与支持']);
       const aligned = await footer.evaluate(el => {
@@ -248,12 +262,24 @@ try {
       }
     }
     if ([1024,1080,1180].includes(width)) continue;
+    const flow=page.locator('#connection-flow');
+    assert.ok(await flow.evaluate(el=>[...el.querySelectorAll('strong')].every(title=>{
+      const range=new Range();range.selectNodeContents(title);
+      const box=title.parentElement.getBoundingClientRect();
+      return [...range.getClientRects()].every(line=>line.left>=box.left+8 && line.right<=box.right-8);
+    })), 'Connection diagram labels fit at '+width);
     await page.locator('#desktop').scrollIntoViewIfNeeded();
     const frame=page.frameLocator('#desktop-example');
     for (const name of ['Claude Code','Codex (CLI / Desktop)','WorkBuddy']) {
       await frame.getByRole('heading',{name,exact:true}).waitFor();
     }
-    assert.equal(await frame.getByText('0600',{exact:true}).count(),3);
+    assert.deepEqual(await frame.locator('[data-config-path]').allTextContents(),
+      ['~/.claude/settings.json','~/.codex/config.toml','~/.workbuddy/models.json']);
+    if(width>=1024){
+      const summary=frame.locator('[data-preview-summary]');
+      assert.match(await summary.innerText(),/可用余额[\s\S]*¥128\.40[\s\S]*网关直连正常/);
+      assert.ok(await summary.evaluate(el=>Math.abs(el.closest('aside').getBoundingClientRect().bottom-el.getBoundingClientRect().bottom-16)<2));
+    }
     assert.equal(await frame.locator('article').count(),3);
     const positions=await frame.locator('article').evaluateAll(a=>a.map(n=>{const r=n.getBoundingClientRect();return [r.x,r.y]}));
     assert.ok(positions[0][0]<positions[1][0] && positions[0][1]===positions[1][1] && positions[2][1]>positions[0][1]);
@@ -276,9 +302,15 @@ try {
     await row.getByText('¥0.00854400',{exact:true}).waitFor();
     for(const amount of ['¥0.00256000','¥0.00038400','¥0.00560000']) await row.getByText(amount,{exact:true}).waitFor();
     assert.equal(await frame.locator('[data-example-label]').innerText(),'示例数据');
-    for(const label of ['¥128.40','冻结中','¥0.00']) await frame.getByText(label,{exact:true}).waitFor();
+    for(const label of ['¥128.40','冻结中','¥0.00']) await frame.locator('main').getByText(label,{exact:true}).waitFor();
     await captureWindow(width+'-billing');
     await page.goto(origin+'/guide?lang=zh');
+    if (width>=1024){
+      await page.locator('#guide-open-chat').click();
+      await page.locator('#chat-input').waitFor();
+      await page.keyboard.press('Escape');
+      assert.equal(await page.evaluate(()=>document.activeElement.id),'guide-open-chat');
+    }
     assert.deepEqual(await page.locator('#doc-content article').evaluateAll(nodes=>nodes.map(n=>n.id)), ['quickstart','tools','billing','recovery','claude-desktop']);
     assert.ok((await page.locator('#tools').innerText()).includes('重启一次 Codex'));
     assert.ok((await page.locator('#recovery').innerText()).includes('妥善保管'));
@@ -295,13 +327,39 @@ try {
     await page.goto(origin+'/downloads');
     assert.equal(await page.locator('#tool-tabs > button').count(),3);
     assert.equal(await page.locator('#tool-tabs').evaluate(n=>getComputedStyle(n).gridTemplateColumns.split(' ').length),width>=640?3:1);
+    const panel=page.locator('#app-download .claude-dark-card');
+    assert.ok(await panel.evaluate(el=>{
+      const box=el.getBoundingClientRect(), heading=el.querySelector('h3').getBoundingClientRect(), list=el.querySelector('ul').getBoundingClientRect();
+      return Math.abs(list.top-heading.bottom-20)<1 && Math.abs(heading.top-box.top-(box.bottom-list.bottom))<2;
+    }));
     for(const os of ['mac','win']){
       await page.locator('#os-'+os).click();
       assert.equal(await page.locator('#os-'+os).getAttribute('aria-pressed'),'true');
       for(const tool of ['claude','codex','workbuddy']){
         await page.locator('[data-select-tool="'+tool+'"]').click();
         assert.equal(await page.locator('#tool-panel code').count(),2);
-        for(const code of await page.locator('#tool-panel code').all()) assert.deepEqual(await code.evaluate(e=>[getComputedStyle(e).overflowX,getComputedStyle(e).whiteSpace]),['auto','pre']);
+        for(const code of await page.locator('#tool-panel code').all()){
+          assert.ok(await code.evaluate(el=>{
+            const css=getComputedStyle(el);
+            return css.whiteSpace==='pre-wrap' && css.wordBreak==='break-all' &&
+              el.scrollWidth<=el.clientWidth && el.scrollHeight<=el.clientHeight &&
+              el.getBoundingClientRect().right+8<=el.nextElementSibling.getBoundingClientRect().left;
+          }),tool+' command must fit beside the copy button at '+width);
+        }
+        if(values.dir && os==='mac' && tool==='claude'){
+          const command=await page.locator('#tool-panel code').first().textContent();
+          assert.equal(command,'npm install -g @anthropic-ai/claude-code --registry=https://registry.npmmirror.com');
+          await page.evaluate(()=>{
+            window.copiedCommands=[];
+            Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>window.copiedCommands.push(text)}});
+          });
+          const button=page.locator('[data-copy-idx="0"]');
+          await button.click();
+          await button.click();
+          assert.deepEqual(await page.evaluate(()=>window.copiedCommands),[command,command]);
+          assert.equal(await page.locator('#toast-container > div').count(),1);
+          await page.evaluate(()=>{delete navigator.clipboard;delete window.copiedCommands;});
+        }
         if(tool==='workbuddy')assert.equal(await page.locator('#t-open-official').getAttribute('href'),'https://www.workbuddy.cn/');
       }
     }
@@ -314,13 +372,48 @@ try {
   const recordError=msg=>{if(msg.type()==='error')surfaceErrors.push(msg.text());};
   page.on('console',recordError);
   for(const [lang,privacy,terms] of [['zh','隐私政策','服务条款'],['en','Privacy Policy','Terms of Service']]){
-    for(const path of ['/','/guide','/downloads','/pricing']){
+    for(const path of ['/','/guide','/downloads','/pricing','/privacy','/terms']){
       await page.goto(origin+path+'?lang='+lang,{waitUntil:'networkidle'});
       assert.equal(await page.locator('#btn-open-privacy').innerText(),privacy);
       assert.equal(await page.locator('#btn-open-terms').innerText(),terms);
+      assert.equal(await page.locator('a[href^="mailto:"]').count(),2);
+      assert.equal(await page.locator('#footer-copy-mail[href^="mailto:"],#chat-drawer a[href^="mailto:"]').count(),2);
+      const opener={'/':'#btn-cta-support','/guide':'#guide-open-chat','/privacy':'#legal-open-chat','/terms':'#legal-open-chat'}[path];
+      if(opener && (path!=='/guide' || await page.locator(opener).isVisible())){
+        await page.locator(opener).click();
+        await page.locator('#chat-input').waitFor();
+        await page.keyboard.press('Escape');
+        assert.ok(await page.locator('#chat-drawer').isHidden());
+      }
+      await page.evaluate(()=>scrollTo({top:document.body.scrollHeight,behavior:'instant'}));
+      await page.locator('#chat-fab').waitFor({state:'hidden'});
+      await page.locator('#footer-open-chat').click();
+      await page.locator('#chat-close').click();
+      await page.evaluate(()=>scrollTo({top:0,behavior:'instant'}));
+      await page.waitForFunction(()=>document.querySelector('footer').getBoundingClientRect().top<=innerHeight || !document.querySelector('#chat-fab').inert);
       if(path==='/'){
         assert.equal(await page.locator('[data-i18n="calc.perMonth"]').first().evaluate(e=>getComputedStyle(e).whiteSpace),'nowrap');
-        assert.match(await page.locator('#why img[src$="architecture.svg"]').getAttribute('alt'),/WorkBuddy/);
+        assert.equal(await page.locator('#connection-flow strong').first().textContent(),'Claude Code · Codex · WorkBuddy');
+        assert.equal(await page.locator('[data-i18n="why.gateway"]').innerText(),lang==='zh'?'OneBridge 智能网关':'OneBridge smart gateway');
+      }
+      if (path === '/privacy' || path === '/terms') {
+        const english = lang === 'en';
+        const main = page.locator('main');
+        assert.equal(await main.locator('h1').innerText(), path === '/privacy' ? privacy : terms);
+        assert.equal(await main.locator('time').innerText(), english ? 'Updated December 13, 2026' : '更新于 2026 年 12 月 13 日');
+        assert.match(await main.innerText(), /superagi\.ai@gmail\.com/);
+        assert.ok((await main.innerText()).includes(english ? 'California, United States' : '美国加利福尼亚州'));
+        assert.equal(await main.locator('section').evaluate(el => getComputedStyle(el).paddingTop), '32px');
+        if (english) assert.doesNotMatch(await page.locator('body').innerText(), /\p{Script=Han}/u);
+        const viewport = page.viewportSize();
+        await page.setViewportSize({width:390, height:844});
+        await page.locator('#chat-fab').waitFor({state:'visible'});
+        const clearance = await page.evaluate(() => {
+          const edge = document.querySelector('#chat-fab').getBoundingClientRect().left;
+          return Math.min(...Array.from(document.querySelectorAll('main article,main header'), el => edge - el.getBoundingClientRect().right));
+        });
+        assert.ok(clearance >= 8, 'Support must not cover legal text');
+        await page.setViewportSize(viewport);
       }
       if(path==='/pricing'&&values.dir){
         const row=page.locator('#pricing-tbody tr').filter({hasText:'example-preview'});

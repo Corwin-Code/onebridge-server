@@ -96,8 +96,8 @@
 
         <div class="p-4 rounded-2xl claude-well space-y-2.5">
           <div class="text-xs font-bold text-charcoal-950" data-i18n="doc.helpCardTitle">需要协助？</div>
-          <p class="text-xs text-charcoal-500 leading-relaxed" data-i18n="doc.helpCardDesc">遇到配置或账单问题，可直接联系工程支持团队。</p>
-          <a href="mailto:superagi.ai@gmail.com" class="block text-center w-full py-2 px-3 rounded-xl btn-outline text-xs font-semibold" data-i18n="doc.helpCardBtn">联系技术支持</a>
+          <p class="text-xs text-charcoal-500 leading-relaxed" data-i18n="doc.helpCardDesc">配置工具或核对账单时遇到问题，可以直接在线提问。</p>
+          <button type="button" id="guide-open-chat" class="block text-center w-full py-2 px-3 rounded-xl btn-outline text-xs font-semibold" data-i18n="doc.helpCardBtn">在线咨询</button>
         </div>
       </aside>
 
@@ -125,7 +125,7 @@
         'nav.console': '进入控制台',
         'nav.why': '核心优势', 'nav.desktop': '客户端预览', 'nav.pricing': '透明价目', 'nav.guide': '用户手册', 'nav.downloads': '下载中心', 'nav.login': '登录', 'nav.signup': '免费注册',
         'doc.title': '用户手册', 'doc.sub': '从安装登录、接入三款开发工具到核对透明账单与配置恢复的完整操作指南。', 'doc.readTime': '约 3 分钟上手', 'doc.tocTitle': '文档目录',
-        'doc.helpCardTitle': '需要协助？', 'doc.helpCardDesc': '遇到配置或账单问题，可直接联系工程支持团队。', 'doc.helpCardBtn': '联系技术支持',
+        'doc.helpCardTitle': '需要协助？', 'doc.helpCardDesc': '配置工具或核对账单时遇到问题，可以直接在线提问。', 'doc.helpCardBtn': '在线咨询',
         'footer.status': '网关状态', 'footer.tagline': '面向开发者的透明 AI 算力网关与桌面配置中枢。',
         'footer.g1': '产品与文档', 'footer.g2': '合规与支持', 'footer.guide': '用户手册', 'footer.downloads': '下载中心', 'footer.pricing': '官方价目',
         'footer.privacy': '隐私政策', 'footer.terms': '服务条款', 'footer.support': '专属技术售后', 'footer.copy': '© 2026 OneBridge. 保留所有权利。',
@@ -133,7 +133,7 @@
           {
             id: 'quickstart', title: '1. 快速安装与免密登录',
             body: '前往下载中心安装 OneBridge 桌面客户端后，支持通过邮箱 6 位验证码、GitHub 或 Google 一键登录，无需设置额外密码。登录会话保存在系统钥匙串，接通工具时为每款工具签发独立设备密钥。',
-            steps: ['打开 OneBridge 客户端并完成免密登录（新用户自动获得体验金）。', '在「我的 CLI 工具」页确认已探测到的本机工具列表。', '点击「一键接通全部工具」，客户端将按 0600 权限写入原生配置文件。']
+            steps: ['打开 OneBridge 客户端并完成免密登录（新用户自动获得体验金）。', '在「我的 CLI 工具」页确认已探测到的本机工具列表。', '点击「一键接通全部工具」，客户端会将设备密钥安全写入原生配置文件。']
           },
           {
             id: 'tools', title: '2. 工具接入与配置说明',
@@ -144,13 +144,13 @@
           },
           {
             id: 'billing', title: '3. 透明账单与粘性缓存',
-            body: '每笔请求按发起时刻锁定官方价目版本，并在网页控制台「透明账单」页逐笔公开输入 Token、缓存读取 Token、输出 Token 及精确到 10⁻⁸ 元的实际费用。',
-            steps: ['长代码库多轮重构时，网关会通过粘性会话保持高 Prompt Cache 命中率，缓存读取享大幅折扣。', '支持微信支付与支付宝按量直充，余额长期有效，无月费门槛。', '单笔实付满 ¥500，可在账单页查看开票资格。开票服务开通后，可在订单旁申请并查看电子发票。']
+            body: '打开网页控制台的「透明账单」，选择一笔请求，核对输入、缓存读取和输出的 Token 数及实际费用。每笔费用按请求发起时的官方单价计算。',
+            steps: ['多轮对话中，如果重复输入命中缓存，可以在账单中查看缓存读取量和节省的费用。', '支持微信支付与支付宝按量直充，余额长期有效，无月费门槛。', '单笔实付满 ¥500，可在账单页查看开票资格。开票服务开通后，可在订单旁申请并查看电子发票。']
           },
           {
             id: 'recovery', title: '4. 安全管理与配置恢复',
             body: '请妥善保管你的设备密钥与登录验证码。如果更换电脑或怀疑本机密钥泄露，可随时在网页控制台「设备与密钥」页对单台设备执行一键轮换或即时吊销，互不影响其他已绑定设备。',
-            steps: ['写入新配置前，OneBridge 会自动归档你原有的本地配置快照。', '在专业模式下，可随时一键回滚至历史快照或切换至自备 API Key。', '如需排查异常，请保存对应请求 ID 并联系 superagi.ai@gmail.com。']
+            steps: ['写入新配置前，OneBridge 会自动归档你原有的本地配置快照。', '在专业模式下，可随时一键回滚至历史快照或切换至自备 API Key。', '如需协助，请在「在线咨询」中提供对应的请求 ID。']
           },
           {
             id: 'claude-desktop', title: '5. 进阶：接入 Claude 桌面端（Developer Mode）',
@@ -171,7 +171,7 @@
         'nav.console': 'Open console',
         'nav.why': 'Why OneBridge', 'nav.desktop': 'App Preview', 'nav.pricing': 'Pricing', 'nav.guide': 'User Guide', 'nav.downloads': 'Downloads', 'nav.login': 'Sign in', 'nav.signup': 'Sign up',
         'doc.title': 'User Guide', 'doc.sub': 'Step-by-step instructions from passwordless sign-in and tool setup to token ledgers and config recovery.', 'doc.readTime': '~3 min read', 'doc.tocTitle': 'On This Page',
-        'doc.helpCardTitle': 'Need help?', 'doc.helpCardDesc': 'Reach out to our engineering team for setup or billing questions.', 'doc.helpCardBtn': 'Contact Support',
+        'doc.helpCardTitle': 'Need help?', 'doc.helpCardDesc': 'Chat with us about setup or billing.', 'doc.helpCardBtn': 'Live chat',
         'footer.status': 'Gateway status', 'footer.tagline': 'Transparent AI compute gateway and desktop hub for developers.',
         'footer.g1': 'Product & Docs', 'footer.g2': 'Legal & Support', 'footer.guide': 'User Guide', 'footer.downloads': 'Downloads', 'footer.pricing': 'Pricing',
         'footer.privacy': 'Privacy Policy', 'footer.terms': 'Terms of Service', 'footer.support': 'Support', 'footer.copy': '© 2026 OneBridge. All rights reserved.',
@@ -179,7 +179,7 @@
           {
             id: 'quickstart', title: '1. Install & Passwordless Sign-In',
             body: 'Install OneBridge Desktop from the Downloads page and sign in via 6-digit Email OTP, GitHub, or Google—no password required. Session credentials stay in your system keychain. Each tool receives its own device key when you connect it.',
-            steps: ['Open OneBridge Desktop and sign in (new accounts automatically receive trial credit).', 'Verify detected local tools on the "My CLI Tools" screen.', 'Click "Enable All Tools" to write 0600 native configuration files.']
+            steps: ['Open OneBridge Desktop and sign in (new accounts automatically receive trial credit).', 'Verify detected local tools on the "My CLI Tools" screen.', 'Click "Enable All Tools" to save the device key securely in each tool’s configuration file.']
           },
           {
             id: 'tools', title: '2. Native Tool Configuration',
@@ -190,13 +190,13 @@
           },
           {
             id: 'billing', title: '3. Transparent Billing & Prompt Cache',
-            body: 'Every request locks the active tariff version at start and records input, cache-read, and output tokens with 10⁻⁸ CNY precision in your Web Console ledger.',
-            steps: ['Sticky session routing preserves high Prompt Cache hit rates across long refactors.', 'Pay-as-you-go top-ups via WeChat Pay or Alipay never expire and have no monthly minimums.', 'Find eligible paid orders in Billing. Once invoicing opens, you can request and view an invoice beside the order.']
+            body: 'Open Billing in the web console. Select a request to review input, cache reads, output tokens and the actual charge. The prices in effect when the request started apply.',
+            steps: ['When repeated input is read from cache, check your bill for the number of cached tokens and the amount saved.', 'Pay-as-you-go top-ups via WeChat Pay or Alipay never expire and have no monthly minimums.', 'Find eligible paid orders in Billing. Once invoicing opens, you can request and view an invoice beside the order.']
           },
           {
             id: 'recovery', title: '4. Key Security & Config Rollback',
             body: 'Keep your device keys and verification codes private. You can rotate or revoke any single machine’s key from the Web Console without affecting your other devices.',
-            steps: ['OneBridge automatically saves a local backup snapshot before modifying any config file.', 'Switch to Pro Mode anytime to restore prior snapshots or manage custom keys.', 'For assistance, share the request ID with superagi.ai@gmail.com.']
+            steps: ['OneBridge automatically saves a local backup snapshot before modifying any config file.', 'Switch to Pro Mode anytime to restore prior snapshots or manage custom keys.', 'For help, share the request ID in live chat.']
           },
           {
             id: 'claude-desktop', title: '5. Advanced: Claude Desktop (Developer Mode)',
@@ -255,7 +255,7 @@
           ${sec.code ? `
             <div class="space-y-2 pt-1">
               <div class="text-xs font-semibold text-charcoal-500">${sec.codeTitle}</div>
-              <pre class="p-4 rounded-2xl bg-charcoal-950 text-cream-50 font-mono text-xs sm:text-[13px] overflow-x-auto leading-relaxed">${sec.code.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')}</pre>
+              <pre class="dark-code p-4 rounded-2xl bg-charcoal-950 text-cream-50 font-mono text-xs sm:text-[13px] overflow-x-auto leading-relaxed">${sec.code.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')}</pre>
             </div>
           ` : ''}
           ${sec.tip ? `

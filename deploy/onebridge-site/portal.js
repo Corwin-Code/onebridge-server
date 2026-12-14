@@ -3,7 +3,7 @@
   const en=()=>document.documentElement.lang.startsWith('en');
   const t=(zh,english)=>en()?english:zh;
   const copy={
-    status:['服务运行正常','Service operational'],chatLink:['在线咨询','Contact support'],billing:['透明账单','Billing'],fallback:['官方技术支持 · 邮件兜底','Official support · Email'],
+    status:['服务运行正常','Service operational'],chatLink:['在线咨询','Live chat'],billing:['透明账单','Billing'],fallback:['官方技术支持 · 邮件兜底','Official support · Email'],
     console:['进入控制台','Open console'],account:['账号与安全','Account & security'],logout:['退出登录','Sign out'],
     chatTitle:['OneBridge 在线咨询','OneBridge support'],send:['发送','Send'],chat:['在线咨询','Live chat']
   };
@@ -58,10 +58,18 @@
     }catch{if(open)by('chat-feedback').textContent=t('暂时无法连接，可邮件联系。','Unable to connect. Contact us by email.');}
     finally{requesting=false;clearTimeout(timer);if(open&&!document.hidden)timer=setTimeout(poll,1800);}
   }
-  function toggleChat(value){
-    open=value;drawer.classList.toggle('hidden',!value);by('chat-fab')?.setAttribute('aria-expanded',String(value));
+  const fab=by('chat-fab'),footer=by('footer-bottom')?.closest('footer');
+  let chatOpener;
+  function toggleChat(value,opener){
+    if(value)chatOpener=opener;
+    open=value;drawer.classList.toggle('hidden',!value);fab?.setAttribute('aria-expanded',String(value));
     clearTimeout(timer);
-    if(value){showMessages();void poll();by('chat-input').focus();}else (by('u-open-chat')||by('chat-fab'))?.focus();
+    if(value){
+      showMessages();void poll();by('chat-input').focus();
+    }else{
+      const target=chatOpener===fab && fab?.inert ? by('footer-open-chat') : chatOpener;
+      target?.focus({preventScroll:true});
+    }
   }
   async function send(value){
     const input=by('chat-input'),button=by('chat-form').querySelector('[type=submit]'),content=value.trim();
@@ -72,28 +80,21 @@
     catch{by('chat-feedback').textContent=t('发送失败，请重试。','Message not sent. Try again.');input.value=content;}
     finally{button.disabled=false;}
   }
-  const dock=by('support-dock'),footerBottom=by('footer-bottom');
-  if(dock && footerBottom){
-    let scheduled=false;
-    const placeDock=()=>{
-      scheduled=false;
-      const row=footerBottom.getBoundingClientRect();
-      const clearance=Math.max(12, Math.min(innerHeight*.35, innerHeight-row.top+12));
-      dock.style.bottom=clearance+'px';
-    };
-    const schedule=()=>{if(!scheduled){scheduled=true;requestAnimationFrame(placeDock);}};
-    window.addEventListener('scroll',schedule,{passive:true});
-    window.addEventListener('resize',schedule);
-    new ResizeObserver(schedule).observe(footerBottom);
-    schedule();
+  if(fab && footer){
+    new IntersectionObserver(([entry])=>{
+      const hide=entry.isIntersecting;
+      fab.inert=hide;
+      fab.classList.toggle('opacity-0',hide);
+      fab.classList.toggle('invisible',hide);
+    }).observe(footer);
   }
   const chatBox=by('chat-form');
   if(chatBox){
     const status=document.createElement('span');status.id='chat-feedback';status.setAttribute('role','status');status.className='text-xs text-clay-600 px-4';chatBox.before(status);
     chatBox.addEventListener('submit',e=>{e.preventDefault();void send(by('chat-input').value);});
-    for(const id of ['chat-fab','footer-open-chat','btn-cta-support'])by(id)?.addEventListener('click',()=>toggleChat(id==='chat-fab'?!open:true));
     document.addEventListener('click',event=>{
-      if (event.target.closest('#u-open-chat')) toggleChat(true);
+      const opener=event.target.closest('#chat-fab,#footer-open-chat,#btn-cta-support,#guide-open-chat,#legal-open-chat,#u-open-chat');
+      if(opener)toggleChat(opener===fab?!open:true,opener);
     });
     document.addEventListener('onebridge-console-mode',event=>{
       if (event.detail==='admin' && open) toggleChat(false);
@@ -173,13 +174,28 @@
     for(const el of document.querySelectorAll('[data-zh][data-en]'))el.textContent=en()?el.dataset.en:el.dataset.zh;
     drawPrices();window.lucide?.createIcons();
   }
+  let memberRevision=0;
   observeSession(async member=>{
+    const revision=++memberRevision;
     document.querySelector('[data-brand-wordmark]')?.classList.toggle('max-[479px]:!hidden',member);
     if(!member)menuOpen(false);
-    let email='';if(member){try{email=(await rt().request('identity')).email||'';}catch{}}
+    let email='',username='';
+    if(member){
+      try{
+        const profile=await rt().request('identity');
+        email=profile.email||'';
+        username=profile.username?.trim()||email.split('@')[0];
+      }catch{}
+    }
+    if(revision!==memberRevision)return;
     const next=member?'member:'+email:'visitor';
     if(next!==identity){identity=next;epoch++;last=0;operation=undefined;transcript.clear();if(open){showMessages();void poll();}}
-    if(by('member-email')){by('member-email').textContent=email;by('member-initial').textContent=(email[0]||'•').toUpperCase();}
+    if(menu){
+      const name=by('member-name'),address=by('member-email');
+      name.textContent=name.title=username;
+      address.textContent=address.title=email;
+      by('member-initial').textContent=(Array.from(username)[0]||'•').toUpperCase();
+    }
   });
   new MutationObserver(translate).observe(document.documentElement,{attributes:true,attributeFilter:['lang']});
   translate();void loadPrices();

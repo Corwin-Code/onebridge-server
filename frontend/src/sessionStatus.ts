@@ -4,13 +4,13 @@ import { refreshAuthTokens } from './api/tokenRefresh'
 const permitted = new Set(['https://onebridge.site', 'https://api.onebridge.site'])
 let parentOrigin = ''
 let revision = 0
-let memberEmail = ''
+let member = { email: '', username: '' }
 
 async function publish() {
   if (!parentOrigin) return
   const ownRevision = ++revision
   let authenticated = false
-  let email = ''
+  const profile = { email: '', username: '' }
   try {
     const check = (token: string) => fetch('/api/v1/auth/me', {
       headers: { Authorization: 'Bearer ' + token },
@@ -26,11 +26,16 @@ async function publish() {
       if (response.ok) {
         const result = await response.json()
         authenticated = result.code === 0 && Number(result.data?.id) > 0
-        if(authenticated && typeof result.data.email === 'string') email=result.data.email
+        if (authenticated) {
+          if (typeof result.data.email === 'string') profile.email = result.data.email
+          if (typeof result.data.username === 'string') profile.username = result.data.username.trim()
+        }
       }
     }
   } catch { /* Local storage may be unavailable in privacy mode. */ }
-  if (ownRevision === revision) {memberEmail=email; window.parent.postMessage({type:'onebridge-session', authenticated}, parentOrigin)}
+  if (ownRevision !== revision) return
+  member = profile
+  window.parent.postMessage({ type: 'onebridge-session', authenticated }, parentOrigin)
 }
 function visitorIdentity() {
   let value=localStorage.getItem('onebridge.support.visitor')
@@ -43,7 +48,7 @@ function visitorIdentity() {
 type Action={method:string;after?:number;operation_id?:string;content?:string}
 async function action(a:Action){
   if(a.method==='logout'){await endWebSession();await publish();return {}}
-  if(a.method==='identity') return {email:memberEmail}
+  if (a.method === 'identity') return member
   const send=a.method==='send', active=a.method==='activity'
   if(!send&&!active&&a.method!=='messages')throw new Error('unknown action')
   const path=active?'/api/v1/client/session/activity':send?'/api/support/messages':'/api/support/messages?after='+Math.max(0,Number(a.after)||0)

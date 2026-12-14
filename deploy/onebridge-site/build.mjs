@@ -44,7 +44,6 @@ async function asset(name, extension, bytes) {
 }
 
 await mkdir(assets, { recursive: true });
-await copyFile(join(here, "architecture.svg"), join(assets, "architecture.svg"));
 await buildWindow(join(assets,"window"));
 const consoleDir=join(assets,"console");
 await mkdir(consoleDir,{recursive:true});
@@ -71,7 +70,8 @@ if (css.errors.length) throw new Error(css.errors.join("\n"));
 const stylesheet = await asset("landing", "css", css.styles);
 const lucide = await readFile(join(dirname(require.resolve("lucide/package.json")), "dist/umd/lucide.min.js"));
 const icons = await asset("lucide", "js", lucide);
-const portal = await asset("portal","js",await fragment("portal.js"));
+const portalSource = await fragment("portal.js");
+const portal = await asset("portal", "js", portalSource);
 await copyFile(join(dirname(require.resolve("lucide/package.json")), "dist/umd/lucide.min.js.map"), join(assets, "lucide.min.js.map"));
 await copyFile(require.resolve("lucide/LICENSE"), join(assets, "lucide-LICENSE.txt"));
 await cp(join(here, "fonts"), join(assets, "fonts"), { recursive: true });
@@ -142,13 +142,13 @@ function legalMain(kind, lang) {
     '<article class="space-y-4"><h2 class="font-heading text-2xl font-bold text-charcoal-950">' +
     words(title) + '</h2>' + body.map(k => '<p class="prose-measure">' + words(k) + '</p>').join('') +
     (title === "pv2" ? links : '') + '</article>').join('');
-  return '<main id="top" class="flex-1"><section class="py-24 sm:py-28 px-5 sm:px-8">' +
+  return '<main id="top" class="flex-1"><section class="pt-8 pb-16 pl-5 pr-14 sm:pl-8 lg:pr-8">' +
     '<div class="max-w-3xl mx-auto space-y-6 prose-stack"><header class="space-y-4">' +
     '<h1 class="font-heading text-[36px] sm:text-[48px] font-extrabold tracking-[-0.025em] text-charcoal-950 leading-[1.24]">' + words(kind) + '</h1>' +
-    '<p class="prose-measure">' + words(kind + "Intro") + '</p><p class="text-sm text-charcoal-500">' +
-    words("operator") + ' · ' + words("updated") + '</p></header>' + sections +
+    '<p class="prose-measure">' + words(kind + "Intro") + '</p><time class="block text-sm text-charcoal-500" datetime="2026-12-13">' +
+    words("updated") + '</time></header>' + sections +
     '<article class="space-y-4"><h2 class="font-heading text-2xl font-bold">' + words("support") +
-    '</h2><a class="text-tealcta-700 underline" href="mailto:superagi.ai@gmail.com">superagi.ai@gmail.com</a></article></div></section></main>';
+    '</h2><p>superagi.ai@gmail.com</p><button type="button" id="legal-open-chat" class="text-tealcta-700 underline" data-portal-copy="chat">在线咨询</button></article></div></section></main>';
 }
 
 function legalPage(kind, lang) {
@@ -156,13 +156,15 @@ function legalPage(kind, lang) {
   let page = replaceOnce(layout, main, legalMain(kind, lang));
   page = page.replace(/href="#(top|why|desktop|pricing|quickstart|faq)"/g, 'href="/#$1"');
   page = page.replace(/<title>[^<]*<\/title>/, '<title>' + escape(legal[kind + "Title"][lang]) + '</title>');
-  for (const [attribute, key] of [["name=\"description\"", "Desc"], ["property=\"og:description\"", "Desc"], ["property=\"og:title\"", "Title"]]) {
+  for (const [attribute, key] of [["name=\"description\"", "Desc"], ["property=\"og:description\"", "Desc"], ["property=\"og:title\"", "Title"], ["name=\"twitter:title\"", "Title"], ["name=\"twitter:description\"", "Desc"]]) {
     page = page.replace(new RegExp('(<meta ' + attribute + ' content=")[^"]*(")'), (_, a, b) => a + escape(legal[kind + key][lang]) + b);
   }
   page = page.replace(/(<(?:link rel="canonical" href|meta property="og:url" content)=")https:\/\/onebridge\.site\/(")/g, '$1' + apex + '/' + kind + '$2');
+  const keys = [...page.matchAll(/data-i18n="legal\.([\w]+)"/g)].map(match => match[1]);
   const translations = ["zh", "en"].map((code, i) => {
-    const own = Object.fromEntries(Object.entries(legal).map(([key, text]) => ['legal.' + key, text[i]]));
+    const own = Object.fromEntries(keys.map(key => ['legal.' + key, legal[key][i]]));
     own.pageTitle = legal[kind + "Title"][i];
+    own.pageDescription = legal[kind + "Desc"][i];
     return 'Object.assign(I18N.' + code + ', ' + JSON.stringify(own).replaceAll('<', '\\u003c') + ');';
   }).join('\n');
   page = replaceOnce(page, '    const state = {', translations + '\n    const state = {');
@@ -174,6 +176,55 @@ function legalPage(kind, lang) {
   }
   page = page.replace(/(document\.getElementById\('[^']+'\))\.addEventListener/g, '$1?.addEventListener');
   return page;
+}
+
+// Render the shared shell in the requested language even when scripts are disabled.
+// Read the same label dictionaries used by the session menu and live chat.
+function labels(source, name) {
+  const literal = source.match(new RegExp("const " + name + "\\s*=\\s*(\\{[\\s\\S]*?\\n +\\});"));
+  if (!literal) throw new Error("Missing public dictionary " + name);
+  return require("json5").parse(literal[1]);
+}
+
+const navLabels = labels(source, "I18N").en;
+const portalLabels = labels(portalSource, "copy");
+const footerLabels = labels(portalSource, "footerLabels");
+
+function englishShell(page) {
+  const text = (key) => key.startsWith("footer.") ? footerLabels[key.slice(7)][1] : navLabels[key];
+  return page
+    .replace(/(data-i18n="((?:nav|footer)\.[^"]+)"[^>]*>)[^<]+/g, (_, start, key) => start + escape(text(key)))
+    .replace(/aria-label="[^"]+" data-i18n-aria="([^"]+)"/g, (_, key) =>
+      'aria-label="' + escape(text(key)) + '" data-i18n-aria="' + key + '"')
+    .replace(/(data-portal-copy="([^"]+)"[^>]*>)[^<]+/g, (_, start, key) => start + escape(portalLabels[key][1]))
+    .replace(/(id="lang-toggle-label"[^>]*>)[^<]+/, "$1English")
+    .replace(/(id="chat-fab"[^>]*aria-label=")[^"]+/, "$1" + portalLabels.chat[1])
+    .replace(/(id="chat-input"[^>]*placeholder=")[^"]+/, "$1Ask a question…")
+    .replace('property="og:locale" content="zh_CN"', 'property="og:locale" content="en_US"')
+    .replace('property="og:locale:alternate" content="en_US"', 'property="og:locale:alternate" content="zh_CN"');
+}
+
+async function policyDocument(page, lang) {
+  // The bilingual switcher remains a same-origin script. The HTML itself is monolingual.
+  const inline = page.match(/<script>([\s\S]*?)<\/script>/);
+  const script = inline[1]
+    .replace("lang: 'zh',", "lang: document.documentElement.lang === 'en' ? 'en' : 'zh',")
+    .replace("const label=languages.find(l=>l.code===code).label;",
+      "const label=state.lang==='en' && code==='zh' ? 'Simplified Chinese' : languages.find(l=>l.code===code).label;");
+  const localized = replaceOnce(script, "document.title = I18N[state.lang].pageTitle;", `
+      const locale = state.lang === 'en' ? 'en_US' : 'zh_CN';
+      document.title = I18N[state.lang].pageTitle;
+      document.querySelectorAll('meta[name="description"],meta[property="og:description"],meta[name="twitter:description"]')
+        .forEach(meta => meta.content = I18N[state.lang].pageDescription);
+      document.querySelectorAll('meta[property="og:title"],meta[name="twitter:title"]')
+        .forEach(meta => meta.content = document.title);
+      document.querySelector('meta[property="og:locale"]').content = locale;
+      document.querySelector('meta[property="og:locale:alternate"]').content = locale === 'en_US' ? 'zh_CN' : 'en_US';`);
+  const file = await asset("policy", "js", localized);
+  page = replaceOnce(page, inline[0], '<script defer src="' + file + '"></script>');
+  page = page.replace(/ *<meta name="keywords"[^>]*>\n/, "")
+    .replace("</head>", "<noscript><style>#page-preloader{display:none}</style></noscript></head>");
+  return lang ? englishShell(page) : page;
 }
 
 function prototypePage(kind, lang) {
@@ -209,6 +260,7 @@ for (const lang of [0, 1]) {
     if (lang) html = replaceOnce(html, '<html lang="zh-CN"', '<html lang="en"');
     if(!html.includes('src="'+icons+'"'))html=html.replace('</head>','<script defer src="'+icons+'"></script></head>');
     html=html.replace('</body>',widget+'<script defer src="'+portal+'"></script></body>');
+    if (page === "privacy" || page === "terms") html = await policyDocument(html, lang);
     await writeFile(join(dest, page + suffix), html);
   }
 }

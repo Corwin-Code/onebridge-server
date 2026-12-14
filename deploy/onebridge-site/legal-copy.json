@@ -12,36 +12,32 @@
     "Learn how OneBridge handles sign-in, device, request and usage data and how to access, correct or delete your information."
   ],
   "termsDesc": [
-    "OneBridge 的账户规则、技术验证额度、人民币计费、退款和运营方联系方式。",
-    "Account terms, technical trial credit, CNY billing, refund requests and contact details for OneBridge."
+    "了解 OneBridge 的账户安全、体验金、人民币计费与退款规则，以及如何联系 OneBridge 支持团队。",
+    "Read the OneBridge terms for account security, trial credit, billing in CNY and refunds, and learn how to contact OneBridge support."
   ],
   "privacy": [
     "隐私政策",
-    "Privacy"
+    "Privacy Policy"
   ],
   "terms": [
     "服务条款",
-    "Terms"
+    "Terms of Service"
   ],
   "privacyIntro": [
-    "柠唯科技运营 OneBridge。本文说明网站、桌面账户和网关如何处理个人信息，以及你可以如何行使权利。",
-    "柠唯科技 operates OneBridge. This policy explains the handling of personal information across the website, desktop account and gateway, and how to exercise your rights."
+    "本隐私政策说明 OneBridge 官网、桌面客户端、网页控制台与网关服务如何处理你的个人信息，以及你可以如何行使相关权利。",
+    "This Privacy Policy explains how OneBridge handles personal information across our website, desktop client, web console, and gateway services, and how you can exercise your rights."
   ],
   "termsIntro": [
-    "本条款适用于柠唯科技运营的 OneBridge 官网、桌面账户、控制台及网关服务。",
-    "These terms apply to the OneBridge website, desktop accounts, console and gateway operated by 柠唯科技."
+    "本服务条款适用于 OneBridge 官网、桌面客户端、网页控制台及网关服务。",
+    "These Terms of Service apply to the OneBridge website, desktop client, web console, and gateway services."
   ],
   "updated": [
-    "更新于 2026 年 12 月 4 日",
-    "Updated December 4, 2026"
-  ],
-  "operator": [
-    "运营方：柠唯科技",
-    "Operator: 柠唯科技"
+    "更新于 2026 年 12 月 13 日",
+    "Updated December 13, 2026"
   ],
   "support": [
-    "联系支持",
-    "Contact support"
+    "联系 OneBridge 支持团队",
+    "Contact OneBridge support"
   ],
   "googlePolicy": [
     "Google 用户数据政策",
@@ -60,52 +56,52 @@
     "Accounts and email"
   ],
   "pv1b": [
-    "使用邮箱登录时，我们处理邮箱地址，并委托邮件投递服务商发送六位验证码。服务端用摘要核验验证码，挑战有效期为五分钟。验证成功后查找已有账号，符合注册条件时创建新账号。",
-    "For email sign-in, we process your email address and use an email delivery service to send a six-digit code. The server verifies a digest of the code. The challenge expires after five minutes. A verified email identifies an existing account or creates one when registration is available."
+    "使用邮箱登录时，我们会将你的邮箱地址提供给邮件服务商，用于发送六位验证码。验证码在 5 分钟内有效，服务端仅校验其加密摘要，不留存明文验证码。验证通过后，你可以直接登录。首次登录且符合注册条件时，我们会为你创建账户。",
+    "When you sign in by email, we share your email address with our email service so it can send you a six-digit code. The code is valid for 5 minutes. We check a secure hash of the code and never store the code in plain text. Once you verify your email, we look up your account or create one if you are eligible to register."
   ],
   "pv2": [
     "Google 和 GitHub 登录",
     "Google and GitHub sign-in"
   ],
   "pv2b": [
-    "选择第三方登录时，我们读取对应的用户标识、已验证邮箱，以及授权范围内的显示名和头像，用于识别身份、关联账号、建立会话和保护账户。短期 Cookie 用于关联浏览器授权请求。",
-    "When you choose a sign-in provider, we access its user identifier, verified email and the display name or avatar included in the authorized profile. We use this information to identify you, link and protect your account and establish a session. Short-lived cookies associate the browser authorization request with the session."
+    "使用 Google 或 GitHub 登录时，我们会获取你的用户标识、已验证邮箱，以及你授权分享的昵称和头像。我们使用这些信息确认身份、关联账户、完成登录并保护账户安全。我们用短期 Cookie 将授权结果与你发起的登录请求关联起来。",
+    "When you sign in with Google or GitHub, we receive your user ID, verified email address and any display name or profile picture you authorize us to access. We use these details to identify you, link your account, sign you in and keep your account secure. Short-lived cookies connect the authorization response to your sign-in request."
   ],
   "pv2c": [
-    "Google 用户数据仅用于这些账户功能和安全保护。你可以在提供方的账户设置中撤销授权，并联系我们删除 OneBridge 留存的账户资料。",
-    "Google user data is used only for these account features and security. You can revoke access in the provider’s account settings and contact us to request deletion of account information retained by OneBridge."
+    "我们仅将 Google 用户数据用于上述账户功能和安全保护。你可以在 Google 或 GitHub 的账户设置中撤销授权，也可以联系我们删除 OneBridge 保存的账户资料。",
+    "We use Google user data only for these account features and security. You can revoke access in your Google or GitHub account settings and ask us to delete the account information OneBridge holds about you."
   ],
   "pv3": [
     "设备、模型请求与账单",
     "Devices, model requests and billing"
   ],
   "pv3b": [
-    "绑定设备时，我们处理安装标识、工具类型和绑定状态，以签发或吊销设备凭据。调用模型时，请求内容发送至所选线路的模型服务处理方。用量、请求编号和计价版本用于出账、对账及故障排查。",
-    "Device binding uses the installation identifier, tool type and binding status to issue or revoke credentials. Model requests are sent to the processor for the selected route. Usage, request identifiers and applicable rates support billing, reconciliation and troubleshooting."
+    "绑定设备时，我们会记录安装标识、工具类型和绑定状态，以便签发或吊销设备密钥。请求内容将转发至对应的模型服务提供方以完成推理。用量、请求编号与公开价目信息用于账单结算、对账及故障排查。",
+    "When you connect a device, we use the installation ID, tool type and connection status to issue or revoke the device key. We forward your request to the appropriate model provider to generate a response. We use token counts, request IDs and published prices to calculate charges, reconcile payments and troubleshoot issues."
   ],
   "pv4": [
     "处理地点与保存期限",
     "Processing location and retention"
   ],
   "pv4b": [
-    "账户服务和数据库位于美国加利福尼亚州。登录和安全记录可包括来源 IP、时间及请求结果。我们按提供服务、处理争议和履行法定义务所需期限保存资料，目的实现后依法删除或匿名化。依法需要单独同意的跨境处理，将在处理前征得该同意。",
-    "The account service and database are in California, United States. Security records may contain a source IP, time and request outcome. Records are kept as needed to provide the service, resolve disputes and meet legal obligations, then deleted or anonymized as required. Where separate consent is required for a cross-border transfer, it is obtained before the transfer."
+    "账户服务和数据库位于美国加利福尼亚州。登录和安全记录可能包含来源 IP 地址、请求时间和处理结果。我们只在提供服务、处理争议和履行法定义务所需的期限内保存资料，之后依法删除或匿名化。如涉及跨境数据传输，我们将在适用法律要求时采取合规保护措施。",
+    "Our account services and database are hosted in California, United States. Sign-in and security logs may include your IP address, the time of your request and its outcome. We keep records only as long as necessary to provide the service, resolve disputes and meet our legal obligations. We then delete or anonymize them as required by law. For international data transfers, we apply the safeguards required by applicable law."
   ],
   "pv5": [
-    "选择、联系与删除申请",
-    "Choices and deletion requests"
+    "你的权利与选择",
+    "Your rights and choices"
   ],
   "pv5b": [
-    "你可以申请查阅、复制、更正或删除个人信息、注销账号，或撤回基于同意的授权。请通过下方邮箱说明请求。我们将核验身份并回复。网站在本机保存语言偏好。影响你权利的重要变更会在服务内告知。",
-    "You may request access, a copy, correction or deletion of your data, close your account or withdraw consent. Email the contact below with your request. We verify your identity before responding. The site stores your language preference locally. Material changes affecting your rights will be announced in the service."
+    "你可以申请查阅、复制、更正或删除个人信息，也可以注销账户或撤回此前作出的同意。请将申请发送至下方邮箱，我们会在核实身份后回复。网站会在你的设备上保存语言偏好。如有影响你权利的重要变更，我们会在服务内通知你。",
+    "You can ask to access, copy, correct or delete your personal information. You can also close your account or withdraw your consent. Email us at the address below to make a request. We will verify your identity before responding. This website saves your language preference on your device. We will notify you through the service of any significant changes that affect your rights."
   ],
   "tm1": [
     "账户安全",
     "Account security"
   ],
   "tm1b": [
-    "请使用你有权控制的邮箱或第三方账号登录，妥善保管验证码、会话和设备凭据。设备遗失或发现异常时，请吊销相应凭据并联系运营方。",
-    "Use an email address or third-party account you control. Protect verification codes, sessions and device credentials. Revoke affected credentials and contact the operator if a device is lost or you notice unusual activity."
+    "请使用本人邮箱或经授权的第三方账户登录，妥善保管验证码和设备密钥，保护已登录的设备。设备遗失或发现异常时，请吊销相应密钥并联系 OneBridge 支持团队。账户服务和数据库位于美国加利福尼亚州。",
+    "Sign in with an email address or third-party account you control. Keep your verification codes and device keys private, and secure any device where you are signed in. If you lose a device or notice unusual activity, revoke the affected keys and contact OneBridge support. Our account services and database are hosted in California, United States."
   ],
   "tm2": [
     "新用户体验金",
@@ -116,24 +112,24 @@
     "Prices, payments and refunds"
   ],
   "tm3b": [
-    "账户显示可用线路、支付渠道和适用价格。人民币用量费用按请求发生时的价目版本结算。提交付费请求前请核对价格；如需查单或申请退回实付金额，可通过控制台或下方邮箱联系。",
-    "Your account lists available routes, payment methods and applicable prices. Usage is billed in CNY at the rate in effect for the request. Check the price before a paid request. Use the console or the email below for order queries or a refund request concerning paid funds."
+    "控制台展示可用模型、支付方式与公开单价。人民币用量费用按请求发起时的公开价目实时结算。提交付费请求前请核对价格。如需查询订单或申请退回实付金额，请通过控制台或下方邮箱联系 OneBridge 支持团队。",
+    "The console shows available models, payment methods and published rates. We bill usage in real time in CNY at the published rates in effect when you submit your request. Check the price before sending a paid request. For order inquiries or a refund of the amount you paid, contact OneBridge support through the console or by email at the address below."
   ],
   "tm4": [
     "合理使用与服务变动",
     "Acceptable use and service changes"
   ],
   "tm4b": [
-    "仅提交你有权处理的数据，遵守适用法律及线路准入要求。禁止冒用身份、访问未经授权的账户或干扰服务。因安全风险限制访问时，可联系运营方申诉。影响既有权益的重大变动会在服务内说明。",
-    "Submit only content you are entitled to process and follow applicable law and route eligibility requirements. Impersonating others, accessing accounts without authorization and disrupting the service are prohibited. Contact the operator to appeal a security restriction. Material changes affecting existing entitlements are announced in the service."
+    "请仅提交你有权处理的数据，并遵守适用法律和所用模型的使用要求。禁止冒用他人身份、未经授权访问账户或干扰服务。如因安全风险被限制访问，你可以联系 OneBridge 支持团队申诉。我们会在服务内通知你可能影响现有权益的重大变更。",
+    "Only submit data you have the right to process. Follow applicable laws and the requirements for the models you use. Do not impersonate others, access accounts without permission or disrupt the service. If we restrict access for security reasons, you can contact OneBridge support to appeal. We will notify you through the service of significant changes that affect your existing rights."
   ],
   "tm5": [
     "权利与争议",
     "Rights and disputes"
   ],
   "tm5b": [
-    "你可以申请注销账户。双方依法承担责任，消费者和个人信息权益依适用法律受到保护。争议可先协商，也可向有管辖权的人民法院提起诉讼。",
-    "You may request account closure. Both parties retain their rights and responsibilities under applicable law, including consumer and privacy protections. Disputes may be resolved by discussion or brought before a court with jurisdiction."
+    "你可以申请注销账户。双方依法承担责任，消费者权益和个人信息权益受适用法律保护。如发生争议，双方应先友好协商解决；协商不成的，依据适用法律通过有管辖权的争议解决途径处理。",
+    "You can request account closure. Both parties remain responsible for their obligations under applicable law, including protections for consumers and personal information. If a dispute arises, both parties must first try to resolve it amicably through discussion. If they cannot reach an agreement, the dispute will be resolved under applicable law in a forum with jurisdiction."
   ],
   "guide": [
     "用户手册",
