@@ -17,7 +17,7 @@ type Admission struct {
 	UserID                              int64
 	BindingID, RequestID, TariffVersion string
 	BodyHash                            []byte
-	OutputCap, Hold                     int64
+	OutputCap, Hold, InputBound         int64
 	EvidenceDeadline                    time.Time
 }
 
@@ -32,11 +32,11 @@ func (s *Store) Reserve(ctx context.Context, a Admission) (id string, err error)
 		}
 		var hash []byte
 		var version, binding string
-		var cap, held int64
-		e = tx.QueryRowContext(ctx, `SELECT id,fingerprint,tariff_version,output_cap,held_paid+held_grant,COALESCE(binding_id::text,'')
-            FROM ob_reservations WHERE user_id=$1 AND request_id=$2`, a.UserID, a.RequestID).Scan(&id, &hash, &version, &cap, &held, &binding)
+		var cap, held, bound int64
+		e = tx.QueryRowContext(ctx, `SELECT id,fingerprint,tariff_version,output_cap,held_paid+held_grant,COALESCE(binding_id::text,''),COALESCE(input_bound,0)
+            FROM ob_reservations WHERE user_id=$1 AND request_id=$2`, a.UserID, a.RequestID).Scan(&id, &hash, &version, &cap, &held, &binding, &bound)
 		if e == nil {
-			if !bytes.Equal(hash, a.BodyHash) || cap != a.OutputCap || held != a.Hold || version != a.TariffVersion || binding != a.BindingID {
+			if !bytes.Equal(hash, a.BodyHash) || cap != a.OutputCap || held != a.Hold || version != a.TariffVersion || binding != a.BindingID || bound != a.InputBound {
 				return fault(409, "reservation_conflict")
 			}
 			return nil
@@ -79,8 +79,8 @@ func (s *Store) Reserve(ctx context.Context, a Admission) (id string, err error)
 		g := min(spendableGrant, a.Hold)
 		p := a.Hold - g
 		id = uuid.NewString()
-		_, e = tx.ExecContext(ctx, `INSERT INTO ob_reservations(id,user_id,binding_id,request_id,fingerprint,tariff_version,output_cap,held_paid,held_grant,state,deadline)
-            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'reserved',$10)`, id, a.UserID, a.BindingID, a.RequestID, a.BodyHash, a.TariffVersion, a.OutputCap, p, g, a.EvidenceDeadline)
+		_, e = tx.ExecContext(ctx, `INSERT INTO ob_reservations(id,user_id,binding_id,request_id,fingerprint,tariff_version,output_cap,held_paid,held_grant,state,deadline,input_bound)
+            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'reserved',$10,NULLIF($11::bigint,0))`, id, a.UserID, a.BindingID, a.RequestID, a.BodyHash, a.TariffVersion, a.OutputCap, p, g, a.EvidenceDeadline, a.InputBound)
 		if e != nil {
 			return e
 		}
@@ -96,7 +96,8 @@ func (s *Store) Dispatch(ctx context.Context, id string, finalHash []byte, final
 	return s.transaction(ctx, func(tx *sql.Tx) error {
 		var model string
 		var allow []byte
-		err := tx.QueryRowContext(ctx, `SELECT t.model,g.model_allowlist FROM ob_reservations r
+		var pilot bool
+		err := tx.QueryRowContext(ctx, `SELECT t.model,g.model_allowlist,t.rules ? 'pilot_binding' FROM ob_reservations r
         JOIN ob_device_bindings b ON (r.user_id,r.binding_id)=(b.user_id,b.id)
         JOIN users u ON u.id=b.user_id JOIN ob_tariff_versions t ON t.version=r.tariff_version
         JOIN groups g ON g.id=t.group_id LEFT JOIN ob_catalog_tariffs ct ON ct.tariff_version=t.version
@@ -106,7 +107,7 @@ func (s *Store) Dispatch(ctx context.Context, id string, finalHash []byte, final
         AND (NOT (t.rules ? 'pilot_binding') OR (b.tool=t.tool AND b.id::text=t.rules->>'pilot_binding'
             AND EXISTS(SELECT FROM ob_effective_routes e WHERE e.enabled AND e.tariff_version=t.version)))
         AND (NOT g.is_exclusive OR EXISTS(SELECT 1 FROM user_allowed_groups ag WHERE ag.user_id=u.id AND ag.group_id=g.id))
-        FOR SHARE OF b,u,g,a`, id).Scan(&model, &allow)
+        FOR SHARE OF b,u,g,a`, id).Scan(&model, &allow, &pilot)
 		if errors.Is(err, sql.ErrNoRows) {
 			return fault(403, "device_revoked")
 		}
@@ -123,6 +124,9 @@ func (s *Store) Dispatch(ctx context.Context, id string, finalHash []byte, final
             RETURNING attempt_id`, id, uuid.NewString(), finalHash, finalCap).Scan(&sent)
 		if errors.Is(err, sql.ErrNoRows) {
 			return fault(409, "dispatch_unavailable")
+		}
+		if err == nil && pilot {
+			return chargePilotSlot(ctx, tx, id)
 		}
 		return err
 	})
@@ -156,7 +160,7 @@ func (s *Store) Settle(ctx context.Context, id string, receipt *Receipt) error {
 		var user, p, g, cap int64
 		var version, state string
 		var oldRef sql.NullString
-		var oldCost sql.NullInt64
+		var oldCost, inputBound sql.NullInt64
 		var expired bool
 		err := tx.QueryRowContext(ctx, "SELECT user_id FROM ob_reservations WHERE id=$1", id).Scan(&user)
 		if err != nil {
@@ -165,8 +169,8 @@ func (s *Store) Settle(ctx context.Context, id string, receipt *Receipt) error {
 		if _, err = lockWallet(ctx, tx, user); err != nil {
 			return err
 		}
-		err = tx.QueryRowContext(ctx, `SELECT held_paid,held_grant,tariff_version,state,receipt_ref,COALESCE(reported_units,captured_units),deadline<=now(),output_cap
-            FROM ob_reservations WHERE id=$1 FOR UPDATE`, id).Scan(&p, &g, &version, &state, &oldRef, &oldCost, &expired, &cap)
+		err = tx.QueryRowContext(ctx, `SELECT held_paid,held_grant,tariff_version,state,receipt_ref,COALESCE(reported_units,captured_units),deadline<=now(),output_cap,input_bound
+            FROM ob_reservations WHERE id=$1 FOR UPDATE`, id).Scan(&p, &g, &version, &state, &oldRef, &oldCost, &expired, &cap, &inputBound)
 		if err != nil {
 			return err
 		}
@@ -213,9 +217,9 @@ func (s *Store) Settle(ctx context.Context, id string, receipt *Receipt) error {
 			ref = receipt.Reference
 			m = receipt.Metering
 			reported = receipt.RetailUnits
-			if amount < receipt.RetailUnits || (m.Output != nil && *m.Output > cap) {
+			if amount < receipt.RetailUnits || (m.Output != nil && *m.Output > cap) || (m.Input != nil && inputBound.Valid && *m.Input > inputBound.Int64) {
 				anomaly = "supplier_bound_exceeded"
-				_, err = tx.ExecContext(ctx, "UPDATE ob_routes SET enabled=false WHERE tariff_version=coalesce((SELECT base_version FROM ob_catalog_tariffs WHERE tariff_version=$1),$1)", version)
+				_, err = tx.ExecContext(ctx, "UPDATE ob_routes SET enabled=false WHERE tariff_version=coalesce((SELECT base_version FROM ob_catalog_tariffs WHERE tariff_version=$1),$1) OR tariff_version IN (SELECT base_version FROM ob_pilot_routes WHERE account_id=(SELECT account_id FROM ob_pilot_routes WHERE tariff_version=$1))", version)
 				if err != nil {
 					return err
 				}

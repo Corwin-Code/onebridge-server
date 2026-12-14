@@ -30,3 +30,25 @@
 5. 公开发布只选择单档、账户匹配、已启用且非独享的路线。通过官网目录、普通用户目录、可售路线视图三方核对，无调度资格的参考价仍在原位置。生产复查仅执行只读请求。付费试测、分配资金、开启试点与公开售卖均需另行批准。
 
 从 `backend` 执行 `go test -count=1 -tags=integration ./internal/clientbridge -run 'TestPrivate|TestPortalCatalogPublication|TestUnifiedPublishedPrices'`。仅将 `ONEBRIDGE_TEST_DATABASE_URL` 指向可销毁的本地 PostgreSQL。
+
+## 逐笔支出门禁
+
+迁移 268 不写入任何授权数据。未取得明确的试测批准与费用证据前不得执行 `arm`、导入凭据或进行真实推理。允许执行的零费用检查如下。
+
+```sh
+python3 -B tools/onebridge/probe_routes.py --from us-ca --dry-run
+python3 -B tools/onebridge/probe_routes.py --from us-ca --offline
+python3 -B tools/onebridge/test_pilot_ca.py
+python3 -B tools/onebridge/test_probe_routes.py
+```
+
+加州模式只使用合成样本。直连和网关分别演练 Responses 及 Messages 兼容协议，另有 WorkBuddy Chat 入口。每条路径覆盖流式、输出触顶、函数调用及续轮、冷暖缓存，共 30 次模拟。Messages 兼容样本不代表任何厂商或型号的供货证明。直连演练按独立预算记账，禁止把 SG 历史授权、直连额度或真机额度转入网关。`--from us-ca --live` 拒绝执行。验证真实转换时须同时运行 PostgreSQL 测试 `TestPrivateMeteredTools`，它通过 Gin 处理独立绑定、完整 Chat 请求和两轮 Responses SSE，在最终 HTTP 层替换为本地回包。
+
+### 受限运维流程
+
+- 使用 `onebridge-route -action check -file <清单>` 核对每条快照。每条快照与已发布价目中该行的版本、费率及独立设备严格绑定。撤权、改价、轮换密钥或共享账户会使旧授权失效。
+- 仅获授权后，使用单独的 0600 预算文件执行 `-action arm -file <授权文件>`。此命令会打开列出的试点线路，禁止纳入发布脚本或定时任务。运维凭据应与应用凭据隔离。文件需包括 `campaign_id`（全新 UUID）、`approval_sha256`（唯一审批原件摘要）、`starts_at` 和 `ends_at`（RFC3339，已开始且不超过 24 小时）、`provider_limits_verified`（必须为真）、`posts`、`total_units`、`account_units`、`five_hour_units`、`seven_day_units` 及非空 `lanes` 数组。每条 lane 含 `base_version`、`posts`、`per_post_units`、`receipt_scale` 和 `allow_trial`。试点不自动发放赠额。运维只按经批准的子额度填写。只支持无附加费、无最低收费、单请求合计后按原币指定小数位四舍五入的价格，额外写入费或不确定费用均需另行核定。硬上限和实际账户可用额度须由操作者核实，摘要用于关联证据，不能代替核实。
+- 派发事务先锁定账户和活动，按最终请求预留单次完整采购上限。再检查按最贵输入类别、最大输出和锁定汇率两次向上取整的费用能否被上限覆盖。跨工具共享账户的 5 小时及 7 日滚动额度按物理发送次数累计，活动、账户、线路同时受限。消费或超时不返还试点预算。用户钱包仍按人民币零售价独立冻结，入账以可信终态为准，超额封顶并停用同账户的其他试点线路。
+- 同账户一次只允许一笔未核对的请求。`-action audit -base <base_version>` 输出白名单字段，按派发时间列出请求、尝试、金额、状态和摘要，不输出请求内容或认证头。缺回执、429、断流、歧义或异常时停止。禁止按时间相近推断对应关系。`pending_evidence` 先走 `cmd/onebridge-review-usage`，逾期释放的请求不得借对账再扣余额。
+- 对每笔账单，先执行 `-action reconcile -file <单条回执>` 只读校验，确认后用 `-action record -file <单条回执>` 幂等登记。回执只含 `attempt_id`、`client_request_id`（网关生成）、`supplier_account_id`、`supplier_request_id`（有请求头时必填）、`response_id`、`statement_id`、`tool`、`model`、`tariff_version`、`input_tokens`（含缓存读取）、`cache_read_tokens`、`cache_write_tokens`（确认为 0）、`output_tokens`、`currency`、`amount`（原币十进制字符串）。核对一次冻结、一次派发、一次结算、实扣、释放与零售重算。签收前试点采购成本与毛利为未知。重复回执幂等，冲突、跨账户、缺字段、延迟和退款差异禁止自动补扣。已结算但尚未收到对账行时，保留待匹配状态，到账后可独立核对。
+- 任何异常先逐条 `disable` 并保留证据，关停活动和撤销试点绑定应另行核准。不复用旧的活动或快照绕过停用。跨系统无原子提交，派发提交后发生崩溃也按占用预算处理。平台只限制自身派发，无法约束外部直接使用同一凭据产生的支出。

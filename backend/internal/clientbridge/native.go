@@ -222,6 +222,11 @@ func (s *Store) PrepareNative(ctx context.Context, d DeviceIdentity, protocol st
 		return out, fault(503, "route_budget_unverified")
 	}
 	r := out.Rules
+	if r.PilotBinding != "" {
+		if r.PilotBinding != d.ID || protocol != "responses" || obj["prompt_cache_retention"] != nil {
+			return out, fault(422, "unsupported_budget_profile")
+		}
+	}
 	u, e := url.Parse(r.Origin)
 	if e != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Path != "" || r.AccountID <= 0 || r.InputOverhead == nil || *r.InputOverhead < 0 || r.InputPerByte <= 0 || r.InputPerByte > 64 || r.MaxInput <= 0 || r.OpaqueAllowance < 0 {
 		return out, fault(503, "route_budget_unverified")
@@ -293,6 +298,10 @@ func (s *Store) PrepareNative(ctx context.Context, d DeviceIdentity, protocol st
 	}
 	h := sha256.Sum256(out.Body)
 	out.RequestID = uuid.NewString()
-	out.ID, e = s.Reserve(ctx, Admission{UserID: d.User, BindingID: d.ID, RequestID: out.RequestID, TariffVersion: out.Version, BodyHash: h[:], OutputCap: cap, Hold: hold, EvidenceDeadline: time.Now().Add(24 * time.Hour)})
+	var inputBound int64
+	if r.PilotBinding != "" {
+		inputBound = input
+	}
+	out.ID, e = s.Reserve(ctx, Admission{UserID: d.User, BindingID: d.ID, RequestID: out.RequestID, TariffVersion: out.Version, BodyHash: h[:], OutputCap: cap, Hold: hold, InputBound: inputBound, EvidenceDeadline: time.Now().Add(24 * time.Hour)})
 	return out, e
 }

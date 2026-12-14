@@ -324,12 +324,15 @@ def main(argv=None):
     parser.add_argument("--leg", choices=LEGS)
     parser.add_argument("--protocol", choices=PROTOCOLS)
     parser.add_argument("--case", choices=CASES)
-    parser.add_argument("--from", dest="location", choices=["sg"])
+    parser.add_argument("--from", dest="location", choices=["sg", "us-ca"])
     parser.add_argument("--max-requests", type=int)
     parser.add_argument("--budget-file", type=Path)
     args = parser.parse_args(argv)
     try:
         configuration(hashlib.sha256(OAS.read_bytes()).hexdigest() == SPEC_SHA, "unexpected OpenAPI digest")
+        if args.location == "us-ca":
+            from pilot_ca import rehearse
+            return rehearse(args, emit)
         if args.matrix and (args.leg or args.protocol or args.live):
             raise ValueError("use matrix or a selected route")
         if args.live:

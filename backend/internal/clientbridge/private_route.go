@@ -93,6 +93,10 @@ func (p PrivateRoute) material(ctx context.Context, tx *sql.Tx, apply bool) (ban
  FROM public_pricing_catalog c JOIN ob_catalog_publications pub ON pub.version=c.pricing_version
  JOIN ob_pilot_candidates a ON a.model_allowlist=jsonb_build_object('enabled',true,'models',jsonb_build_array(c.model_id))
  WHERE c.is_public AND c.model_id=$1 AND c.pricing_version=$2
+ AND (SELECT count(*) FROM jsonb_to_recordset(pub.entries) AS item(model_id text,is_public boolean,
+  input_price_cny numeric,cache_read_price_cny numeric,output_price_cny numeric)
+  WHERE item.model_id=c.model_id AND item.is_public AND item.input_price_cny=c.input_price_cny
+  AND item.cache_read_price_cny=c.cache_read_price_cny AND item.output_price_cny=c.output_price_cny)=1
  AND c.input_price_cny>0 AND c.output_price_cny>0 AND a.group_id=$3
  AND a.user_id=$4 AND a.binding_id=$5 AND a.tool=$6 AND a.account_id=$7 AND a.origin=$8`
 	if apply {

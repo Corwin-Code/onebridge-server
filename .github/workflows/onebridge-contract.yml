@@ -27,7 +27,10 @@ jobs:
           python -B tools/onebridge/test_desktop_auth_contract.py -v
           python -B tools/onebridge/test_workbuddy_contract.py -v
       - name: Run the dry-run matrix, offline routes and local TLS tests
-        run: python -B tools/onebridge/test_probe_routes.py -v
+        run: |
+          python -B tools/onebridge/test_probe_routes.py -v
+          python -B tools/onebridge/test_pilot_ca.py -v
+          python -B tools/onebridge/probe_routes.py --from us-ca --offline
 
   product-site:
     runs-on: ubuntu-24.04
@@ -80,5 +83,5 @@ jobs:
           ONEBRIDGE_TEST_DATABASE_URL: postgresql://postgres:fixture-only@localhost:5432/onebridge_test?sslmode=disable
         run: |
           go test -count=1 -race -tags=integration ./internal/clientbridge/...
-          go test -count=1 -race -tags=integration ./internal/handler -run '^(TestManagedGatewayFinalSend|TestWorkBuddyStreamingToolAndReceipt)$'
+          go test -count=1 -race -tags=integration ./internal/handler -run '^(TestManagedGatewayFinalSend|TestPrivateMeteredTools|TestWorkBuddyStreamingToolAndReceipt)$'
           go test -count=1 -tags=integration ./internal/repository -run '^TestOneBridge(FullMigrations|SlidingSession)$'

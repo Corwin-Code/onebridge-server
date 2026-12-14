@@ -22,13 +22,16 @@ type wireUsage struct {
 	} `json:"cache_creation"`
 }
 type meterObject struct {
-	Object string     `json:"object"`
-	Type   string     `json:"type"`
-	ID     string     `json:"id"`
-	Model  string     `json:"model"`
-	Status string     `json:"status"`
-	Stop   string     `json:"stop_reason"`
-	Usage  *wireUsage `json:"usage"`
+	Object     string     `json:"object"`
+	Type       string     `json:"type"`
+	ID         string     `json:"id"`
+	Model      string     `json:"model"`
+	Status     string     `json:"status"`
+	Stop       string     `json:"stop_reason"`
+	Usage      *wireUsage `json:"usage"`
+	Incomplete *struct {
+		Reason string `json:"reason"`
+	} `json:"incomplete_details"`
 }
 type wireEvent struct {
 	Type     string          `json:"type"`
@@ -54,6 +57,9 @@ func (m *Meter) object(o *meterObject) bool {
 	if m.ref != "" && m.ref != o.ID {
 		return false
 	}
+	if m.request.Rules.PilotBinding != "" && (!opaqueReference.MatchString(o.ID) || (o.Status == "incomplete" && (o.Incomplete == nil || o.Incomplete.Reason != "max_output_tokens"))) {
+		return false
+	}
 	m.ref = o.ID
 	if o.Usage != nil {
 		m.usage = *o.Usage
@@ -62,6 +68,11 @@ func (m *Meter) object(o *meterObject) bool {
 }
 func (m *Meter) JSON(data []byte) error {
 	var o meterObject
+	if m.request.Rules.PilotBinding != "" {
+		if _, err := decodeObject(data); err != nil {
+			return err
+		}
+	}
 	if json.Unmarshal(data, &o) != nil || !m.object(&o) {
 		return errors.New("invalid native response")
 	}
@@ -71,6 +82,14 @@ func (m *Meter) JSON(data []byte) error {
 func (m *Meter) Event(raw []byte) error {
 	if string(raw) == "[DONE]" {
 		return nil
+	}
+	if m.request.Rules.PilotBinding != "" {
+		if m.terminal {
+			return errors.New("unexpected event after terminal")
+		}
+		if _, err := decodeObject(raw); err != nil {
+			return err
+		}
 	}
 	var e wireEvent
 	if json.Unmarshal(raw, &e) != nil || e.Type == "" {
