@@ -88,9 +88,9 @@ func TestInvoiceEligibilityAndOwnership(t *testing.T) {
 func TestReferralTransferConcurrentAndCurrency(t *testing.T) {
 	s := integrationStore(t)
 	ctx := context.Background()
-	_, err := s.db.Exec(`CREATE TABLE user_affiliates(user_id bigint PRIMARY KEY,aff_quota numeric,aff_frozen_quota numeric,aff_history_quota numeric,updated_at timestamptz);
+	_, err := s.db.Exec(`
 CREATE TABLE user_affiliate_ledger(id bigserial PRIMARY KEY,user_id bigint,action text,amount numeric,aff_quota_after numeric,aff_frozen_quota_after numeric,aff_history_quota_after numeric,created_at timestamptz,updated_at timestamptz);
-INSERT INTO user_affiliates VALUES (1,2.50,1,3.50,now()),(2,1,0,1,now())`)
+INSERT INTO user_affiliates(user_id,aff_quota,aff_frozen_quota,aff_history_quota,updated_at) VALUES (1,2.50,1,3.50,now()),(2,1,0,1,now())`)
 	if err != nil {
 		t.Fatal(err)
 	}

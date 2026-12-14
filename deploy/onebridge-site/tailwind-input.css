@@ -12,3 +12,10 @@
   .dark-code::-webkit-scrollbar-track { background: #141413; }
   .dark-code::-webkit-scrollbar-thumb { background: #6E6D68; border-radius: 999px; }
 }
+
+/* OneBridge form focus */
+input:focus, textarea:focus, select:focus {
+  outline: none !important;
+  border-color: #0F766E !important;
+  box-shadow: 0 0 0 3px rgba(15,118,110,.14) !important;
+}

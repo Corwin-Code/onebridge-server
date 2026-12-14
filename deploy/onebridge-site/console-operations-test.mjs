@@ -166,7 +166,7 @@ async function run() {
       name: '公告管理',
       exact: true
     }).waitFor();
-    assert.equal(await a.locator('aside nav button').count(), 5);
+    assert.equal(await a.locator('aside:visible nav button').count(), 5);
     const advanced = a.getByRole('link', {
       name: '高级运维后台 ↗'
     });
@@ -342,7 +342,7 @@ async function run() {
       exact: true
     }).click();
     await wait(async () => await balance(member.session) === before + 2000000000n);
-    await f.locator('#redemption-history').getByText('+¥20.00', {
+    await f.locator('#redeem-history-list').getByText('+¥20.00', {
       exact: true
     }).first().waitFor();
     assert.doesNotMatch(await f.locator('body').innerText(), /\$|v0\.2\.27|渠道状态|我的订阅/);
@@ -354,7 +354,7 @@ async function run() {
     await f.getByRole('button', {
       name: '使用兑换码 / 优惠码'
     }).click();
-    await f.locator('#modal-box').getByRole('button', {
+    await f.locator('#coupon-area').getByRole('button', {
       name: '兑换充值码',
       exact: true
     }).click();
@@ -365,7 +365,7 @@ async function run() {
       name: '确认兑换',
       exact: true
     }).click();
-    await f.locator('#modal-overlay').waitFor({
+    await f.locator('#redeem-modal').waitFor({
       state: 'hidden'
     });
     await f.getByText('此码此前已入账 ¥20.00', {exact:true}).waitFor();

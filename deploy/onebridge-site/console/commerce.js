@@ -104,10 +104,10 @@ const consoleCommerce = (function consoleCommerce() {
     const unread = notices.filter(n => !n.read);
     const dot = document.getElementById('notice-dot');
     dot.hidden = !unread.length;
-    bell().setAttribute('aria-label', text('公告通知', 'Announcements') + (unread.length ? ' (' + unread.length + ')' : ''));
+    bell().setAttribute('aria-label', text('平台公告', 'Announcements') + (unread.length ? ' (' + unread.length + ')' : ''));
     if (area.hidden) return;
     const head = el('div', 'flex items-center justify-between gap-3 border-b border-cream-200 px-4 py-3');
-    head.append(el('strong', 'text-sm', text('公告通知', 'Announcements')));
+    head.append(el('strong', 'text-sm', text('平台公告', 'Announcements')));
     const read = button(text('全部已读', 'Mark all read'), 'text-xs text-tealcta-700', async () => {
       read.disabled = true;
       try {
@@ -158,7 +158,7 @@ const consoleCommerce = (function consoleCommerce() {
   }
 
   function mode(role) {
-    userMode = role === 'user';
+    userMode = role === 'user' || role === 'admin';
     const wrap = document.getElementById('notice-wrap');
     wrap.hidden = !userMode;
     if (!userMode) {
@@ -192,21 +192,12 @@ const consoleCommerce = (function consoleCommerce() {
   }
 
   function redeem() {
-    const overlay = document.getElementById('modal-overlay'),
-      box = document.getElementById('modal-box');
-    const form = el('form', 'p-6 space-y-4');
-    const row = el('div', 'flex items-center justify-between');
-    row.append(el('h2', 'font-heading text-lg font-bold', text('兑换充值码', 'Redeem a top-up code')), button(text('关闭', 'Close'), secondary, closeModal));
-    form.append(row);
-    const code = field(form, text('兑换码', 'Redemption code'), input('code'));
-    code.required = true;
-    code.maxLength = 32;
-    code.autocomplete = 'off';
-    code.spellcheck = false;
-    const submit = el('button', primary, text('确认兑换', 'Redeem'));
-    submit.type = 'submit';
-    const info = statusNode();
-    form.append(submit, info);
+    openModal('redeem-modal');
+    const form=document.getElementById('redemption-form');
+    const code=document.getElementById('redeem-code-input');
+    const submit=form.querySelector('[type=submit]');
+    const info=document.getElementById('redeem-note');
+    info.textContent='';
     form.onsubmit = async ev => {
       ev.preventDefault();
       if (submit.disabled) return;
@@ -225,9 +216,7 @@ const consoleCommerce = (function consoleCommerce() {
         submit.disabled = false;
       }
     };
-    box.replaceChildren(form);
-    overlay.classList.remove('hidden');
-    code.focus();
+
   }
   let couponDraft = '',
     quoteSerial = 0;
@@ -255,7 +244,7 @@ const consoleCommerce = (function consoleCommerce() {
     coupon.spellcheck = false;
     const info = statusNode();
     more.append(info);
-    pay.before(area);
+    box.append(area);
     let quoted, delay;
 
     function refresh() {
@@ -300,9 +289,7 @@ const consoleCommerce = (function consoleCommerce() {
   }
 
   function redemptions(section, rows) {
-    const head = el('div', 'flex flex-wrap justify-between items-center gap-3');
-    head.append(el('h2', 'font-heading text-lg font-bold', text('兑换入账', 'Redemption credits')), button(text('兑换充值码', 'Redeem a top-up code'), secondary, redeem));
-    section.append(head);
+    section.replaceChildren();
     const list = el('ul', 'divide-y divide-cream-200');
     section.append(list);
 
@@ -335,14 +322,17 @@ const consoleCommerce = (function consoleCommerce() {
     section.append(more);
   }
 
-  function refund() {
+  function refund(orderID) {
+    closeModal();
     const box = document.getElementById('modal-box'),
       form = el('form', 'p-6 space-y-4'),
       head = el('div', 'flex justify-between items-center');
-    head.append(el('h2', 'font-bold', text('订单与退款', 'Orders and refunds')), button(text('关闭', 'Close'), secondary, closeModal));
+    head.append(el('h2', 'font-bold', text('订单与退款', 'Orders and refunds')), button('×', 'text-xl p-2', closeModal));
     form.append(head);
     const order = field(form, text('订单号', 'Order ID'), input('order'));
     order.required = true;
+    order.readOnly = true;
+    order.value = orderID;
     const amount = field(form, text('退款金额（元）', 'Refund amount (CNY)'), input('amount', 'number'));
     amount.step = '0.01';
     amount.min = '0.01';

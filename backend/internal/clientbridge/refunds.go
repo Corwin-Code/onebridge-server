@@ -111,6 +111,11 @@ func (s *Store) finishRefund(ctx context.Context, order, id string, success bool
 			if _, e = tx.ExecContext(ctx, "UPDATE ob_refunds SET state=$2 WHERE id=$1", id, next); e != nil {
 				return e
 			}
+			if success {
+				if e = reverseCommission(ctx, tx, id); e != nil {
+					return e
+				}
+			}
 		}
 		if success {
 			if _, e = tx.ExecContext(ctx, `UPDATE ob_topup_orders SET state=CASE WHEN amount_fen=(SELECT sum(amount_fen) FROM ob_refunds WHERE order_id=$1 AND state='succeeded')

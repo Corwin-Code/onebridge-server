@@ -27,7 +27,7 @@ const operatorUI=(()=>{
     const sel=q=>root.querySelector(q);
     root.querySelectorAll('[data-zh]').forEach(el=>el.textContent=t(el.dataset.zh,el.dataset.en));
     const status=element('div','text-xs text-charcoal-500 mt-2');status.setAttribute('role','status');root.append(status);
-    const alive=()=>generation===current&&root.isConnected;
+    const alive=()=>generation===current&&root.isConnected&&state.role==="admin"&&!root.hidden&&status.isConnected;
     const failure=()=>{if(alive())status.textContent=t('操作未完成，请重试。','Unable to complete this request. Try again.');};
     const api=(action,data)=>rpc(send,action,data);
     if(chat){
@@ -49,6 +49,9 @@ const operatorUI=(()=>{
           const page=await api('inbox',{offset});
           if(!alive())return;
           history=offset===0?page.items:[...history.slice(0,offset),...page.items];more.hidden=page.items.length<100;
+          const badge=document.getElementById('admin-unread-badge');
+          const unread=history.reduce((sum,s)=>sum+s.unread_admin_count,0);
+          if(badge){badge.hidden=!unread;badge.textContent=String(unread);}
           const item=history.find(r=>r.session_id===selected)||history[0];
           reply.disabled=!item;form.querySelector('button').disabled=!item;close.hidden=!item;
           if(!item){list.textContent=t('暂无咨询会话','No conversations');return;}
@@ -117,8 +120,11 @@ const operatorUI=(()=>{
           f.oninput=()=>{edit[k]=f.value;dirty.set(row.model_id,edit);publish.disabled=false;referenceControls();};
           td('py-3.5 px-3 text-right').append(f);
         });
-        const toggle=element('button','px-3 py-1 rounded-full text-[11px] font-semibold '+(edit.is_public?'bg-teal-50 text-tealcta-700 border border-teal-200':'bg-cream-100 text-charcoal-500'),edit.is_public?t('对外开放','Public'):t('隐藏未开放','Hidden'));
-        toggle.type='button';toggle.disabled=!row.can_publish&&!edit.is_public;toggle.setAttribute('aria-pressed',String(edit.is_public));
+        const toggle=element('button','ob-switch');
+        toggle.setAttribute('role','switch');toggle.setAttribute('aria-checked',String(edit.is_public));
+        toggle.setAttribute('aria-label',row.model_id+' '+t('对外开放','Public'));
+        toggle.append(element('span','ob-switch-thumb'));
+        toggle.type='button';toggle.disabled=!row.can_publish&&!edit.is_public;
         toggle.onclick=()=>{edit.is_public=!edit.is_public;dirty.set(row.model_id,edit);draw();};td('py-3.5 pl-3 text-right').append(toggle);
       }
       if(!draft.items.length){const c=tbody.insertRow().insertCell();c.colSpan=6;c.textContent=t('暂无模型','No models');}
@@ -129,7 +135,7 @@ const operatorUI=(()=>{
     async function publishReferences(items){
       if(saving||!draft||!edition||dirty.size)return;
       saving=true;recalc.disabled=true;draw();
-      root.querySelectorAll('input,[aria-pressed]').forEach(el=>el.disabled=true);
+      root.querySelectorAll('input,[role=switch]').forEach(el=>el.disabled=true);
       try{
         await api('publishReferences',{publication:{expected_version:edition.reference_version,items}});
         await load();
@@ -143,8 +149,8 @@ const operatorUI=(()=>{
     recalc.onclick=async()=>{
       if(saving)return;
       saving=true;recalc.disabled=true;publish.disabled=true;
-      root.querySelectorAll('input,[aria-pressed]').forEach(el=>el.disabled=true);
-      try{const latest=await api('prices');if(latest.pricing_version!==draft.pricing_version){status.textContent=t('版本已变更，请重新打开价目表。','Version changed. Reopen the catalogue.');return;}
+      root.querySelectorAll('input,[role=switch]').forEach(el=>el.disabled=true);
+      try{const latest=await api('prices');if(latest.pricing_version!==draft.pricing_version){status.textContent=t('价目表已更新，请重新打开。','Prices have changed. Reopen the catalogue.');return;}
         for(const r of latest.items){const values=[r.suggested_input,r.suggested_cache_read,r.suggested_output];
           if(values.some(v=>v==null))continue;
           dirty.set(r.model_id,{model_id:r.model_id,is_public:dirty.get(r.model_id)?.is_public??r.is_public,...Object.fromEntries(keys.map((k,i)=>[k,values[i]]))});}
@@ -153,7 +159,7 @@ const operatorUI=(()=>{
     };
     publish.onclick=async()=>{
       if(saving||!dirty.size)return;saving=true;publish.disabled=true;recalc.disabled=true;
-      root.querySelectorAll('input,[aria-pressed]').forEach(el=>el.disabled=true);
+      root.querySelectorAll('input,[role=switch]').forEach(el=>el.disabled=true);
       try{const result=await api('publish',{publication:{expected_version:draft.pricing_version,changes:[...dirty.values()]}});
         dirty.clear();await load();status.textContent=t('已发布版本 ','Published version ')+result.pricing_version;
       }catch{failure();}finally{saving=false;recalc.disabled=false;if(alive()&&draft)draw();}

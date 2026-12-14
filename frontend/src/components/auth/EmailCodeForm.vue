@@ -36,7 +36,7 @@ async function submit(send:boolean) {
       const {data}=await api.post<LoginResponse>('/client/auth/email/verify',{
         email:address,challenge_id:challenge.value,code:code.value,
         invitation_code:invitation.value.trim() || undefined,
-        aff_code:resolveAffiliateReferralCode(route.query.aff,route.query.aff_code) || undefined
+        aff_code:resolveAffiliateReferralCode(route.query.ref,route.query.aff,route.query.aff_code) || undefined
       })
       emit('authenticated',data)
     }

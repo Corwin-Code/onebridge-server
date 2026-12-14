@@ -64,7 +64,7 @@ python3 -B deploy/onebridge-site/verify.py --live --dir deploy/onebridge-site/di
 | 桌面窗口 | `deploy/onebridge-site/window/desktop-source.html` | `6fc9fa992c4b345ff87a0cb757919f267f7a608432c540628b977f0f6442a018` |
 
 - [ ] 使用锁定的 Tailwind 3.4.17 及本地字体和 Lucide 构建。在 macOS 和 Windows 上将桌面包内的整个 `window/` 与同一服务端提交的 `build-window.mjs` 输出逐文件比较。官网以中英文静态任务示例展示工具接通、账单查询和恢复配置。场景区仅切换本地示例，不加载桌面应用、不读取设备和钱包。
-- [ ] 在 1440×900 与 390×844 逐项比对官网五个区域、桌面两种模式、用户与管理台。记录字体、窗标、三工具两列卡片、语言菜单关闭与持久化。单列实际账户数据、权限、未开放功能以及场景示例与真实桌面操作的区别。
+- [ ] 在 1440×900 与 390×844 逐项比对官网五个区域、桌面两种模式、用户与管理台。记录字体、窗标、官网预览三工具在中屏及以上三列等宽、小屏单列，桌面应用保留原布局、语言菜单关闭与持久化。单列实际账户数据、权限、未开放功能以及场景示例与真实桌面操作的区别。
 - [ ] 在生成的静态站点、Vue dist 和桌面 dist 上运行 `python3 deploy/onebridge-site/scan-product.py <目录...>`。保留管理员授权可查的真实金额。未认证浏览器访问控制台必须由真实路由守卫引导登录。
 - [ ] 使用测试库验证 WorkBuddy Chat Completions 到 Responses 的工具及流式响应、最终出站封顶、冻结、计量回执、中断与撤销。新计价版本需单独审核启用。完成私有生产边缘双探针复核后记录请求编号。
 
@@ -102,3 +102,11 @@ node deploy/onebridge-site/compare-surfaces.cjs --site "$SITE_DIST" --desktop "$
 下载中心和手册直接维护在 `deploy/onebridge-site/downloads-source.html` 与 `guide-source.html`。原始下载稿 SHA-256 为 `9e31ecaf59213dcfd08fb4d38c6400c74d15f475d2bf70199fd484ec448f027a`，带第 5 节的手册稿为 `c2b9cab540151f4d495448f0d7785da1e62ca1239f4e3cc6ec2f2d106f362257`。两份原稿使用相同的 Tailwind 主题、Lucide 版本和字体。页眉、标题、正文和页脚统一将横向内边距放在 `max-w-6xl` 容器内。六个公开页面使用同一份 `public-footer.html`。
 
 在 1080×800、1440×900、390×844 对照原稿和生产页，记录标题带、下载卡、工具面板、手册目录与页脚坐标。分别验证 macOS 与 Windows、三款工具、签名包缺失与可下载状态、中英切换和手册章节深链接。Claude Desktop 手动配置沿用原厂的第三方推理入口。[Claude Desktop 配置窗口](https://claude.com/docs/third-party/claude-desktop/in-app-configuration)
+
+
+### 网页控制台 V3 发布检查
+
+- 维护 `deploy/onebridge-site/console/`，运行构建后用 `console-assets.py` 同步 Vue 内嵌资源，避免官网与控制台加载不同版本。不要在生成目录直接改样式。导航回归会运行 `console-v3-test.mjs`，用隔离数据覆盖六个用户页、邀请链接、密钥入口与角色边界。
+- 以 1440×900、1280×800 分别检查六页、账号菜单、充值、兑换、密钥、编辑资料和官网桌面预览。检查侧栏从 88px 到视口底部上方 24px，所有输入框使用青绿焦点。登录凭据和未脱敏截图留在本机。历史密钥无可恢复的前缀，预览只展示新密钥的非机密前缀，轮换后旧密钥立即失效。
+- 控制台与官网共用公开价目。标注暂未开放调用的参考价不得成为可调度路由。检查注册从主域 `?ref=` 保留邀请关系，既有用户不会重新绑定。
+- 迁移 265 不追溯旧订单。新订单按实际收款的 10% 记给邀请人，退款成功按原订单受益人冲回。若已转入，负差从后续新返佣中抵扣，不回扣钱包。合计可转金额满 ¥10 后可转入本人不可提现余额。历史返佣保留原记录，只有经核定换算率的可用部分才参与转入。验证重复回调、部分退款、转入重试与并发，排除赠额和兑换码。

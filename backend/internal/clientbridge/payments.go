@@ -262,6 +262,9 @@ func (s *Store) FulfillOrder(ctx context.Context, id string) error {
 			if _, e = credit(ctx, tx, user, "topup", "topup/"+id, paid, grant); e != nil {
 				return e
 			}
+			if e = accrueCommission(ctx, tx, id); e != nil {
+				return e
+			}
 			_, e = tx.ExecContext(ctx, "UPDATE ob_topup_orders SET state='credited',updated_at=now(),qr_payload=NULL WHERE id=$1", id)
 			if e != nil {
 				return e

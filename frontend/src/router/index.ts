@@ -1,3 +1,4 @@
+import { storeAffiliateReferralCode } from '@/utils/oauthAffiliate'
 /**
  * Vue Router configuration for OneBridge frontend
  * Defines all application routes with lazy loading and navigation guards
@@ -823,6 +824,10 @@ function isBackendModePublicRouteAllowed(path: string, hasPendingAuthSession: bo
 }
 
 router.beforeEach(async (to, _from, next) => {
+  const referral=to.query.ref
+  if (['/register','/login'].includes(to.path) && typeof referral==='string' && /^[a-zA-Z0-9_-]{4,32}$/.test(referral)) {
+    storeAffiliateReferralCode(referral)
+  }
   // 开始导航加载状态
   navigationLoading.startNavigation()
 

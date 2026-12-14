@@ -1,588 +1,885 @@
-    function buildLogoSvg(size) {
-      return `
-        <svg width="${size}" height="${size}" viewBox="-3.5 -1 105 105" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-          <path fill="#D97757" fill-rule="evenodd" d="M23 9H93V68H77V25H23Z"/>
-          <path fill="#141413" fill-rule="evenodd" d="M5 33H69V94H5ZM21 48.5V78H53V48.5Z"/>
-        </svg>
-      `;
-    }
+'use strict';
+const $ = id => document.getElementById(id);
+const all = query => Array.from(document.querySelectorAll(query));
+const set = (id, value) => {
+  $(id).textContent = value ?? '—';
+};
+const state = {
+  role: 'user',
+  lang: localStorage.getItem('onebridge.console.lang') === 'en' ? 'en' : 'zh',
+  userTab: 'overview',
+  adminTab: 'chats',
+  products: [],
+  managementView: ''
+};
+const esc = value => String(value ?? '—').replace(/[&<>"']/g, c => ({
+  '&': '&amp;',
+  '<': '&lt;',
+  '>': '&gt;',
+  '"': '&quot;',
+  "'": '&#39;'
+} [c]));
+const label = (zh, en) => state.lang === 'zh' ? zh : en;
+const tools = {
+  claude_code: 'Claude Code',
+  codex_cli: 'Codex (CLI / Desktop)',
+  workbuddy: 'WorkBuddy',
+  universal: 'API'
+};
 
-    const I18N = {
-      zh: {
-        'header.consoleTag': '网页控制台',
-        'header.status': '网关状态',
-        'header.topup': '扫码充值',
-        'role.user': '用户端',
-        'role.admin': '管理员端',
-        u: {
-          navOverview: '账户总览',
-          navLedger: '透明账单',
-          navKeys: '设备与密钥',
-          navTariffs: '公开价目',
-          navReferral: '邀请返佣',
-          dlDesktop: '下载桌面客户端',
-          backSite: '返回官网 onebridge.site',
-          avail: '可用余额（人民币面值）',
-          frozen: '严格预冻结 (ε = 0)',
-          trialBadge: '新用户专享体验金',
-          monthSpent: '本月实付消费',
-          cacheSaved: '粘性缓存节省',
-          cacheRate: 'Prompt Cache 命中率',
-          chartTitle: '近 7 日消耗与缓存节省趋势',
-          chartSub: '源自不可变账本实时汇总 · 单位：人民币（元）',
-          quickTopup: '微信 / 支付宝扫码充值',
-          quickKey: '新建 API 密钥',
-          ledgerTitle: '10⁻⁸ 元级不可变消费账单',
-          ledgerSub: '每笔请求公开输入、输出、缓存读取与锁定价目版本，支持逐笔核验',
-          keysTitle: '设备与 API 密钥管理',
-          keysSub: '单台设备独立绑定密钥，支持随时轮换或即时吊销，互不影响',
-          tariffsTitle: '公开透明价目表',
-          tariffsSub: '请求按发起时生效的 OneBridge 官方价目表结算。',
-          refTitle: '邀请好友共同使用 OneBridge',
-          refSub: '邀请链接及已关联的注册人数',
-          copyCode: '复制邀请链接'
-        },
-        a: {
-          navProfit: '营收与毛利',
-          navPool: '模型账号池',
-          navRouting: '线路与风控策略',
-          navUsers: '用户与赠额',
-          navSync: '客户端发布与价目',
-          navTickets: '工单与诊断',
-          revMonth: '本月总营收',
-          costMonth: '模型服务成本',
-          margin: '净毛利 / 毛利率',
-          activeUsers: '近 7 日活跃开发者',
-          chartTitle: '近 7 日平台营收 vs 模型服务成本',
-          chartSub: '实扣账本与模型服务逐笔对账汇总 · 单位：人民币（元）',
-          poolTitle: '服务通道与并发健康度',
-          poolSub: '加州生产边缘节点实时路由状态，按当前发布的计价版本显示',
-          routingTitle: '协议路由与低余额保护策略',
-          routingSub: '控制 Messages / Responses 粘性会话与低余额并发封顶策略',
-          usersTitle: '用户账本与风控管理',
-          usersSub: '查看账户余额、严格冻结金额、体验金发放状态与限流控制',
-          syncTitle: '桌面客户端版本与全局价目发布',
-          syncSub: '管理 macOS / Windows 签名安装包下发与 tariff_version 版本切换',
-          ticketsTitle: '用户工单与脱敏诊断回执',
-          ticketsSub: '查看脱敏连通性诊断报告并快速处理账单或配置问题'
+function units(v) {
+  if (!/^-?\d+$/.test(v ?? '')) return '—';
+  const n = BigInt(v),
+    a = n < 0n ? -n : n;
+  return (n < 0n ? '−¥' : '¥') + a / 100000000n + '.' + (a % 100000000n).toString().padStart(8, '0').replace(/0+$/, '').padEnd(2,
+    '0');
+}
+const fen = value => units(BigInt(value) * 1000000n);
+
+function date(value, time = false) {
+  if (!value) return '—';
+  const d = new Date(value);
+  if (!Number.isFinite(+d)) return '—';
+  return new Intl.DateTimeFormat('sv-SE', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    ...(time ? {
+      hour: '2-digit',
+      minute: '2-digit'
+    } : {})
+  }).format(d);
+}
+const emptyRow = (count, copy) =>
+  `<tr><td colspan="${count}" class="py-6 text-center text-xs text-[#8A8882]">${esc(copy)}</td></tr>`;
+let port, chart, toastTimer, pendingRecharge = false;
+
+function act(name, fields = {}) {
+  port?.postMessage({
+    name,
+    fields
+  });
+}
+
+function showToast(msg) {
+  clearTimeout(toastTimer);
+  set('toast', msg);
+  $('toast').classList.remove('hidden');
+  toastTimer = setTimeout(() => $('toast').classList.add('hidden'), 3000);
+}
+
+function renderIdentity() {
+  const person = state.person || {},
+    name = person.username?.trim() || person.email?.split('@')[0] || '';
+  const role = state.isAdmin ? label('系统管理员', 'Administrator') : label('普通用户', 'Member');
+  for (const id of ['profile-nickname', 'header-nickname', 'dropdown-nickname']) set(id, name);
+  for (const id of ['profile-role', 'dropdown-role']) set(id, role);
+  for (const id of ['profile-email', 'dropdown-email']) set(id, person.email);
+  $('dropdown-email').title = person.email || '';
+  for (const id of ['header-avatar', 'profile-avatar']) {
+    set(id, Array.from(name)[0]?.toUpperCase() || '');
+    if (/^data:image\/(?:png|jpeg|webp);base64,/.test(person.avatar)) {
+      const image = new Image();
+      image.alt = '';
+      image.className = 'rounded-full object-cover w-full h-full';
+      image.src = person.avatar;
+      $(id).replaceChildren(image);
+    }
+  }
+  set('profile-status', person.status === 'active' ? label('正常', 'Active') : label('受限', 'Restricted'));
+  set('profile-date', label('注册于 ', 'Joined ') + (person.created ? new Date(person.created).toLocaleDateString(state.lang ===
+    'zh' ? 'zh-CN' : 'en', {
+      year: 'numeric',
+      month: 'long',
+      day: 'numeric'
+    }) : '—'));
+  for (const provider of ['google', 'github']) {
+    const binding = person.bindings?.[provider],
+      linked = binding?.bound === true;
+    const pill = $(provider + '-status-pill'),
+      button = $(provider + '-bind-btn');
+    pill.className = 'px-2 py-0.5 rounded-full text-[11px] font-medium ' + (linked ? 'bg-[#ECFDF5] text-[#047857]' :
+      'bg-[#F4F3EE] text-[#6E6D68]');
+    pill.textContent = linked ? label('已绑定', 'Linked') : label('未绑定', 'Not linked');
+    button.textContent = linked ? label('解除绑定', 'Unlink') : label('绑定账号', 'Link account');
+    button.disabled = linked && !binding.can_unbind;
+    const brand = provider === 'google' ? 'Google' : 'GitHub';
+    set(provider + '-note', linked ? (binding.email || label('已启用快捷登录', 'Quick sign-in enabled')) : label('绑定后支持使用 ' + brand +
+      ' 一键登录官网与桌面端', 'Link ' + brand + ' to sign in on the web and desktop.'));
+  }
+  const settings = person.alerts;
+  $('threshold-input').value = ((settings?.threshold_fen ?? 5000) / 100).toFixed(2);
+  alertMode(settings?.enabled === true);
+}
+
+function alertMode(enabled) {
+  $('low-balance-switch').setAttribute('aria-checked', String(enabled));
+  $('threshold-input').disabled = !enabled;
+  $('threshold-input').parentElement.classList.toggle('opacity-50', !enabled);
+}
+
+function invoice(order) {
+  const action = (kind, title) =>
+    `<button type="button" class="text-xs font-medium text-[#0F766E] hover:underline" data-invoice="${kind}" data-order="${esc(order.order_id)}">${title}</button>`;
+  if (order.invoice_state === 'issued') return action('view', label('查看发票', 'View invoice')) + ' ' + action('download', label(
+    '下载', 'Download'));
+  if (order.invoice_state === 'requested') return label('已申请，等待开票', 'Requested');
+  if (order.invoice_state === 'review') return label('退款变动，待复核', 'Refund under review');
+  if (order.invoice_eligible) return action('apply', label('开具电子发票', 'Request invoice'));
+  return '';
+}
+const fundMethod = method => method === 'wechat_native' ? label('微信支付', 'WeChat Pay') : label('支付宝', 'Alipay');
+const paidOrder = o => ['credited', 'partially_refunded', 'refunded'].includes(o.state);
+
+function overview() {
+  const {
+    summary = {}, activity = {}, commission = {}, referral = {}, orders = [], ledger = [], keys = [], redemptions = []
+  } = state;
+  set('overview-balance', units(summary.available_units));
+  set('month-spent', units(activity.spent_units));
+  set('monthly-calls', label('共 ' + (activity.request_count ?? '—') + ' 次模型调用', (activity.request_count ?? '—') +
+  ' model calls'));
+  set('saved', label('缓存命中已节省 ', 'Cache savings ') + units(activity.savings_units));
+  set('overview-referral', units(commission.available_units));
+  set('invite-count', label('已邀请 ' + (referral.aff_count ?? '—') + ' 位开发者', (referral.aff_count ?? '—') + ' developers invited'));
+  $('u-trial').hidden = !state.profile?.capabilities?.includes('trial');
+  $('tools-list').innerHTML = ['claude_code', 'codex_cli', 'workbuddy'].map(id => {
+    const assigned = keys.find(k => k.tool === id && k.status === 'active');
+    const used = ledger.find(x => x.tool === id);
+    const active = !!(assigned || used && keys.some(k => k.tool === 'universal' && k.status === 'active'));
+    const summary = used ? label('最近调用：', 'Last call: ') + date(used.occurred_at, true) + ' · ' + used.model :
+      assigned ? assigned.label || label('已绑定设备', 'Device linked') : label('查看接入指引，配置工具并开始使用。',
+        'Follow the guide to connect this tool.');
+    return `<div class="flex items-center justify-between gap-3 rounded-xl border border-[#ECEAE3] bg-[#FAF9F5] p-4">
+     <div class="min-w-0"><div class="flex flex-wrap items-center gap-2"><span class="text-sm font-semibold text-[#141413]">${tools[id]}</span>
+     <span class="px-2 py-0.5 rounded-full text-[11px] font-medium ${active?'bg-[#ECFDF5] text-[#047857]':'bg-[#F0EFE9] text-[#6E6D68]'}">${active?label('已接入','Connected'):label('待接入','Not connected')}</span></div>
+     <p class="text-xs text-[#6E6D68] mt-1 truncate">${esc(summary)}</p></div>
+     <button type="button" data-action="${active?'keys':'guide'}" class="shrink-0 text-xs font-medium text-[#0F766E] hover:underline">${active?label('管理密钥','Manage keys'):label('查看指引 →','View guide →')}</button></div>`;
+  }).join('');
+  const recent = [
+    ...ledger.map(x => [x.occurred_at, x.model + ' · ' + (tools[x.tool] || 'API'), '-' + units(x.charged_units)]),
+    ...orders.filter(paidOrder).map(x => [x.updated_at, fundMethod(x.method) + label('充值', ' top-up'), '+' + fen(x.net_fen ?? x
+      .amount_fen), invoice(x)]),
+    ...redemptions.map(x => [x.occurred_at, label('兑换码入账', 'Code redeemed'), '+' + units(x.credited_units)])
+  ].sort((a, b) => Date.parse(b[0]) - Date.parse(a[0])).slice(0, 4);
+  $('activity-list').innerHTML = recent.map(([time, name, value, action]) =>
+    `<div class="flex items-center justify-between gap-3 py-3">
+   <div class="min-w-0"><p class="truncate text-sm font-medium text-[#141413]">${esc(name)}</p><p class="text-xs text-[#8A8882] mt-1">${date(time,true)} ${action||''}</p></div>
+   <span class="font-mono-num text-sm font-medium ${value.startsWith('+')?'text-[#0F766E]':'text-[#141413]'}">${value}</span></div>`).join('') || label('暂无账户动态', 'No activity yet');
+}
+
+function billing() {
+  const refunds = {
+    refunded: label('已退款', 'Refunded'),
+    partially_refunded: label('部分退款', 'Partially refunded'),
+    credited: label('已入账', 'Credited'),
+    expired: label('已过期', 'Expired'),
+    paid_pending_credit: label('等待入账', 'Processing')
+  };
+  $('order-list').innerHTML = state.orders.map(x => {
+    const ref = ['credited', 'partially_refunded'].includes(x.state) ?
+      `<button data-refund="${esc(x.order_id)}" class="text-xs hover:underline">${label('申请退款','Request refund')}</button>` :
+      '';
+    return `<div class="flex flex-wrap items-center justify-between gap-3 py-3 text-xs text-[#6E6D68]"><div class="min-w-0"><p class="text-sm font-medium text-[#141413]">${fundMethod(x.method)} · ${fen(x.amount_fen)}</p>
+   <p class="mt-1">${date(x.updated_at,true)} · ${refunds[x.state]||label('待付款','Awaiting payment')}</p><p class="break-all">${esc(x.order_id)}</p></div>
+   <div class="flex gap-2 items-center">${invoice(x)} ${ref}</div></div>`;
+  }).join('') || label('暂无充值订单', 'No top-up orders yet');
+  consoleCommerce.redemptions($('redeem-history-list'), state.redemptions);
+  const selector = $('billing-model-filter'),
+    current = selector.value;
+  const models = [...new Set(state.ledger.map(x => x.model))];
+  selector.replaceChildren(new Option(label('全部模型', 'All models'), 'all'), ...models.map(m => new Option(m, m)));
+  if (models.includes(current)) selector.value = current;
+  renderUsage();
+  chart?.destroy();
+  const daily = state.activity?.daily || [];
+  chart = new Chart($('billingTrendChart'), {
+    type: 'bar',
+    data: {
+      labels: daily.map(d => String(d.day).slice(5, 10).replace('-', '/')),
+      datasets: ['spent_units', 'savings_units'].map((key, i) => ({
+        label: i ? label('缓存节省 (¥)', 'Savings (¥)') : label('实付消耗 (¥)', 'Spend (¥)'),
+        data: daily.map(d => d[key] == null ? null : Number(d[key]) / 1e8),
+        backgroundColor: i ? '#0F766E' : '#141413',
+        borderRadius: 6,
+        maxBarThickness: 24
+      }))
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: {
+          display: false
         }
       },
-      en: {
-        'header.consoleTag': 'Web Console',
-        'header.status': 'Gateway status',
-        'header.topup': 'Top Up',
-        'role.user': 'User',
-        'role.admin': 'Admin',
-        u: {
-          navOverview: 'Overview',
-          navLedger: 'Token Ledger',
-          navKeys: 'Devices & Keys',
-          navTariffs: 'Public Tariffs',
-          navReferral: 'Referrals',
-          dlDesktop: 'Download Desktop App',
-          backSite: 'Back to onebridge.site',
-          avail: 'Available Balance (CNY)',
-          frozen: 'Strict Pre-Freeze (ε = 0)',
-          trialBadge: 'New User Trial Credit',
-          monthSpent: 'Spend This Month',
-          cacheSaved: 'Saved via Sticky Cache',
-          cacheRate: 'Prompt Cache Hit Rate',
-          chartTitle: '7-Day Spend & Cache Savings',
-          chartSub: 'Immutable ledger aggregation · Currency: CNY',
-          quickTopup: 'WeChat / Alipay QR Top-Up',
-          quickKey: 'New API key',
-          ledgerTitle: '10⁻⁸ CNY Immutable Usage Ledger',
-          ledgerSub: 'Per-request input, output, cache-read tokens, and locked tariff version',
-          keysTitle: 'Devices & API Keys',
-          keysSub: 'Isolated per-device keys—rotate or revoke any machine independently',
-          tariffsTitle: 'Transparent Public Tariffs',
-          tariffsSub: 'Each request uses the OneBridge prices in effect when it starts.',
-          refTitle: 'Invite Builders to OneBridge',
-          refSub: 'Your invitation link and the number of referred accounts',
-          copyCode: 'Copy Invite Link'
-        },
-        a: {
-          navProfit: 'Revenue & Margin',
-          navPool: 'Model service accounts',
-          navRouting: 'Routing & Guardrails',
-          navUsers: 'Users & Grants',
-          navSync: 'Releases & Tariffs',
-          navTickets: 'Support & Diagnostics',
-          revMonth: 'Monthly Revenue',
-          costMonth: 'Model service cost',
-          margin: 'Net Margin / Rate',
-          activeUsers: '7-Day Active Devs',
-          chartTitle: '7-Day Platform Revenue vs. Model service cost',
-          chartSub: 'Reconciled against immutable ledger · Currency: CNY',
-          poolTitle: 'Model services & Concurrency Health',
-          poolSub: 'Channel status for each published tariff version',
-          routingTitle: 'Protocol Routing & Low-Balance Guardrails',
-          routingSub: 'Manage sticky session_id routing and low-balance (≤ ¥5) concurrency caps',
-          usersTitle: 'User Ledgers & Risk Controls',
-          usersSub: 'Inspect balances, held_units freeze, trial grants, and rate limits',
-          syncTitle: 'Desktop Releases & Global Tariff Publishing',
-          syncSub: 'Manage signed macOS/Windows installers and active tariff_version rollouts',
-          ticketsTitle: 'Support Tickets & Redacted Diagnostics',
-          ticketsSub: 'Inspect sanitized connectivity receipts and resolve billing inquiries'
-        }
-      }
-    };
-
-    const languages=[{code:'zh',label:'简体中文'},{code:'en',label:'English'}];
-    const state = {role:'user', lang:'zh', userTab:'overview',adminTab:'chats',balance:'—',held:'—',keys:[],ledger:[],tariffs:[],daily:[],methods:[],products:[],method:'',product:''};
-    const esc=v=>String(v??'—').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-    const units=v=>{if(!/^-?\d+$/.test(v??''))return '—';const n=BigInt(v),a=n<0n?-n:n;return (n<0n?'−¥':'¥')+a/100000000n+'.'+(a%100000000n).toString().padStart(8,'0').replace(/0+$/,'').padEnd(2,'0');};
-    const tools={claude_code:'Claude Code',codex_cli:'Codex (CLI / Desktop)',workbuddy:'WorkBuddy',universal:'API'};
-    const label=(zh,en)=>state.lang==='zh'?zh:en;
-    let port;
-    function act(name, fields={}){port?.postMessage({name,fields});}
-    function ingest(x) {
-      if(['account','ledger','keys','tariffs','referral'].includes(x.tab) && x.tab!==state.routeTab)state.userTab=x.tab;
-      state.routeTab=x.tab;
-      state.redemptions=x.redemptions||[];state.denominations=x.denominations||[];state.person=x.person||{};state.orders=x.orders||[];state.commission=x.commission||{};
-      state.isAdmin=x.isAdmin===true;state.role=x.role==='admin' && state.isAdmin?'admin':'user';
-      state.balance=units(x.summary?.available_units);state.held=units(x.summary?.held_units);
-      const activity=x.activity||{},ops=x.ops||{};
-      state.hitRate=activity.cache_hit_percent==null?"—":esc(activity.cache_hit_percent)+"%";state.month=units(activity.spent_units);state.saved=units(activity.savings_units);state.daily=(state.role==='admin'?ops.daily:activity.daily)||[];
-      state.active=ops.active_users??'—';state.revenue=units(ops.revenue_units);state.grant=units(ops.default_grant_units);
-      state.count=x.referral?.aff_count??'—';state.ref=x.referral?.aff_code?'https://api.onebridge.site/register?aff='+encodeURIComponent(x.referral.aff_code):'';
-      state.ledger=(x.summary?.recent_usage||[]).map(r=>({id:esc(r.request_id),tool:esc(tools[r.tool]),model:esc(r.model),inTok:esc(r.input_tokens),outTok:esc(r.output_tokens),cacheRead:esc(r.cache_read_tokens),cost:units(r.charged_units),tariff:esc(r.tariff_version),time:esc(new Date(r.occurred_at).toLocaleString())}));
-      state.keys=(x.devices?.items||[]).map(k=>({id:esc(k.binding_id),name:esc(k.label||tools[k.tool]),status:esc(k.status),tool:esc(tools[k.tool])}));
-      state.tariffs=(x.catalog?.items||[]).map(r=>({model:esc(r.model_id),proto:esc(r.protocol),input:'¥'+esc(r.input_price_cny),output:'¥'+esc(r.output_price_cny),cacheRead:'¥'+esc(r.cache_read_price_cny),ver:esc(x.catalog.pricing_version)}));
-      state.managementView=state.isAdmin?x.managementView:'';
-      state.products=x.profile?.topup_products||[];state.claimable=x.profile?.capabilities?.includes('trial')===true;
-      render();
-    }
-    let activeChart = null;
-
-    function showToast(msg) {
-      const container = document.getElementById('toast-container');
-      const el = document.createElement('div');
-      el.className = 'pointer-events-auto fade-in flex items-center gap-2.5 px-4 py-3 rounded-xl bg-charcoal-950 text-cream-50 text-xs font-medium shadow-xl border border-white/10';
-      el.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-clay-500 shrink-0"></span><span>${esc(msg)}</span>`;
-      container.appendChild(el);
-      setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity .25s ease'; setTimeout(() => el.remove(), 260); }, 2600);
-    }
-
-    function updateHeader() {
-      const dict = I18N[state.lang];
-      document.getElementById('console-email').textContent=state.person?.email||'';
-      const nickname=state.person?.username?.trim()||state.person?.email?.split('@')[0]||'';
-      document.getElementById('console-name').textContent=nickname;
-      const avatar=document.getElementById('console-initial');
-      const initial=Array.from(nickname)[0]?.toUpperCase()||'•';
-      avatar.textContent=initial;
-      if(state.person?.avatar) {
-        const image=new Image();image.alt='';image.className='w-full h-full object-cover rounded-full';
-        image.onerror=()=>{if(avatar.contains(image))avatar.textContent=initial;};
-        avatar.replaceChildren(image);image.src=state.person.avatar;
-      }
-      document.getElementById('console-role').textContent=state.isAdmin?label('系统管理员','Administrator'):label('个人账号','Personal account');
-      document.querySelectorAll('[data-i18n]').forEach(el => {
-        const k = el.getAttribute('data-i18n');
-        if (dict[k]) el.textContent = dict[k];
-      });
-      document.getElementById('lang-label').textContent = state.lang === 'zh' ? '简体中文' : 'English';
-      document.querySelectorAll('[data-web-lang]').forEach(btn => {
-        const code = btn.getAttribute('data-web-lang');
-        const label=languages.find(l=>l.code===code).label;
-        const isAct = state.lang === code;
-        btn.className = 'no-scale w-full text-left px-3 py-2 rounded-xl text-xs flex items-center justify-between ' + (isAct ? 'bg-cream-100 font-semibold text-charcoal-950' : 'text-charcoal-600 hover:bg-cream-50');
-        btn.innerHTML = `<span>${label}</span>${isAct ? '<span class="w-1.5 h-1.5 rounded-full bg-tealcta-600"></span>' : ''}`;
-      });
-      const uBtn = document.getElementById('role-user');
-      const aBtn = document.getElementById('role-admin');
-      document.getElementById('role-switch').hidden=state.isAdmin!==true;
-      uBtn.setAttribute('aria-selected',String(state.role==='user'));
-      aBtn.setAttribute('aria-selected',String(state.role==='admin'));
-      if (state.role === 'user') {
-        uBtn.className = 'no-scale px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-charcoal-950 text-cream-50 shadow-sm flex items-center gap-1.5 transition';
-        aBtn.className = 'no-scale px-3.5 py-1.5 rounded-lg text-xs font-medium text-charcoal-500 hover:text-charcoal-950 flex items-center gap-1.5 transition';
-      } else {
-        aBtn.className = 'no-scale px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-clay-600 text-white shadow-sm flex items-center gap-1.5 transition';
-        uBtn.className = 'no-scale px-3.5 py-1.5 rounded-lg text-xs font-medium text-charcoal-500 hover:text-charcoal-950 flex items-center gap-1.5 transition';
-      }
-    }
-
-    function render() {
-      document.documentElement.lang=state.lang==='zh'?'zh-CN':'en'; updateHeader(); consoleCommerce.mode(state.role); document.getElementById('role-admin').hidden=!state.isAdmin;
-      document.dispatchEvent(new CustomEvent('onebridge-console-mode',{detail:state.role}));
-      if (activeChart) { activeChart.destroy(); activeChart = null; }
-      const root = document.getElementById('console-root');
-      if (state.role === 'user') renderUserPortal(root);
-      else renderAdminPortal(root);
-      operatorUI.mount(document.getElementById('managed-content'),state,act);
-      if (window.lucide) lucide.createIcons();
-    }
-
-    function renderUserPortal(root) {
-      const u = I18N[state.lang].u;
-      const nav = [
-        { id: 'overview', label: u.navOverview, icon: 'layout-dashboard' },
-        { id: 'ledger', label: u.navLedger, icon: 'receipt' },
-        { id: 'keys', label: u.navKeys, icon: 'key-round' },
-        { id: 'tariffs', label: u.navTariffs, icon: 'tag' },
-        { id: 'referral', label: u.navReferral, icon: 'gift' },
-        { id: 'account', label: label('账号与安全','Account & security'), icon: 'user-round' }
-      ];
-
-      let content = '';
-      if (state.userTab === 'overview') {
-        content = `
-          <div class="space-y-6 fade-in">
-            ${state.person?.alerts?.below_threshold?'<p role="status" class="px-4 py-3 rounded-xl bg-clay-50 text-clay-700">'+label('可用余额已低于提醒阈值。','Your available balance is below your alert threshold.')+'</p>':''}
-            <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
-              <article class="lg:col-span-6 claude-dark-card rounded-3xl p-7 text-cream-50 flex flex-col justify-between gap-6">
-                <div class="space-y-2">
-                  <div class="flex items-center justify-between"><span class="text-xs text-stone-400">${u.avail}</span><span class="px-2.5 py-0.5 rounded-full bg-clay-500/20 text-clay-200 text-[11px]">${u.trialBadge}</span></div>
-                  <div class="text-4xl font-extrabold font-mono text-white tabular-nums">${state.balance}</div>
-                  <div class="text-xs text-stone-400 font-mono">${label('冻结中','On hold')} · ${state.held}</div>
-                </div>
-                <div class="flex flex-wrap gap-2.5">
-                  <button id="u-btn-topup" type="button" class="px-4 py-2.5 rounded-xl btn-primary text-xs font-semibold">${u.quickTopup}</button>${state.claimable?`<button id="u-trial" class="px-4 py-2.5 rounded-xl btn-outline text-xs font-semibold">${label('领取体验金','Claim trial credit')}</button>`:''}
-                </div>
-              </article>
-              <div class="lg:col-span-6 grid grid-cols-2 gap-4">
-                <article class="claude-card rounded-3xl p-6 flex flex-col justify-between"><span class="text-xs text-charcoal-500">${u.monthSpent}</span><div class="text-2xl font-extrabold font-mono text-charcoal-950 mt-4">${state.month}</div><span class="text-xs text-charcoal-400 mt-2">Claude Code · Codex · WorkBuddy</span></article>
-                <article class="claude-card rounded-3xl p-6 flex flex-col justify-between"><span class="text-xs text-charcoal-500">${label('可转入余额的返佣','Available commission')}</span><div class="text-2xl font-extrabold font-mono text-clay-600 mt-4">${units(state.commission?.available_units)}</div><button id="u-quick-ref" type="button" class="text-left text-xs font-semibold text-tealcta-600 mt-2">${label('转入可用余额 →','Transfer to balance →')}</button></article>
-              </div>
-            </div>
-          </div>`;
-      } else if (state.userTab === 'ledger') {
-        content = '<article id="redemption-history" class="claude-card rounded-3xl p-6 mb-6 space-y-3"></article>' + invoiceOrders() + `
-          <article class="claude-card rounded-3xl p-6 sm:p-8 space-y-6 fade-in">
-            <div><button type="button" id="u-orders" class="float-right ml-2 px-4 py-2 rounded-xl btn-outline text-xs font-semibold">${state.lang==="zh"?"订单与退款":"Orders & refunds"}</button><button type="button" id="u-export" class="float-right px-4 py-2 rounded-xl btn-outline text-xs font-semibold">CSV</button><h2 class="font-heading text-xl font-bold text-charcoal-950">${u.ledgerTitle}</h2><p class="text-sm text-charcoal-500 mt-1">${u.ledgerSub}</p></div>
-            <div class="overflow-x-auto">
-              <table class="w-full text-left border-collapse">
-                <thead><tr class="border-b border-cream-200 text-xs font-semibold text-charcoal-500"><th class="py-3 pr-4">Time / ID</th><th class="py-3 pr-4">Tool / Model</th><th class="py-3 pr-4">In / Cache Read / Out</th><th class="py-3 pr-4 text-right">Cost</th><th class="py-3 text-right">Tariff</th></tr></thead>
-                <tbody class="divide-y divide-cream-100 text-sm">
-                  ${state.ledger.map(r => `
-                    <tr class="hover:bg-cream-50/80"><td class="py-4 pr-4"><div class="font-mono text-xs font-semibold text-charcoal-950">${r.time}</div><div class="font-mono text-[11px] text-charcoal-400">${r.id}</div></td><td class="py-4 pr-4"><div class="font-semibold text-charcoal-950">${r.tool}</div><div class="font-mono text-xs text-charcoal-500">${r.model}</div></td><td class="py-4 pr-4 font-mono text-xs text-charcoal-700 tabular-nums">${r.inTok} / <span class="text-clay-600 font-semibold">${r.cacheRead}</span> / ${r.outTok}</td><td class="py-4 pr-4 text-right font-mono font-bold text-charcoal-950 tabular-nums">${r.cost}</td><td class="py-4 text-right"><span class="px-2 py-0.5 rounded-md claude-well font-mono text-[11px] text-charcoal-700">${r.tariff}</span></td></tr>
-                  `).join('')}
-                </tbody>
-              </table>
-            </div>
-          </article>`;
-        content += `            <article class="claude-card rounded-3xl p-6 sm:p-8 space-y-5">
-              <div class="flex flex-wrap items-center justify-between gap-2">
-                <div><h2 class="font-heading text-lg font-bold text-charcoal-950">${u.chartTitle}</h2><p class="text-xs text-charcoal-500 mt-0.5">${u.chartSub}</p></div>
-                <span class="skill-tag px-3 py-1 rounded-full claude-well text-xs font-mono text-charcoal-700">${state.tariffs[0]?.ver||"—"}</span>
-              </div>
-              <div class="relative h-64"><canvas id="console-chart"></canvas></div>
-            </article>`;
-      } else if (state.userTab === 'keys') {
-        content = `
-          <article class="claude-card rounded-3xl p-6 sm:p-8 space-y-6 fade-in">
-            <div class="flex flex-wrap items-center justify-between gap-4">
-              <div><h2 class="font-heading text-xl font-bold text-charcoal-950">${u.keysTitle}</h2><p class="text-sm text-charcoal-500 mt-1">${u.keysSub}</p></div>
-              <button id="u-btn-newkey-2" type="button" class="px-4 py-2.5 rounded-xl btn-primary text-xs font-semibold flex items-center gap-1.5"><i data-lucide="plus" class="w-3.5 h-3.5"></i>${u.quickKey}</button>
-            </div>
-            <div class="space-y-3.5">
-              ${state.keys.map(k => `
-                <div class="p-5 rounded-2xl border border-cream-200 bg-cream-50/50 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                  <div class="space-y-1">
-                    <div class="flex items-center gap-2.5"><span class="font-bold text-charcoal-950">${k.name}</span><span class="px-2 py-0.5 rounded-full text-[11px] font-medium ${k.status === 'active' ? 'bg-teal-50 text-tealcta-700 border border-teal-200/70' : 'bg-cream-200 text-charcoal-500'}">${k.status}</span></div>
-                    <div class="text-xs text-charcoal-500 font-mono">${k.tool}</div>
-                  </div>
-                  <div class="flex items-center gap-2 shrink-0">
-                    <button data-rot-k="${k.id}" type="button" class="px-3.5 py-2 rounded-xl btn-outline text-xs font-semibold">${state.lang === 'zh' ? '轮换' : 'Rotate'}</button>
-                    <button data-rev-k="${k.id}" type="button" class="px-3.5 py-2 rounded-xl border border-clay-200 bg-clay-50 text-clay-700 text-xs font-semibold">${state.lang === 'zh' ? '吊销' : 'Revoke'}</button>
-                  </div>
-                </div>
-              `).join('')}
-            </div>
-          </article>`;
-      } else if (state.userTab === 'tariffs') {
-        content = `
-          <article class="claude-card rounded-3xl p-6 sm:p-8 space-y-6 fade-in">
-            <div><h2 class="font-heading text-xl font-bold text-charcoal-950">${u.tariffsTitle}</h2><a class="text-tealcta-700 underline" href="https://onebridge.site/pricing" target="_blank" rel="noopener">${label('查看模型参考价和长上下文档位','View reference prices and long-context rates')}</a><p class="text-sm text-charcoal-500 mt-1">${label('本账号适用的人民币单价','CNY prices for this account')}</p></div>
-            <div class="overflow-x-auto">
-              <table class="w-full text-left border-collapse">
-                <thead><tr class="border-b border-cream-200 text-xs font-semibold text-charcoal-500"><th class="py-3 pr-4">Model</th><th class="py-3 pr-4 text-right">Input (/1M)</th><th class="py-3 pr-4 text-right">Cache Read</th><th class="py-3 pr-4 text-right">Output (/1M)</th><th class="py-3 text-right">Version</th></tr></thead>
-                <tbody class="divide-y divide-cream-100 text-sm">
-                  ${state.tariffs.map(t => `
-                    <tr class="hover:bg-cream-50/80"><td class="py-4 pr-4"><div class="font-bold font-mono text-charcoal-950">${t.model}</div><div class="font-mono text-xs text-charcoal-400">${t.proto}</div></td><td class="py-4 pr-4 text-right font-mono font-semibold text-charcoal-950">${t.input}</td><td class="py-4 pr-4 text-right font-mono font-bold text-clay-600">${t.cacheRead}</td><td class="py-4 pr-4 text-right font-mono text-charcoal-700">${t.output}</td><td class="py-4 text-right"><span class="px-2.5 py-0.5 rounded-md claude-well font-mono text-xs text-charcoal-700">${t.ver}</span></td></tr>
-                  `).join('')}
-                </tbody>
-              </table>
-            </div>
-          </article>`;
-      } else if (state.userTab === 'referral') {
-        content = `
-          <article class="claude-card rounded-3xl p-7 sm:p-9 space-y-6 fade-in">
-            <div><h2 class="font-heading text-xl font-bold text-charcoal-950">${u.refTitle}</h2><p class="text-sm text-charcoal-500 mt-1">${u.refSub}</p></div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div class="claude-well rounded-2xl p-5"><div class="text-xs text-charcoal-500">${state.lang === 'zh' ? '已邀请开发者' : 'Invited Builders'}</div><div class="text-2xl font-extrabold font-mono text-charcoal-950 mt-1 tabular-nums">${esc(state.count)}</div></div>
-              <div class="claude-well rounded-2xl p-5"><div class="text-xs text-charcoal-500">${label('可转入的返佣','Available commission')}</div><div class="text-2xl font-extrabold font-mono text-clay-600 mt-1 tabular-nums">${units(state.commission?.available_units)}</div>
-                ${state.commission?.currency_review_required?label('历史返佣币种待核对','Historical commission currency is under review'):''}
-                <button id="u-transfer" type="button" class="mt-3 px-4 py-2 rounded-xl btn-outline text-xs font-semibold" ${/^[1-9]\d*$/.test(state.commission?.available_units)?'':'disabled'}>${label('转入我的可用余额','Transfer to my OneBridge balance')}</button></div>
-            </div>
-            <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
-              <div class="flex-1 px-4 py-3 rounded-xl claude-well font-mono text-xs text-charcoal-700">${esc(state.ref || "—")}</div>
-              <button id="u-copy-ref" type="button" class="px-5 py-3 rounded-xl btn-primary text-xs font-semibold">${u.copyCode}</button>
-            </div>
-          </article>`;
-      } else if (state.userTab === 'account') {
-        const person=state.person||{};
-        const info=[
-          [label('邮箱','Email'),person.email], [label('昵称','Display name'),person.username],
-          [label('账号状态','Account status'),person.status==='active'?label('正常','Active'):person.status],
-          [label('账号权限','Role'),state.isAdmin?label('管理员','Administrator'):label('用户','User')],
-          [label('注册日期','Joined'),person.created && new Date(person.created).toLocaleDateString(state.lang)],
-          [label('网页会话','Web session'),label('30 天滑动续期；连续 30 天未使用后需重新登录。','Each active visit renews the session. Sign in again after 30 days of inactivity.')]
-        ];
-        content=`<article class="claude-card rounded-3xl p-7 space-y-6"><h2 class="font-heading text-xl font-bold">${label('账号与安全','Account & security')}</h2>
-          <dl class="grid grid-cols-1 sm:grid-cols-2 gap-4">${info.map(([k,v])=>`<div class="claude-well rounded-2xl p-5"><dt class="text-xs text-charcoal-500">${k}</dt><dd class="font-semibold">${esc(v||'—')}</dd></div>`).join('')}</dl>
-          <details id="u-profile"><summary class="inline-flex cursor-pointer px-4 py-2 rounded-xl btn-primary">${label('编辑资料与安全设置','Edit profile and security')}</summary>
-            <form id="profile-form" class="mt-4 grid gap-4 max-w-md">
-              <label class="text-sm font-semibold">${label('昵称','Display name')}<input name="nickname" required maxlength="60" value="${esc(person.username||person.email?.split('@')[0]||'')}" class="mt-1 block w-full rounded-xl border border-cream-300 p-2"></label>
-              <label class="text-sm font-semibold">${label('更新头像','Update avatar')}<input name="avatar" type="file" accept="image/jpeg,image/png,image/webp" class="mt-1 block w-full text-xs"></label>
-              <button class="justify-self-start px-4 py-2 rounded-xl btn-primary" type="submit">${label('保存资料','Save profile')}</button>
-            </form>
-          </details>
-          <div class="border-t border-cream-200 pt-4 space-y-2"><h3 class="font-semibold">${label('第三方登录','Linked sign-in methods')}</h3>
-            ${['google','github'].map(provider=>{
-              const bound=person.bindings?.[provider]?.bound,canRemove=person.bindings?.[provider]?.can_unbind;
-              return `<div class="flex items-center gap-3 text-sm"><strong>${provider==='google'?'Google':'GitHub'}</strong><span>${bound?label('已绑定','Linked'):label('未绑定','Not linked')}</span><button type="button" data-provider="${provider}" data-linked="${!!bound}" ${bound&&!canRemove?'disabled':''} class="text-tealcta-700 underline disabled:opacity-50">${bound?label('解除绑定','Unlink'):label('绑定账号','Link account')}</button></div>`;
-            }).join('')}
-          </div>
-          <form id="balance-alert-form" class="claude-well rounded-2xl p-5 space-y-3">
-            <label class="flex items-center gap-2 font-semibold"><input type="checkbox" name="enabled" role="switch" ${person.alerts?.enabled?'checked':''}>${label('低余额提醒','Low-balance alert')}</label>
-            <label class="flex flex-wrap items-center gap-2 text-sm">${label('预警阈值（元）','Alert threshold (CNY)')}<input name="threshold" type="number" min="0.01" max="999999999.99" step="0.01" required value="${((person.alerts?.threshold_fen??5000)/100).toFixed(2)}" class="rounded-xl border border-cream-300 p-2 w-36"></label>
-            <button class="px-4 py-2 rounded-xl btn-outline text-sm" type="submit">${label('保存提醒设置','Save alert settings')}</button>
-          </form>
-          <button type="button" id="u-logout" class="px-4 py-2 rounded-xl btn-outline">${label('退出登录','Sign out')}</button></article>`;
-      }
-
-      root.innerHTML = `
-        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          <aside class="lg:col-span-3 claude-card rounded-3xl p-4 space-y-5">
-            <nav class="space-y-1.5">
-              ${nav.map(item => `
-                <button data-u-tab="${item.id}" type="button" class="no-scale w-full flex items-center gap-3 px-4 py-3 rounded-2xl text-sm font-semibold transition ${state.userTab === item.id ? 'bg-cream-100 text-charcoal-950' : 'text-charcoal-500 hover:bg-cream-50 hover:text-charcoal-950'}">
-                  <i data-lucide="${item.icon}" class="w-4 h-4 ${state.userTab === item.id ? 'text-tealcta-600' : ''}"></i><span>${item.label}</span>
-                </button>
-              `).join('')}
-            </nav>
-            <div class="pt-4 border-t border-cream-200 space-y-2 px-1">
-              <button id="u-dl-desk" type="button" class="w-full py-2.5 px-3.5 rounded-xl btn-outline text-xs font-semibold flex items-center justify-center gap-1.5"><i data-lucide="download" class="w-3.5 h-3.5 text-tealcta-600"></i>${u.dlDesktop}</button>
-              <button id="u-open-chat" type="button" class="w-full py-2 text-xs font-semibold text-tealcta-700"><i data-lucide="message-square" class="inline w-4 h-4"></i> ${label('在线咨询','Contact support')}</button>
-              <button id="u-back-site" type="button" class="w-full py-2 text-xs font-medium text-charcoal-400 hover:text-charcoal-950 text-center">${u.backSite}</button>
-            </div>
-          </aside>
-          <section class="lg:col-span-9">${content}</section>
-        </div>`;
-
-      root.querySelectorAll('[data-u-tab]').forEach(b => b.addEventListener('click', () => { state.userTab = b.getAttribute('data-u-tab'); render(); }));
-      document.getElementById('u-quick-ref')?.addEventListener('click',()=>{state.userTab='referral';render();});
-      for(const [id,fn] of Object.entries({'u-btn-topup':()=>openModal('topup'),'u-trial':()=>act('trial'),'u-btn-newkey':()=>act('createAPIKey'),'u-btn-newkey-2':()=>act('createAPIKey'),'u-dl-desk':()=>act('download'),'u-back-site':()=>act('site'),'u-copy-ref':()=>state.ref && navigator.clipboard.writeText(state.ref).catch(()=>showToast(state.ref))}))document.getElementById(id)?.addEventListener('click',fn);
-      root.querySelectorAll('[data-rot-k]').forEach(b=>b.onclick=()=>act('deviceHelp'));
-      root.querySelectorAll('[data-rev-k]').forEach(b=>b.onclick=()=>{if(confirm(state.lang==='zh'?'吊销此设备的密钥？':'Revoke this device key?'))act('revoke',{id:b.dataset.revK});});
-      const form=root.querySelector('#profile-form');
-      form?.addEventListener('submit',async event=>{
-        event.preventDefault();const nickname=form.elements.nickname.value.trim(),file=form.elements.avatar.files[0];
-        if(!nickname)return;
-        try{
-          const fields={nickname};
-          if(file){
-            if(file.size>8*1024*1024 || !['image/jpeg','image/png','image/webp'].includes(file.type))throw Error();
-            const bitmap=await createImageBitmap(file),canvas=document.createElement('canvas');
-            const scale=Math.min(1,192/Math.max(bitmap.width,bitmap.height));
-            canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));
-            const ctx=canvas.getContext('2d');ctx.fillStyle='#FFFFFF';ctx.fillRect(0,0,canvas.width,canvas.height);
-            ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);bitmap.close();fields.avatar=canvas.toDataURL('image/jpeg',.85);
+      scales: {
+        x: {
+          grid: {
+            display: false
+          },
+          ticks: {
+            color: '#6E6D68',
+            font: {
+              size: 11
+            }
           }
-          act('saveProfile',fields);
-        }catch{showToast(label('请选择小于 8 MB 的 PNG、JPEG 或 WebP 图片。','Choose a PNG, JPEG or WebP image under 8 MB.'));}
-      });
-      root.querySelector('#balance-alert-form')?.addEventListener('submit',event=>{
-        event.preventDefault();const fields=event.target.elements;
-        act('saveAlert',{enabled:fields.enabled.checked,threshold_fen:Math.round(Number(fields.threshold.value)*100)});
-      });
-      root.querySelectorAll('[data-provider]').forEach(b=>b.onclick=()=>{
-        if(b.dataset.linked==='true'&&!confirm(label('解除后需重新登录。继续？','Unlink and sign in again?')))return;
-        act(b.dataset.linked==='true'?'unlinkProvider':'linkProvider',{provider:b.dataset.provider});
-      });
-      const credits=root.querySelector('#redemption-history');if(credits)consoleCommerce.redemptions(credits,state.redemptions||[]);
-      document.getElementById('u-orders')?.addEventListener('click',consoleCommerce.refund);
-      for(const [id,action] of [['u-logout','logout'],['u-transfer','referralTransfer']]){
-        const button=document.getElementById(id);
-        if(button)button.onclick=()=>{act(action);};
-      }
-      root.querySelectorAll('[data-invoice]').forEach(b=>b.onclick=()=>act(b.dataset.invoice==='apply'?'invoice':'invoiceFile',{id:b.dataset.order,download:b.dataset.invoice==='download'}));
-      document.getElementById('u-export')?.addEventListener('click',()=>act('export'));
-      if (state.userTab === 'ledger') mountChart('user');
-    }
-
-    function invoiceOrders(){
-      const rows=(state.orders||[]).map(o=>{
-        const action=(kind,caption)=>`<button class="px-3 py-2 rounded-xl btn-outline text-xs" data-invoice="${kind}" data-order="${esc(o.order_id)}">${caption}</button>`;
-        let invoice='';
-        if(o.invoice_state==='issued')invoice=action('view',label('查看发票','View invoice'))+' '+action('download',label('下载','Download'));
-        else if(o.invoice_state==='requested')invoice=label('已登记，等待开票服务接入','Requested · awaiting issuer integration');
-        else if(o.invoice_state==='review')invoice=label('退款变动，待复核','Refund under review');
-        else if(o.invoice_eligible)invoice=action('apply',label('申请电子发票','Request e-invoice'));
-        return `<tr class="border-b border-cream-200"><td class="py-3 pr-4">${esc(o.order_id)}</td><td>${units((BigInt(o.amount_fen)*1000000n).toString())}</td><td>${esc(o.state)}</td><td>${invoice||'—'}</td></tr>`;
-      }).join('');
-      return `<article class="claude-card rounded-3xl p-6 mb-6 space-y-4"><h2 class="font-heading text-xl font-bold">${label('充值订单与发票','Top-ups and invoices')}</h2>
-        <p class="text-sm text-charcoal-500">${label('单笔实付满 ¥500 可申请电子发票。','Request an e-invoice for a single net payment of ¥500 or more.')}</p>
-        ${rows?`<div class="overflow-x-auto"><table class="w-full text-left text-sm"><thead><tr><th>${label('订单','Order')}</th><th>${label('金额','Amount')}</th><th>${label('状态','State')}</th><th>${label('电子发票','Invoice')}</th></tr></thead><tbody>${rows}</tbody></table></div>`:`<p class="text-sm text-charcoal-500">${label('暂无充值订单','No top-up orders yet')}</p>`}</article>`;
-    }
-
-    function renderAdminPortal(root) {
-      const a = I18N[state.lang].a;
-      const nav = [
-        { id: 'chats', label: label('客户咨询会话','Customer conversations'), icon:'message-square' },
-        { id: 'pricing_mgr', label: label('价目表管理与发布','Pricing & publication'), icon:'tag' },
-        { id:'notices',label:label('公告管理','Announcements'),icon:'bell' },
-        { id:'codes',label:label('兑换码与优惠码','Redemptions & coupons'),icon:'ticket' },
-        { id: 'profit', label: a.navProfit, icon: 'trending-up' }
-
-      ];
-
-      let content = '';
-      if (['chats','pricing_mgr','notices','codes'].includes(state.adminTab)) {content='<div id="managed-content"></div>';} else if (state.adminTab === 'profit') {
-        content = `
-          <div class="space-y-6 fade-in">
-            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              <article class="claude-dark-card lift-card rounded-3xl p-6 text-cream-50">
-                <div class="text-xs text-stone-400">${a.revMonth}</div>
-                <div class="text-2xl font-extrabold font-mono text-white mt-3 tabular-nums whitespace-nowrap">${state.revenue}</div>
-                <div class="text-xs text-clay-200 mt-2"></div>
-              </article>
-              <article class="claude-card lift-card rounded-3xl p-6">
-                <div class="text-xs text-charcoal-500">${a.costMonth}</div>
-                <div class="text-2xl font-extrabold font-mono text-charcoal-950 mt-3 tabular-nums whitespace-nowrap">—</div>
-                <div class="text-xs text-charcoal-400 mt-2"></div>
-              </article>
-              <article class="claude-card lift-card rounded-3xl p-6">
-                <div class="text-xs text-charcoal-500">${a.margin}</div>
-                <div class="text-2xl font-extrabold font-mono text-tealcta-600 mt-3 tabular-nums whitespace-nowrap">—</div>
-                <div class="text-xs text-tealcta-700 font-semibold mt-2"></div>
-              </article>
-              <article class="claude-card lift-card rounded-3xl p-6">
-                <div class="text-xs text-charcoal-500">${a.activeUsers}</div>
-                <div class="text-2xl font-extrabold font-mono text-charcoal-950 mt-3 tabular-nums whitespace-nowrap">${state.active}</div>
-                <div class="text-xs text-charcoal-400 mt-2"></div>
-              </article>
-            </div>
-            <article class="claude-card rounded-3xl p-6 sm:p-8 space-y-5">
-              <div><h2 class="font-heading text-lg font-bold text-charcoal-950">${a.chartTitle}</h2><p class="text-xs text-charcoal-500 mt-0.5">${a.chartSub}</p></div>
-              <div class="relative h-64"><canvas id="console-chart"></canvas></div>
-            </article>
-          </div>`;
-      }
-
-      root.innerHTML = `
-        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          <aside class="lg:col-span-3 claude-card rounded-3xl p-4 space-y-4">
-            <div class="px-3 py-2 rounded-xl bg-clay-50 border border-clay-200/70 text-xs font-semibold text-clay-700 flex items-center gap-2">
-              <i data-lucide="shield" class="w-3.5 h-3.5"></i><span>${state.lang === 'zh' ? '管理员运营视图' : 'Admin Operations'}</span>
-            </div>
-            <nav class="space-y-1.5">
-              ${nav.map(item => `
-                <button data-a-tab="${item.id}" type="button" class="no-scale w-full flex items-center gap-3 px-4 py-3 rounded-2xl text-sm font-semibold transition ${state.adminTab === item.id ? 'bg-cream-100 text-charcoal-950' : 'text-charcoal-500 hover:bg-cream-50 hover:text-charcoal-950'}">
-                  <i data-lucide="${item.icon}" class="w-4 h-4 ${state.adminTab === item.id ? 'text-clay-600' : ''}"></i><span>${item.label}</span>
-                </button>
-              `).join('')}
-            </nav>
-            <div class="border-t border-cream-200 pt-3"><a href="/admin/accounts" target="_blank" rel="noopener noreferrer" class="flex px-4 py-2 text-xs font-semibold text-charcoal-600 hover:text-tealcta-700">${label('高级运维后台 ↗','Advanced operations ↗')}</a></div>
-          </aside>
-          <section class="lg:col-span-9">${content}</section>
-        </div>`;
-
-      root.querySelectorAll('[data-a-tab]').forEach(b => b.addEventListener('click', () => { state.adminTab = b.getAttribute('data-a-tab'); render(); }));
-      if (state.adminTab === 'profit') mountChart('admin');
-    }
-
-    function mountChart(mode) {
-      const canvas = document.getElementById('console-chart');
-      if (!canvas || !window.Chart) return;
-      const datasets = mode === 'user'
-        ? [
-            { label: state.lang === 'zh' ? '实付消费 (¥)' : 'Actual Spend (¥)', data: state.daily.map(d=>d.spent_units==null?null:Number(d.spent_units)/1e8), borderColor: '#0F766E', backgroundColor: 'rgba(15,118,110,.08)', borderWidth: 2.5, fill: true, tension: 0.35 },
-            { label: state.lang === 'zh' ? '缓存节省 (¥)' : 'Cache Saved (¥)', data: state.daily.map(d=>d.savings_units==null?null:Number(d.savings_units)/1e8), borderColor: '#D97757', borderWidth: 2, borderDash: [5, 4], fill: false, tension: 0.35 }
-          ]
-        : [
-            { label: state.lang === 'zh' ? '平台营收 (¥)' : 'Revenue (¥)', data: state.daily.map(d=>d.spent_units==null?null:Number(d.spent_units)/1e8), borderColor: '#0F766E', backgroundColor: 'rgba(15,118,110,.08)', borderWidth: 2.5, fill: true, tension: 0.35 },
-            { label: state.lang === 'zh' ? '模型服务成本 (¥)' : 'Model service cost (¥)', data: state.daily.map(d=>d.cost_units==null?null:Number(d.cost_units)/1e8), borderColor: '#D97757', borderWidth: 2, borderDash: [5, 4], fill: false, tension: 0.35 }
-          ];
-      activeChart = new Chart(canvas.getContext('2d'), {
-        type: 'line',
-        data: { labels: state.daily.map(d=>d.day.slice(5)), datasets },
-        options: {
-          responsive: true,
-          maintainAspectRatio: false,
-          plugins: { legend: { position: 'bottom', labels: { boxWidth: 12, color: '#6E6D68' } } },
-          scales: { x: { grid: { display: false } }, y: { grid: { color: '#EAE8E1' }, ticks: { callback: v => '¥' + v } } }
+        },
+        y: {
+          beginAtZero: true,
+          grid: {
+            color: '#F0EFE9'
+          },
+          ticks: {
+            color: '#6E6D68',
+            font: {
+              size: 11
+            },
+            callback: v => '¥' + v
+          }
         }
-      });
-    }
-
-    function openModal(type) {
-      const overlay = document.getElementById('modal-overlay');
-      const box = document.getElementById('modal-box');
-      let html = '';
-      const lang=state.lang==='zh';
-      if(type==='topup'){
-        const methods=[...new Set(state.products.flatMap(p=>p.methods))];
-        if(!methods.includes(state.method))state.method=methods[0]||'';
-        const offers=state.products.filter(p=>p.methods.includes(state.method));
-        if(!offers.some(p=>p.product_id===state.product))state.product=offers[0]?.product_id||'';
-        html=`<div class="px-6 py-5 border-b border-cream-200 flex items-center justify-between"><strong>${lang?'扫码充值':'QR top-up'}</strong><button id="m-close" aria-label="Close">×</button></div><div class="p-6 space-y-4"><div class="grid grid-cols-2 gap-3">${methods.map(m=>`<button class="py-2.5 rounded-xl btn-outline" data-method="${esc(m)}">${m==='wechat_native'?(lang?'微信支付':'WeChat Pay'):(lang?'支付宝':'Alipay')}</button>`).join('')}</div><div class="grid grid-cols-4 gap-2">${!methods.length?(state.denominations||[]).map(f=>`<span class="py-2.5 text-center rounded-xl claude-well text-charcoal-500">${units((BigInt(f)*1000000n).toString())}</span>`).join(''):''}${offers.map(p=>`<button data-product="${esc(p.product_id)}" class="py-2.5 rounded-xl btn-outline">${units((BigInt(p.amount_cny_fen)*1000000n).toString())}</button>`).join('')}</div><button id="m-pay" ${state.product?'':'disabled'} class="w-full py-3 rounded-xl btn-primary text-sm font-semibold">${state.product?(lang?'生成扫码订单':'Generate QR order'):(lang?'暂无可用充值通道':'Top-up currently unavailable')}</button></div>`;
-      }else{html=`<div class="p-6 space-y-3"><button id="m-close" aria-label="Close">×</button><p>${lang?'网关状态请以实际请求回执为准。':'Gateway status is available in request receipts.'}</p></div>`;}
-      box.innerHTML=html; overlay.classList.remove('hidden');document.getElementById('m-close').onclick=closeModal;
-      box.querySelectorAll('[data-product]').forEach(b=>b.onclick=()=>{state.product=b.dataset.product;openModal('topup');});
-      box.querySelectorAll('[data-method]').forEach(b=>b.onclick=()=>{state.method=b.dataset.method;openModal('topup');});
-      const pay=document.getElementById('m-pay');if(pay)consoleCommerce.checkout(box,pay,state.product,state.method);
-    }
-
-    function closeModal() { consoleCommerce.resetCheckout();document.getElementById('modal-overlay').classList.add('hidden'); }
-
-    consoleCommerce.init();
-    document.getElementById('nav-logo-slot').innerHTML = buildLogoSvg(30);
-    document.getElementById('role-user').onclick=()=>act('user');
-    document.getElementById('role-admin').onclick=()=>{if(state.isAdmin)act('admin');};
-    const menu=document.getElementById('web-lang-menu'),template=menu.querySelector('button').cloneNode(false);
-    menu.replaceChildren(...languages.map(l=>{const b=template.cloneNode(false);b.dataset.webLang=l.code;b.onclick=()=>{state.lang=l.code;localStorage.setItem('onebridge.console.lang',l.code);menu.classList.add('hidden');render();};return b;}));
-    const saved=localStorage.getItem('onebridge.console.lang');if(languages.some(l=>l.code===saved))state.lang=saved;
-    document.getElementById('btn-lang-toggle').onclick=e=>{e.stopPropagation();menu.classList.toggle('hidden');};
-    document.addEventListener('click',()=>menu.classList.add('hidden'));
-    document.addEventListener('keydown',e=>{if(e.key==='Escape'){menu.classList.add('hidden');closeModal();}});
-    const accountMenu=document.getElementById('account-dropdown'),accountButton=document.getElementById('btn-account-menu');
-    accountButton.onclick=()=>{accountMenu.classList.toggle('hidden');accountButton.setAttribute('aria-expanded',String(!accountMenu.classList.contains('hidden')));};
-    document.addEventListener('click',e=>{if(!accountMenu.contains(e.target)&&!accountButton.contains(e.target))accountMenu.classList.add('hidden');});
-    document.addEventListener('keydown',e=>{if(e.key==='Escape')accountMenu.classList.add('hidden');});
-    document.getElementById('menu-go-account').onclick=()=>{accountMenu.classList.add('hidden');if(state.role==='admin'){act('account');return;}state.userTab='account';render();};
-    document.getElementById('menu-logout').onclick=()=>act('logout');
-    document.getElementById('btn-topup-header').onclick=()=>openModal('topup');
-    document.getElementById('modal-overlay').onclick=e=>{if(e.target===e.currentTarget)closeModal();};
-    document.getElementById('role-admin').hidden=true;
-    window.addEventListener('message',e=>{
-      if(e.source!==parent||e.origin!==location.origin||e.data!=='onebridge-console'||!e.ports[0])return;
-      const dashboard = parent.location;
-      if (dashboard.pathname === '/dashboard' && new URLSearchParams(dashboard.search).get('tab') === 'keys') {
-        state.userTab = 'keys';
       }
-      const initialTab=new URLSearchParams(dashboard.search).get('tab');
-      if(dashboard.pathname==='/dashboard' && ['account','ledger','tariffs','referral'].includes(initialTab))state.userTab=initialTab;
-      port?.close();port=e.ports[0];port.onmessage=({data})=>{
-        if(data.rpc)operatorUI.resolve(data);
-        if(data.commerceReply)consoleCommerce.resolve(data);
-        if(data.announcements)consoleCommerce.updateNotices(data.announcements);
-        if(data.snapshot) ingest(data.snapshot);
-        if(data.notice){closeModal();showToast(data.notice);}
-        if(typeof data.invoicePdf==='string' && data.invoicePdf.startsWith('blob:'+location.origin+'/')){
-          const overlay=document.getElementById('modal-overlay'),box=document.getElementById('modal-box');
-          const close=document.createElement('button');close.textContent=label('关闭','Close');close.onclick=closeModal;
-          const viewer=document.createElement('iframe');viewer.title=label('电子发票','Electronic invoice');viewer.src=data.invoicePdf;
-          viewer.style.cssText='width:100%;height:65vh';box.replaceChildren(close,viewer);overlay.classList.remove('hidden');
-        }
-        if(data.qr && /^data:image\/png;base64,/.test(data.qr)){
-          const overlay=document.getElementById('modal-overlay'),box=document.getElementById('modal-box');box.replaceChildren();
-          const img=new Image();img.alt=state.lang==='zh'?'支付二维码':'Payment QR code';img.src=data.qr;img.className='m-auto p-4';box.append(img);
-          const status=document.createElement('p');status.className='p-4 text-center text-sm';status.textContent=data.status;box.append(status);
-          const close=document.createElement('button');close.textContent=state.lang==='zh'?'关闭':'Close';close.onclick=closeModal;box.append(close);overlay.classList.remove('hidden');
-        }
-      };port.start();act('ready');
+    }
+  });
+}
+
+function renderUsage() {
+  const filter = $('billing-model-filter').value;
+  $('usage-table-body').innerHTML = state.ledger.filter(x => filter === 'all' || x.model === filter).map(x =>
+    `
+   <tr class="hover:bg-[#FAF9F5]/80">
+   <td class="py-3 pr-4 text-xs text-[#6E6D68] whitespace-nowrap" title="${esc(x.request_id)}">${date(x.occurred_at,true)}</td>
+   <td class="py-3 px-4"><span class="font-medium text-[#141413]">${esc(x.model)}</span><span class="ml-2 text-xs text-[#8A8882]">${tools[x.tool]||'API'}</span></td>
+   <td class="py-3 px-4 text-right font-mono-num text-xs text-[#5A5954]">${[x.input_tokens,x.cache_read_tokens,x.output_tokens].map(n=>n==null?'—':Number(n).toLocaleString('en-US')).join(' / ')}</td>
+   <td class="py-3 px-4 text-right font-mono-num font-medium text-[#141413]">${units(x.charged_units)}</td>
+   <td class="py-3 pl-4 text-right"><span class="text-xs text-[#0F766E]">${x.charged_units!=null?label('已结算','Settled'):label('待结算','Pending')}</span></td></tr>`).join('') || emptyRow(5, label('暂无消费记录', 'No usage yet'));
+}
+
+function renderKeys() {
+  $('keys-table-body').innerHTML = state.keys.map(k => {
+    const actions = k.status === 'active' ?
+      `<button data-rot-k="${esc(k.binding_id)}" class="text-xs font-medium text-[#0F766E] hover:underline">${label('轮换','Rotate')}</button>
+     <button data-rev-k="${esc(k.binding_id)}" class="text-xs font-medium text-[#B91C1C] hover:underline">${label('吊销','Revoke')}</button>` :
+      k.status === 'revoked' ? label('已吊销', 'Revoked') : label('已过期', 'Expired');
+    return `<tr class="hover:bg-[#FAF9F5]/80"><td class="py-3.5 pr-4 font-medium break-all">${esc(k.label||tools[k.tool])}</td>
+     <td class="py-3.5 px-4 font-mono-num text-xs">${k.key_prefix?esc(k.key_prefix)+'••••':label('历史密钥','Legacy key')}</td>
+     <td class="py-3.5 px-4 text-xs text-[#6E6D68]">${date(k.created_at)}</td><td class="py-3.5 px-4 text-xs text-[#6E6D68]">${k.last_used_at?date(k.last_used_at,true):label('尚未使用','Not yet used')}</td>
+     <td class="py-3.5 pl-4 text-right space-x-2 whitespace-nowrap text-xs">${actions}</td></tr>`;
+  }).join('') || emptyRow(5, label('尚未创建密钥', 'No keys yet'));
+}
+
+let page = 0,
+  family = 'all';
+
+function modelFamily(id) {
+  const name = id.toLowerCase().split('/').pop();
+  if (name.startsWith('claude')) return 'Claude';
+  if (/^(gpt|codex|chatgpt|o[1-9](?:-|$))/.test(name)) return 'OpenAI / Codex';
+  if (name.startsWith('deepseek')) return 'DeepSeek';
+  if (name.startsWith('gemini')) return 'Gemini';
+  if (name.startsWith('grok')) return 'Grok';
+  return label('其他', 'Other');
+}
+
+function pricing() {
+  const catalog = state.catalog;
+  const byModel = new Map();
+  for (const row of catalog?.reference_prices?.items || []) byModel.set(row.model_id, {
+    ...row,
+    preview: true
+  });
+  for (const row of catalog?.items || []) byModel.set(row.model_id, row);
+  const rows = Array.from(byModel.values()),
+    series = new Set(rows.map(m => modelFamily(m.model_id)));
+  if (!series.has(family)) family = 'all';
+  const options = ['all', 'Claude', 'OpenAI / Codex', 'DeepSeek', ...series];
+  $('price-filters').innerHTML = [...new Set(options)].filter(x => x === 'all' || series.has(x)).map(x =>
+    `<button type="button" data-price-filter="${x}" class="price-filter-btn px-3.5 py-1.5 rounded-xl border text-xs font-medium ${x===family?'bg-[#141413] text-white border-[#141413]':'bg-white border-[#E5E3DC] text-[#5A5954] hover:bg-[#FAF9F5]'}">${x==='all'?label('全部模型','All models'):x}</button>`
+    ).join('');
+  const visible = rows.filter(m => family === 'all' || modelFamily(m.model_id) === family),
+    size = 6;
+  const total = Math.ceil(visible.length / size);
+  page = Math.max(0, Math.min(page, total - 1));
+
+  function price(value, accent = false) {
+    return `<td class="py-3.5 px-3 text-right font-mono-num whitespace-nowrap ${accent?'text-[#0F766E]':'text-[#141413]'}">${value==null?'—':'¥'+esc(value)}</td>`;
+  }
+  $('console-pricing-body').innerHTML = visible.slice(page * size, (page + 1) * size).map(m => `
+  <tr class="hover:bg-[#FAF9F5]/80">
+    <td class="py-3.5 pr-3 font-medium text-[#141413] break-words">${esc(m.model_id)}</td>
+    <td class="py-3.5 px-3 text-xs text-[#6E6D68]">${modelFamily(m.model_id)}</td>
+    ${price(m.input_price_cny)}${price(m.cache_read_price_cny,true)}${price(m.output_price_cny)}
+    <td class="py-3.5 pl-3 text-right text-xs text-[#6E6D68]">${m.preview?label('暂未开放调用','Not available for use'):(m.tools||[]).map(k=>tools[k]||esc(k)).join(' · ')}</td>
+  </tr>`).join('') || emptyRow(6, catalog ? label('价目暂未公布', 'Prices pending') : label('正在获取价目…', 'Loading prices…'));
+  $('price-pages').hidden = total < 2;
+  $('price-pages').innerHTML =
+    `<button data-page="-1" ${page===0?'disabled':''}>${label('上一页','Previous')}</button>${page+1} / ${total}<button data-page="1" ${page+1>=total?'disabled':''}>${label('下一页','Next')}</button>`;
+}
+
+function referrals() {
+  const b = state.commission || {},
+    ref = state.referral || {};
+  set('referral-count', ref.aff_count);
+  if (state.lang === 'zh' && ref.aff_count != null) {
+    const unit = document.createElement('span');
+    unit.className = 'text-xs font-normal text-[#6E6D68]';
+    unit.textContent = ' 人';
+    $('referral-count').append(unit);
+  }
+  set('referral-earned', units(b.total_units));
+  set('referral-available', units(b.available_units));
+  state.inviteURL = ref.aff_code ? 'https://onebridge.site/?ref=' + encodeURIComponent(ref.aff_code) : '';
+  set('referral-url-text', state.inviteURL || label('暂未获取邀请链接', 'Link unavailable'));
+  document.querySelector('[data-action=copy]').disabled = !state.inviteURL;
+  $('transfer-commission').disabled = BigInt(b.available_units || 0) < 1000000000n;
+  const notes = [];
+  if (b.currency_review_required) notes.push(label('历史返佣正在核对。', 'Previous rewards are under review.'));
+  if (BigInt(b.pending_offset_units || 0) > 0n) notes.push(label('后续返佣将抵扣退款差额 ', 'Refunds deducted from future rewards: ') +
+    units(b.pending_offset_units));
+  $('commission-info').hidden = !notes.length;
+  set('commission-info', notes.join(' '));
+  $('invites').innerHTML = (b.items || []).map(r =>
+    `<tr class="text-xs"><td class="py-3 pr-2">${esc(r.invitee)}</td><td class="py-3 text-[#6E6D68]">${date(r.joined_at)}</td><td class="py-3 text-[#0F766E]">${BigInt(r.earned_units)>0?label('已充值','Funded'):label('已注册','Registered')}</td><td class="py-3 text-right font-mono-num">${units(r.earned_units)}</td></tr>`
+    ).join('') || emptyRow(4, label('暂无邀请记录', 'No invitations yet'));
+}
+
+function openModal(id) {
+  closeModal();
+  const modal = $(id);
+  modal.classList.remove('hidden');
+  modal.querySelector('input')?.focus();
+}
+
+function closeModal() {
+  consoleCommerce.resetCheckout();
+  for (const el of all('[role=dialog]')) el.classList.add('hidden');
+  $('redeem-code-input').value = '';
+  $('coupon-area').replaceChildren();
+  $('modal-box').replaceChildren();
+}
+const tiers = all('#tier-list button');
+
+function recharge(method, selected) {
+  const methods = [...new Set(state.products.flatMap(p => p.methods))];
+  if (!methods.includes(method)) method = methods[0];
+  const offers = state.products.filter(p => p.methods.includes(method));
+  const ids = offers.map(p => String(p.amount_cny_fen));
+  const amounts = ids.length ? ids : state.denominations.map(String);
+  if (!amounts.includes(selected)) selected = amounts.includes('50000') ? '50000' : amounts[0];
+  const product = offers.find(p => String(p.amount_cny_fen) === selected)?.product_id;
+  const box = $('payment-methods');
+  box.hidden = !methods.length;
+  box.innerHTML = methods.map(m =>
+    `<button data-method="${esc(m)}" type="button" class="rounded-xl border px-3 py-2 ${method===m?'border-[#0F766E] text-[#0F766E]':'border-[#E5E3DC]'}">${fundMethod(m)}</button>`
+    ).join('');
+  box.onclick = e => {
+    if (e.target.dataset.method) recharge(e.target.dataset.method, selected);
+  };
+  const primary = ['5000', '10000', '50000', '100000'];
+  const displayed = offers.length ? amounts : primary.filter(v => amounts.includes(v));
+  $('tier-list').replaceChildren(...(displayed.length ? displayed : amounts).map(f => {
+    const original = tiers.find(b => b.dataset.fen === f);
+    const el = (original || tiers[0]).cloneNode(true);
+    el.className = (selected === f ? tiers[2] : tiers[0]).className;
+    if (!original) el.textContent = fen(f);
+    el.dataset.fen = f;
+    if (offers.length) el.dataset.product = offers.find(p => String(p.amount_cny_fen) === f).product_id;
+    el.onclick = () => recharge(method, f);
+    return el;
+  }));
+  const pay = $('m-pay'),
+    area = $('coupon-area');
+  area.hidden = !product;
+  area.replaceChildren();
+  pay.disabled = !product;
+  pay.onclick = null;
+  pay.textContent = product ? label('立即生成收款码', 'Generate QR code') : label('暂无可用充值通道', 'Top-up currently unavailable');
+  if (product) consoleCommerce.checkout(area, pay, product, method);
+}
+
+function toggleMenu(id) {
+  const open = $(id).classList.contains('hidden');
+  hideMenus();
+  if (open) $(id).classList.remove('hidden');
+}
+
+function hideMenus() {
+  $('lang-popover').classList.add('hidden');
+  $('account-popover').classList.add('hidden');
+}
+
+function navigate(tab) {
+  if (!$('view-' + tab)) return;
+  state.userTab = tab;
+  if (state.role === 'admin') {
+    act(tab === 'billing' || tab === 'account' ? tab : 'user');
+    return;
+  }
+  renderTab();
+  if (tab === 'pricing') act('refreshPrices');
+  window.scrollTo(0, 0);
+}
+
+function renderTab() {
+  const admin = state.role === 'admin' && state.isAdmin;
+  for (const section of all('.user-view')) section.classList.toggle('hidden', admin || section.id !== 'view-' + state.userTab);
+  $('sidebar-user').classList.toggle('hidden', admin);
+  $('sidebar-admin').classList.toggle('hidden', !admin);
+  const root = $('managed-content');
+  root.hidden = !admin;
+  if (!admin) $('admin-unread-badge').hidden = true;
+  for (const btn of all('[data-user-tab],[data-a-tab]')) {
+    const active = admin ? btn.dataset.aTab === state.adminTab : btn.dataset.userTab === state.userTab;
+    btn.classList.remove('bg-[#F4F3EE]', 'text-[#0F766E]', 'text-[#5A5954]', 'hover:bg-[#FAF9F5]');
+    btn.classList.add(...(active ? ['bg-[#F4F3EE]', 'text-[#0F766E]'] : ['text-[#5A5954]', 'hover:bg-[#FAF9F5]']));
+    btn.setAttribute('aria-current', active ? 'page' : 'false');
+  }
+  if (admin) {
+    root.replaceChildren();
+    if (state.adminTab === 'profit') profit(root);
+    else operatorUI.mount(root, state, act);
+  } else {
+    root.replaceChildren();
+    ({
+      overview,
+      billing,
+      keys: renderKeys,
+      pricing,
+      referral: referrals,
+      account: renderIdentity
+    })[state.userTab]();
+  }
+}
+const roleClasses = [$('role-user').className, $('role-admin').className];
+
+function render() {
+  translateUI();
+  $('role-switch').hidden = !state.isAdmin;
+  for (const role of ['user', 'admin']) {
+    $('role-' + role).className = roleClasses[role === state.role ? 0 : 1];
+    $('role-' + role).setAttribute('aria-selected', String(role === state.role));
+  }
+  if (pendingRecharge && state.role === 'user') {
+    pendingRecharge = false;
+    openModal('recharge-modal');
+    recharge();
+  }
+  renderIdentity();
+  document.dispatchEvent(new CustomEvent('onebridge-console-mode', {
+    detail: state.role
+  }));
+  consoleCommerce.mode(state.role);
+  renderTab();
+}
+
+function ingest(data) {
+  const aliases = {
+    ledger: 'billing',
+    tariffs: 'pricing',
+    account: 'account',
+    referral: 'referral',
+    keys: 'keys'
+  };
+  if (aliases[data.tab] && data.tab !== state.routeTab) state.userTab = aliases[data.tab];
+  state.routeTab = data.tab;
+  Object.assign(state, {
+    isAdmin: data.isAdmin === true,
+    role: data.role === 'admin' && data.isAdmin === true ? 'admin' : 'user',
+    person: data.person || {},
+    profile: data.profile || {},
+    summary: data.summary || {},
+    activity: data.activity || {},
+    ops: data.ops || {},
+    catalog: data.catalog,
+    referral: data.referral,
+    commission: data.commission,
+    redemptions: data.redemptions || [],
+    orders: data.orders || [],
+    keys: data.devices?.items || [],
+    ledger: data.summary?.recent_usage || [],
+    products: data.profile?.topup_products || [],
+    denominations: data.denominations || [],
+    managementView: data.isAdmin ? data.managementView : ''
+  });
+  render();
+}
+
+
+const english = {
+  "网页控制台": "Web console",
+  "用户端": "User",
+  "管理员端": "Admin",
+  "简体中文": "简体中文",
+  "扫码充值": "QR top-up",
+  "账号与安全": "Account & security",
+  "透明账单": "Billing",
+  "退出登录": "Sign out",
+  "账户总览": "Overview",
+  "设备与密钥": "Devices & keys",
+  "公开价目": "Pricing",
+  "邀请返佣": "Referrals",
+  "服务运行正常": "Service operational",
+  "在线": "Online",
+  "下载桌面客户端": "Download desktop app",
+  "在线咨询": "Live chat",
+  "返回官网 onebridge.site ↗": "Back to onebridge.site ↗",
+  "管理员运营视图": "Admin workspace",
+  "客户咨询会话": "Customer conversations",
+  "价目表管理与发布": "Pricing & publication",
+  "公告管理": "Announcements",
+  "兑换码与优惠码": "Redemptions & coupons",
+  "营收与毛利": "Revenue & margin",
+  "网关集群正常": "Service operational",
+  "高级运维后台": "Advanced operations",
+  "可用余额（人民币）": "Available balance (CNY)",
+  "余额永久有效": "No expiry",
+  "领取体验金": "Claim trial credit",
+  "微信 / 支付宝扫码充值": "WeChat / Alipay QR top-up",
+  "兑换充值码": "Redeem a top-up code",
+  "本月实付消费": "Monthly spend",
+  "可转入的返佣": "Available commission",
+  "去转入 →": "Transfer →",
+  "开发工具接入状态": "Developer tools",
+  "一个 API 密钥即可通用于以下三款开发工具，随时可新建或吊销": "Use one key for all three tools. Create or revoke keys at any time.",
+  "+ 新建密钥": "+ New key",
+  "最近账户动态": "Recent activity",
+  "全部账单 →": "All bills →",
+  "单笔实付满 ¥500 支持在线开具电子发票": "E-invoices for individual payments of ¥500 or more",
+  "开票管理": "Invoices",
+  "充值订单与电子发票": "Top-ups & e-invoices",
+  "单笔实付满 ¥500 可在线自助申请增值税电子普通发票": "Request an e-invoice for individual payments of ¥500 or more.",
+  "去充值": "Top up",
+  "兑换码入账": "Redemption credits",
+  "体验码、企业充卡与补偿码实时到账": "Redeem a trial, company or compensation code instantly.",
+  "逐笔消费明细": "Usage details",
+  "按实际 Token 用量透明结算，完整展示输入、缓存读取与输出消耗": "Each charge includes input, cache reads and output.",
+  "全部模型": "All models",
+  "导出 CSV": "Export CSV",
+  "调用时间": "Request time",
+  "工具与模型": "Tool and model",
+  "输入 / 缓存读取 / 输出": "Input / Cache reads / Output",
+  "实付费用": "Amount paid",
+  "结算状态": "Settlement",
+  "近 7 日消耗与缓存节省趋势": "Spend and savings over 7 days",
+  "源自实时账单汇总 · 单位：人民币（元）": "Live billing totals · CNY",
+  "实付消耗": "Spend",
+  "缓存节省": "Savings",
+  "设备与 API 密钥管理": "Devices and API keys",
+  "支持为每台设备独立创建通用密钥（兼容 Claude Code、Codex 与 WorkBuddy），随时轮换或吊销，互不影响。": "Create a separate key for each device. Each works with Claude Code, Codex and WorkBuddy and can be rotated or revoked separately.",
+  "新建 API 密钥": "New API key",
+  "设备 / 用途名称": "Device or purpose",
+  "密钥前缀": "Key prefix",
+  "创建时间": "Created",
+  "最近活跃": "Last used",
+  "操作": "Actions",
+  "官方公开价目表": "Public prices",
+  "按实际 Token 用量透明计费，单一人民币单价，无月费门槛、余额永久有效。": "Pay for tokens used in CNY. No monthly minimum. Your balance never expires.",
+  "单位：元 / 百万 Token": "CNY per million tokens",
+  "模型名称": "Model",
+  "所属系列": "Family",
+  "输入 (¥/1M)": "Input (¥/1M)",
+  "缓存读取 (¥/1M)": "Cache read (¥/1M)",
+  "输出 (¥/1M)": "Output (¥/1M)",
+  "适用工具": "Tools",
+  "单一透明人民币单价": "One transparent price",
+  "每个在售模型仅保留唯一公开单价，按实际 Token 实时扣费，无汇率差、无隐藏加价。": "One public rate per model. No currency adjustments or hidden fees.",
+  "粘性缓存自动省费": "Automatic cache savings",
+  "多轮代码对话自动优先命中缓存，缓存读取价格低至常规输入的 10%，控制台逐笔可查。": "Repeated context can cost as little as 10% of regular input. Review savings by request.",
+  "在线开具电子发票": "Electronic invoices",
+  "单笔实付满 ¥500 即可在「透明账单」一键申请电子发票，支持企业抬头与随时下载。": "Request an invoice in Billing for each payment of ¥500 or more.",
+  "邀请好友共同使用 OneBridge": "Invite friends to OneBridge",
+  "好友通过你的专属主站链接注册并完成充值，你可获得每笔充值实付金额 10% 的永久返佣。": "Earn 10% of each eligible payment when friends sign up using your link.",
+  "已邀请开发者": "Developers invited",
+  "累计返佣": "Total commission",
+  "转入我的可用余额": "Transfer to my balance",
+  "复制邀请链接": "Copy invite link",
+  "返佣规则说明": "How referrals work",
+  "好友点击你的专属主站链接注册，即自动绑定邀请关系，双方均可正常领取新用户福利。": "Your link connects your friend’s new account to yours. Both accounts remain eligible for welcome offers.",
+  "好友每次完成微信或支付宝充值，系统按实付金额的": "WeChat and Alipay payments earn you ",
+  "自动结算返佣至你的账户。": " of the amount paid.",
+  "返佣满 ¥10 即可一键转入个人「可用余额」，直接用于模型调用，实时到账。": "Once you earn ¥10, transfer the commission to your balance and use it for model calls.",
+  "邀请明细": "Invitation history",
+  "好友账号": "Account",
+  "注册日期": "Joined",
+  "当前状态": "Status",
+  "已产生返佣": "Commission",
+  "编辑资料": "Edit profile",
+  "登录方式与会话安全": "Sign-in methods and session security",
+  "管理关联的第三方快捷登录与当前浏览器会话状态": "Manage linked accounts and your current browser session.",
+  "Google 账号": "Google account",
+  "GitHub 账号": "GitHub account",
+  "当前网页登录会话": "Current web session",
+  "30 天滑动续期；连续 30 天未访问或主动退出后需重新登录": "Your session renews automatically. Sign in again after 30 days of inactivity or after signing out.",
+  "低余额邮件提醒": "Low balance email alert",
+  "当可用余额低于设定阈值时，自动向你的登录邮箱发送提醒邮件，避免编程中断": "We’ll email you when your balance falls below the amount you set.",
+  "预警阈值": "Alert threshold",
+  "低于此金额触发提醒": "Send an email below this amount",
+  "保存提醒设置": "Save alert settings",
+  "输入活动体验码、企业充卡或补偿兑换码，核销后对应人民币额度将立即计入你的可用余额。": "Enter a trial, company or compensation code to credit your balance.",
+  "兑换码": "Redemption code",
+  "取消": "Cancel",
+  "确认兑换": "Redeem",
+  "轻量体验": "Light use",
+  "个人常用": "Personal use",
+  "可开票": "Invoice eligible",
+  "支持在线电子发票": "Online e-invoice",
+  "团队 / 重度研发": "Teams / heavier use",
+  "手头有活动兑换码或企业充卡？": "Have a promotion or company code?",
+  "使用兑换码 →": "Use a code →",
+  "立即生成收款码": "Generate QR code",
+  "编辑个人资料": "Edit profile",
+  "显示昵称": "Display name",
+  "保存资料": "Save profile",
+  "OneBridge 在线咨询": "OneBridge live chat",
+  "官方技术支持 ·": "Official support ·",
+  "你好！关于工具接入、充值开票或模型计费有任何问题，都可以直接在这里咨询。": "How can we help with setup, top-ups, invoices or pricing?",
+  "发送": "Send"
+};
+// Only translate the original UI text nodes. Names, chats and transaction data
+// are supplied separately and must never be interpreted as labels or HTML.
+const translationPairs = [];
+const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+while (walker.nextNode()) {
+  const node = walker.currentNode,
+    copy = node.data.trim();
+  if (copy && Object.hasOwn(english, copy)) translationPairs.push([node, node.data, node.data.replace(copy, english[copy])]);
+}
+
+function translateUI() {
+  document.documentElement.lang = state.lang === 'zh' ? 'zh-CN' : 'en';
+  for (const [node, zh, en] of translationPairs) node.data = label(zh, en);
+  for (const b of all('[data-web-lang]')) {
+    b.className = 'w-full text-left px-3 py-2 rounded-lg text-xs font-medium ' + (b.dataset.webLang === state.lang ?
+      'text-[#141413] bg-[#F4F3EE]' : 'text-[#6E6D68] hover:bg-[#FAF9F5]');
+  }
+  set('current-lang-label', label('简体中文', 'English'));
+  $('edit-nickname-input').placeholder = label('请输入昵称', 'Enter your display name');
+  $('redeem-code-input').placeholder = label('例如：OB-2026-8888', 'Example: OB-2026-8888');
+}
+
+function profit(root) {
+  const ops = state.ops || {};
+  root.innerHTML = `<div class="grid md:grid-cols-3 gap-5">${[
+ [label('本月实付消费','Monthly spend'),units(ops.revenue_units)],
+ [label('本月算力调用毛利','Gross profit'),units(ops.gross_profit_units)],
+ [label('活跃用户','Active users'),Number(ops.active_users||0)]
+ ].map(([title,n],i)=>`<article class="${i?'bg-white border border-[#E8E6DF]':'balance-dark text-white'} p-6 rounded-2xl"><p class="text-xs">${title}</p><p class="mt-3 text-2xl font-mono-num font-semibold">${n}</p></article>`).join('')}</div>
+ <button type="button" data-action="review" class="mt-5 text-sm text-[#0F766E]">${label('财务复核','Financial review')} ↗</button>`;
+}
+
+function bindProvider(provider) {
+  const linked = state.person.bindings?.[provider]?.bound;
+  if (!linked || confirm(label('解除绑定后需要重新登录，是否继续？', 'Unlink and sign in again?'))) act(linked ? 'unlinkProvider' :
+  'linkProvider', {
+    provider
+  });
+}
+const commands = {
+  overview: () => navigate('overview'),
+  user: () => navigate('overview'),
+  admin: () => {
+    if (state.isAdmin) act('admin');
+  },
+  keys: () => navigate('keys'),
+  billing: () => navigate('billing'),
+  account: () => navigate('account'),
+  referral: () => navigate('referral'),
+  logout: () => act('logout'),
+  close: closeModal,
+  trial: () => act('trial'),
+  download: () => act('download'),
+  review: () => act('review'),
+  guide: () => window.open('https://onebridge.site/guide', '_blank', 'noopener,noreferrer'),
+  home: () => act('site'),
+  language: () => toggleMenu('lang-popover'),
+  'account-menu': () => toggleMenu('account-popover'),
+  'new-key': () => act('createAPIKey'),
+  export: () => act('export'),
+  copy: async () => {
+    try {
+      await navigator.clipboard.writeText(state.inviteURL);
+      showToast(label('已复制专属邀请链接', 'Invite link copied'));
+    } catch {
+      showToast(label('请手动复制链接', 'Copy the link manually'));
+    }
+  },
+  transfer: () => {
+    if (!$('transfer-commission').disabled) {
+      $('transfer-commission').disabled = true;
+      act('referralTransfer');
+    }
+  },
+  toggle: () => alertMode($('low-balance-switch').getAttribute('aria-checked') !== 'true'),
+  alert: () => {
+    const input = $('threshold-input');
+    if (!input.reportValidity() || !input.value) return;
+    act('saveAlert', {
+      enabled: !input.disabled,
+      threshold_fen: Math.round(Number(input.value) * 100)
     });
+  },
+  edit: () => {
+    $('edit-nickname-input').value = state.person.username || state.person.email.split('@')[0];
+    openModal('edit-profile-modal');
+  },
+  google: () => bindProvider('google'),
+  github: () => bindProvider('github'),
+  redeem: () => consoleCommerce.redeem(),
+  recharge: () => {
+    if (state.role === 'admin') {
+      pendingRecharge = true;
+      navigate('overview');
+      return;
+    }
+    openModal('recharge-modal');
+    recharge();
+  },
+};
+$('profile-form').onsubmit = e => {
+  e.preventDefault();
+  const nickname = $('edit-nickname-input').value.trim();
+  if (nickname) act('saveProfile', {
+    nickname
+  });
+};
+$('profile-avatar').onclick = () => $('avatar-file').click();
+$('profile-avatar').onkeydown = e => {
+  if (e.key === 'Enter' || e.key === ' ') {
+    e.preventDefault();
+    $('avatar-file').click();
+  }
+};
+$('avatar-file').onchange = async e => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  try {
+    if (file.size > 8 * 1024 * 1024 || !['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) throw Error();
+    const bitmap = await createImageBitmap(file),
+      canvas = document.createElement('canvas');
+    const scale = Math.min(1, 192 / Math.max(bitmap.width, bitmap.height));
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    bitmap.close();
+    act('saveProfile', {
+      nickname: state.person.username || state.person.email.split('@')[0],
+      avatar: canvas.toDataURL('image/jpeg', .85)
+    });
+  } catch {
+    showToast(label('请上传不超过 8 MB 的 JPG、PNG 或 WebP 图片。', 'Choose a JPG, PNG or WebP image up to 8 MB.'));
+  }
+};
+$('billing-model-filter').onchange = renderUsage;
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') {
+    hideMenus();
+    closeModal();
+    if (!$('chat-drawer').classList.contains('hidden')) $('chat-close').click();
+  }
+});
+document.addEventListener('click', event => {
+  const target = event.target.closest('button');
+  const d = target?.dataset || {},
+    action = d.action;
+  if (event.target.matches('[role=dialog]')) closeModal();
+  if (!['language', 'account-menu'].includes(action)) hideMenus();
+  if (!target || target.closest('#managed-content')) return;
+  if (action === 'zh' || action === 'en') {
+    state.lang = action;
+    localStorage.setItem('onebridge.console.lang', action);
+    render();
+    return;
+  }
+  if (action && Object.hasOwn(commands, action)) return commands[action]();
+  if (d.userTab) return navigate(d.userTab);
+  if (d.aTab && state.isAdmin) {
+    state.adminTab = d.aTab;
+    renderTab();
+  }
+  if (d.priceFilter) {
+    family = d.priceFilter;
+    page = 0;
+    pricing();
+  }
+  if (d.page) {
+    page += Number(d.page);
+    pricing();
+  }
+  if (d.rotK) {
+    const item = state.keys.find(k => k.binding_id === d.rotK);
+    if (item) act('rotateAPIKey', {
+      id: item.binding_id,
+      label: item.label || tools[item.tool]
+    });
+  }
+  if (d.revK && confirm(label('吊销此设备的密钥？', 'Revoke this device key?'))) act('revoke', {
+    id: d.revK
+  });
+  if (d.invoice) act(d.invoice === 'apply' ? 'invoice' : 'invoiceFile', {
+    id: d.order,
+    download: d.invoice === 'download'
+  });
+  if (d.refund) consoleCommerce.refund(d.refund);
+});
+
+function showDocument(content) {
+  openModal('modal-overlay');
+  const close = document.createElement('button');
+  close.className = 'block ml-auto p-3 text-xl';
+  close.textContent = '×';
+  close.setAttribute('aria-label', label('关闭', 'Close'));
+  close.onclick = closeModal;
+  $('modal-box').replaceChildren(close, ...content);
+}
+consoleCommerce.init();
+translateUI();
+window.addEventListener('message', event => {
+  if (event.source !== parent || event.origin !== location.origin || event.data !== 'onebridge-console' || !event.ports[0])
+    return;
+  const tab = new URLSearchParams(parent.location.search).get('tab');
+  if (['account', 'keys', 'referral'].includes(tab)) state.userTab = tab;
+  if (tab === 'ledger' || tab === 'tariffs') state.userTab = tab === 'ledger' ? 'billing' : 'pricing';
+  port?.close();
+  port = event.ports[0];
+  port.onmessage = ({
+    data
+  }) => {
+    if (data.rpc) operatorUI.resolve(data);
+    if (data.commerceReply) consoleCommerce.resolve(data);
+    if (data.announcements) consoleCommerce.updateNotices(data.announcements);
+    if (data.snapshot) ingest(data.snapshot);
+    if (data.catalog) {
+      state.catalog = data.catalog;
+      if (state.userTab === 'pricing') pricing();
+    }
+    if (data.notice) {
+      pendingRecharge = false;
+      closeModal();
+      showToast(data.notice);
+      if (state.userTab === 'referral') referrals();
+    }
+    if (typeof data.invoicePdf === 'string' && data.invoicePdf.startsWith('blob:' + location.origin + '/')) {
+      const viewer = document.createElement('iframe');
+      viewer.title = label('电子发票', 'Electronic invoice');
+      viewer.src = data.invoicePdf;
+      viewer.className = 'w-full h-[65vh]';
+      showDocument([viewer]);
+    }
+    if (data.qr && /^data:image\/png;base64,/.test(data.qr)) {
+      const image = new Image();
+      image.alt = label('支付二维码', 'Payment QR code');
+      image.src = data.qr;
+      image.className = 'm-auto p-4';
+      const status = document.createElement('p');
+      status.className = 'p-4 text-center text-sm';
+      status.textContent = data.status;
+      showDocument([image, status]);
+    }
+  };
+  port.start();
+  act('ready');
+});
