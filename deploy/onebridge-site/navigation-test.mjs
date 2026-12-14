@@ -405,6 +405,15 @@ try {
         assert.ok((await main.innerText()).includes(english ? 'California, United States' : '美国加利福尼亚州'));
         assert.equal(await main.locator('section').evaluate(el => getComputedStyle(el).paddingTop), '32px');
         if (english) assert.doesNotMatch(await page.locator('body').innerText(), /\p{Script=Han}/u);
+        const viewport = page.viewportSize();
+        await page.setViewportSize({width:390, height:844});
+        await page.locator('#chat-fab').waitFor({state:'visible'});
+        const clearance = await page.evaluate(() => {
+          const edge = document.querySelector('#chat-fab').getBoundingClientRect().left;
+          return Math.min(...Array.from(document.querySelectorAll('main article,main header'), el => edge - el.getBoundingClientRect().right));
+        });
+        assert.ok(clearance >= 8, 'Support must not cover legal text');
+        await page.setViewportSize(viewport);
       }
       if(path==='/pricing'&&values.dir){
         const row=page.locator('#pricing-tbody tr').filter({hasText:'example-preview'});

@@ -56,8 +56,8 @@
     "Accounts and email"
   ],
   "pv1b": [
-    "使用邮箱登录时，我们会将你的邮箱地址提供给邮件服务商，用于发送六位验证码。验证码在 5 分钟内有效，服务端仅校验其加密摘要，不留存明文验证码。验证通过后，我们会查找已有账户。如果你还没有账户并符合注册条件，我们会为你创建账户。",
-    "When you sign in by email, we share your email address with our email service so it can send you a six-digit code. The code is valid for 5 minutes. We check a secure hash of the code and never store the code in plain text. Once you verify your email, we look up your account or create one if you’re eligible to register."
+    "使用邮箱登录时，我们会将你的邮箱地址提供给邮件服务商，用于发送六位验证码。验证码在 5 分钟内有效，服务端仅校验其加密摘要，不留存明文验证码。验证通过后，你可以直接登录。首次登录且符合注册条件时，我们会为你创建账户。",
+    "When you sign in by email, we share your email address with our email service so it can send you a six-digit code. The code is valid for 5 minutes. We check a secure hash of the code and never store the code in plain text. Once you verify your email, we look up your account or create one if you are eligible to register."
   ],
   "pv2": [
     "Google 和 GitHub 登录",
@@ -77,7 +77,7 @@
   ],
   "pv3b": [
     "绑定设备时，我们会记录安装标识、工具类型和绑定状态，以便签发或吊销设备密钥。请求内容将转发至对应的模型服务提供方以完成推理。用量、请求编号与公开价目信息用于账单结算、对账及故障排查。",
-    "When you connect a device, we use the installation ID, tool type and connection status to issue or revoke the device key. We forward your request to the appropriate model provider to generate a response. We use usage records, request IDs and published prices to calculate charges, reconcile payments and troubleshoot issues."
+    "When you connect a device, we use the installation ID, tool type and connection status to issue or revoke the device key. We forward your request to the appropriate model provider to generate a response. We use token counts, request IDs and published prices to calculate charges, reconcile payments and troubleshoot issues."
   ],
   "pv4": [
     "处理地点与保存期限",
@@ -93,7 +93,7 @@
   ],
   "pv5b": [
     "你可以申请查阅、复制、更正或删除个人信息，也可以注销账户或撤回此前作出的同意。请将申请发送至下方邮箱，我们会在核实身份后回复。网站会在你的设备上保存语言偏好。如有影响你权利的重要变更，我们会在服务内通知你。",
-    "You can ask to access, copy, correct or delete your personal information. You can also close your account or withdraw your consent. Email us at the address below to make a request. We’ll verify your identity before responding. This website saves your language preference on your device. We’ll notify you through the service of any significant changes that affect your rights."
+    "You can ask to access, copy, correct or delete your personal information. You can also close your account or withdraw your consent. Email us at the address below to make a request. We will verify your identity before responding. This website saves your language preference on your device. We will notify you through the service of any significant changes that affect your rights."
   ],
   "tm1": [
     "账户安全",
@@ -101,7 +101,7 @@
   ],
   "tm1b": [
     "请使用本人邮箱或经授权的第三方账户登录，妥善保管验证码和设备密钥，保护已登录的设备。设备遗失或发现异常时，请吊销相应密钥并联系 OneBridge 支持团队。账户服务和数据库位于美国加利福尼亚州。",
-    "Sign in with an email address or third-party account you control. Keep your verification codes and device keys private, and secure any device where you’re signed in. If you lose a device or notice unusual activity, revoke the affected keys and contact OneBridge support. Our account services and database are hosted in California, United States."
+    "Sign in with an email address or third-party account you control. Keep your verification codes and device keys private, and secure any device where you are signed in. If you lose a device or notice unusual activity, revoke the affected keys and contact OneBridge support. Our account services and database are hosted in California, United States."
   ],
   "tm2": [
     "新用户体验金",
@@ -121,7 +121,7 @@
   ],
   "tm4b": [
     "请仅提交你有权处理的数据，并遵守适用法律和所用模型的使用要求。禁止冒用他人身份、未经授权访问账户或干扰服务。如因安全风险被限制访问，你可以联系 OneBridge 支持团队申诉。我们会在服务内通知你可能影响现有权益的重大变更。",
-    "Only submit data you have the right to process. Follow applicable laws and the requirements for the models you use. Do not impersonate others, access accounts without permission or disrupt the service. If we restrict access for security reasons, you can contact OneBridge support to appeal. We’ll notify you through the service of significant changes that affect your existing rights."
+    "Only submit data you have the right to process. Follow applicable laws and the requirements for the models you use. Do not impersonate others, access accounts without permission or disrupt the service. If we restrict access for security reasons, you can contact OneBridge support to appeal. We will notify you through the service of significant changes that affect your existing rights."
   ],
   "tm5": [
     "权利与争议",

@@ -142,7 +142,7 @@ function legalMain(kind, lang) {
     '<article class="space-y-4"><h2 class="font-heading text-2xl font-bold text-charcoal-950">' +
     words(title) + '</h2>' + body.map(k => '<p class="prose-measure">' + words(k) + '</p>').join('') +
     (title === "pv2" ? links : '') + '</article>').join('');
-  return '<main id="top" class="flex-1"><section class="pt-8 pb-16 px-5 sm:px-8">' +
+  return '<main id="top" class="flex-1"><section class="pt-8 pb-16 pl-5 pr-14 sm:pl-8 lg:pr-8">' +
     '<div class="max-w-3xl mx-auto space-y-6 prose-stack"><header class="space-y-4">' +
     '<h1 class="font-heading text-[36px] sm:text-[48px] font-extrabold tracking-[-0.025em] text-charcoal-950 leading-[1.24]">' + words(kind) + '</h1>' +
     '<p class="prose-measure">' + words(kind + "Intro") + '</p><time class="block text-sm text-charcoal-500" datetime="2026-12-13">' +
