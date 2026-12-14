@@ -150,7 +150,7 @@ const operatorUI=(()=>{
       if(saving)return;
       saving=true;recalc.disabled=true;publish.disabled=true;
       root.querySelectorAll('input,[role=switch]').forEach(el=>el.disabled=true);
-      try{const latest=await api('prices');if(latest.pricing_version!==draft.pricing_version){status.textContent=t('版本已变更，请重新打开价目表。','Version changed. Reopen the catalogue.');return;}
+      try{const latest=await api('prices');if(latest.pricing_version!==draft.pricing_version){status.textContent=t('价目表已更新，请重新打开。','Prices have changed. Reopen the catalogue.');return;}
         for(const r of latest.items){const values=[r.suggested_input,r.suggested_cache_read,r.suggested_output];
           if(values.some(v=>v==null))continue;
           dirty.set(r.model_id,{model_id:r.model_id,is_public:dirty.get(r.model_id)?.is_public??r.is_public,...Object.fromEntries(keys.map((k,i)=>[k,values[i]]))});}

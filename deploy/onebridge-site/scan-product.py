@@ -14,6 +14,14 @@ PATTERNS = {
 
 PUBLIC_WORDS = re.compile(r"上游|分组|采购|倍率|开通线路|第三方供应商")
 
+# Check first-party pages and UI scripts, excluding packaged library
+# metadata, license notices and the separate gateway client code.
+OBSOLETE_UI = re.compile(
+    r"10⁻⁸|不可变账本|锁定价目版本|冻结中|0600 权限|/v1/(?:messages|responses)"
+    r"|Time / ID|Tool / Model|In / Cache Read / Out|\b(?:Cost|Tariff|Version)\b"
+    r"|Model / Input|cdn\.tailwindcss\.com|<input\b[^>]*\btype=[\"']checkbox[\"']"
+)
+
 def scan(root):
     count = 0
     if not root.is_dir():
@@ -29,6 +37,11 @@ def scan(root):
             continue
         count += 1
         text = f.read_text(encoding="utf-8")
+        if (f.suffix == ".html" or
+                (relative.startswith("site-assets/") and f.suffix == ".js" and
+                 f.name not in {"chart.js", "lucide.js"})):
+            if OBSOLETE_UI.search(text):
+                raise ValueError(f"obsolete product copy or controls in {relative}")
         if "Deployment and Operation Compliance Acknowledgment" in text or "ADMIN_COMPLIANCE_ACK_REQUIRED" in text:
             raise ValueError(f"self-hosted console gate in {relative}")
         # Privileged Vue resources have separate entry points. The ordinary console
