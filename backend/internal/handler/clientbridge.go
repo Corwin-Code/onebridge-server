@@ -147,6 +147,23 @@ func (h *ClientBridgeHandler) ListAPIKeys(c *gin.Context) {
 	}
 	response.Success(c, page)
 }
+func (h *ClientBridgeHandler) RotateAPIKey(c *gin.Context) {
+	u, ok := bridgeUser(c)
+	if !ok {
+		return
+	}
+	result, created, err := h.store.RotateAPIKey(c.Request.Context(), u, c.GetHeader("Idempotency-Key"), c.Param("binding_id"))
+	if err != nil {
+		bridgeFailure(c, err)
+		return
+	}
+	c.Header("Cache-Control", "no-store")
+	if created {
+		response.Created(c, result)
+		return
+	}
+	response.Success(c, result)
+}
 func (h *ClientBridgeHandler) IssueAPIKey(c *gin.Context) {
 	u, ok := bridgeUser(c)
 	if !ok {

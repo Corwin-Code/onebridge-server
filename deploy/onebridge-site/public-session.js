@@ -1,4 +1,35 @@
+// Keep invitation codes on the first-party site until the visitor signs in.
+function onebridgeAuthURL(path) {
+  const url=new URL(path,'https://api.onebridge.site');
+  if(!['/login','/register'].includes(url.pathname))return url.href;
+  const key='onebridge.invite', pattern=/^[A-Za-z0-9_-]{4,32}$/;
+  const code=new URLSearchParams(location.search).get('ref');
+  let invitation;
+  if(code && pattern.test(code)) invitation={code,expires:Date.now()+30*86400000};
+  try {
+    if(invitation)localStorage.setItem(key,JSON.stringify(invitation));
+    else invitation=JSON.parse(localStorage.getItem(key));
+    if(invitation?.expires<=Date.now())localStorage.removeItem(key);
+  } catch { /* Private storage may be unavailable. */ }
+  if(invitation?.expires>Date.now() && pattern.test(invitation.code))url.searchParams.set('ref',invitation.code);
+  return url.href;
+}
+function prepareInvitation() {
+  onebridgeAuthURL('/register');
+  for(const link of document.querySelectorAll('a[href]')){
+    if(link.origin==='https://api.onebridge.site' && ['/login','/register'].includes(link.pathname))link.href=onebridgeAuthURL(link.pathname+link.search);
+  }
+}
+if(window.top===window){
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',prepareInvitation);
+  else prepareInvitation();
+}
 function observeSession(notify) {
+  const render=notify;
+  notify=(signedIn,...args)=>{
+    if(signedIn===true){try{localStorage.removeItem('onebridge.invite');}catch{}}
+    render(signedIn,...args);
+  };
   if(window.onebridgeSession){
     window.onebridgeSession.subscribe(notify);
     return;

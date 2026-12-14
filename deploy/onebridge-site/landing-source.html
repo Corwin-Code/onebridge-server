@@ -193,7 +193,7 @@
         <!-- 2. Interactive Desktop Preview Stage (13: generous breathing space between text and visual) -->
         <div id="desktop" class="scroll-mt-20 mt-24 space-y-6 reveal-on-scroll">
           <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 px-1">
-            <p class="text-[14.5px] text-charcoal-500" data-i18n="stage.hint">桌面客户端使用场景</p>
+            <h2 class="text-lg font-semibold text-[#141413]" data-i18n="stage.hint">桌面客户端使用场景</h2>
             <div class="inline-flex items-center p-1 rounded-xl bg-cream-100 border border-cream-300/80 self-start sm:self-auto">
               <button id="mock-btn-simple" type="button" class="px-4 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5">
                 <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
@@ -1215,9 +1215,9 @@
 
     const apiOrigin = 'https://api.onebridge.site';
     document.getElementById('btn-header-console').addEventListener('click', () => location.assign(apiOrigin + '/dashboard'));
-    document.getElementById('btn-header-login').addEventListener('click', () => location.assign(apiOrigin + '/login'));
-    document.getElementById('btn-header-signup').addEventListener('click', () => location.assign(apiOrigin + '/register'));
-    document.getElementById('btn-hero-trial').addEventListener('click', () => location.assign(apiOrigin + (state.isLoggedIn === false ? '/register' : '/dashboard')));
+    document.getElementById('btn-header-login').addEventListener('click', () => location.assign(onebridgeAuthURL('/login')));
+    document.getElementById('btn-header-signup').addEventListener('click', () => location.assign(onebridgeAuthURL('/register')));
+    document.getElementById('btn-hero-trial').addEventListener('click', () => location.assign(onebridgeAuthURL(state.isLoggedIn === true ? '/dashboard' : '/register')));
     document.getElementById('btn-hero-dl').addEventListener('click', () => location.assign('/downloads'));
     document.getElementById('btn-cta-dl').addEventListener('click', () => location.assign('/downloads'));
 

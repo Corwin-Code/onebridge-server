@@ -291,6 +291,12 @@ func (s *AffiliateService) GetAffiliateDetail(ctx context.Context, userID int64)
 }
 
 func (s *AffiliateService) BindInviterByCode(ctx context.Context, userID int64, rawCode string) error {
+	return s.bindSignupReferral(ctx, userID, rawCode, false)
+}
+
+// The CNY top-up program shares attribution, but never the legacy rebate
+// setting or credit path. Only the server's deployment config selects it.
+func (s *AffiliateService) bindSignupReferral(ctx context.Context, userID int64, rawCode string, oneBridge bool) error {
 	code := strings.ToUpper(strings.TrimSpace(rawCode))
 	if code == "" {
 		return nil
@@ -298,8 +304,7 @@ func (s *AffiliateService) BindInviterByCode(ctx context.Context, userID int64, 
 	if s == nil || s.repo == nil {
 		return infraerrors.ServiceUnavailable("SERVICE_UNAVAILABLE", "affiliate service unavailable")
 	}
-	// 总开关关闭时，注册阶段静默忽略 aff 参数（不报错，避免阻断注册流程）
-	if !s.IsEnabled(ctx) {
+	if !oneBridge && !s.IsEnabled(ctx) {
 		return nil
 	}
 	if !isValidAffiliateCodeFormat(code) {

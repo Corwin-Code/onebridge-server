@@ -10,6 +10,7 @@ import DeviceKeyDialog from '@/components/keys/DeviceKeyDialog.vue'
 
 const auth = useAuthStore()
 const frame = ref<HTMLIFrameElement>()
+const rotation=ref<{ id: string; label: string }>()
 const issuingFor = ref<number | null>(null)
 const router = useRouter(), route = useRoute()
 let channel: MessagePort | undefined, timer: ReturnType<typeof setTimeout> | undefined
@@ -20,7 +21,7 @@ async function watchNotices(user: number) {
   clearTimeout(noticePoll)
   const epoch = ++noticeEpoch
   async function refresh() {
-    if (epoch !== noticeEpoch || route.name !== 'Dashboard' || user !== auth.user?.id) return
+    if (epoch !== noticeEpoch || !['Dashboard','AdminDashboard'].includes(String(route.name)) || user !== auth.user?.id) return
     try {
       const page = await get('/client/announcements')
       if (epoch === noticeEpoch) channel?.postMessage({announcements: page.items})
@@ -41,6 +42,16 @@ const portalPost = async (url:string,body:unknown) => (await api.post(url,body,{
 const notice = (message:string) => channel?.postMessage({notice:message})
 const english = () => localStorage.getItem('onebridge.console.lang') === 'en'
 const words = (zh:string,en:string) => english()?en:zh
+async function readKeys() {
+  const items = []
+  let cursor = ''
+  do {
+    const page = await get('/client/api-keys?limit=100'+(cursor?'&cursor='+encodeURIComponent(cursor):''))
+    items.push(...page.items)
+    cursor = page.next_cursor || ''
+  } while(cursor)
+  return {items}
+}
 async function load() {
   const version=++revision
   clearTimeout(noticePoll);noticeEpoch++
@@ -74,14 +85,13 @@ async function load() {
     if(version!==revision)return
     Object.assign(snapshot,{ops,managementView:view.template});products=[]
   }else{
-    const [profile,summary,activity,devices,referral,orders,denominations]=await Promise.all([get('/client/profile'),get('/client/billing/summary'),get('/client/billing/activity'),get('/client/api-keys'),get('/client/referrals/invite').catch(()=>undefined),get('/client/billing/orders'),get('/client/billing/denominations')])
-    const [commission,catalog,redemptions]=await Promise.all([get('/client/referrals/balance'),portalGet('/public/pricing'),get('/client/codes/history')])
+    const [profile,summary,activity,devices,referral,orders,denominations]=await Promise.all([get('/client/profile'),get('/client/billing/summary'),get('/client/billing/activity'),readKeys(),get('/client/referrals/invite').catch(()=>undefined),get('/client/billing/orders'),get('/client/billing/denominations')])
+    const [commission,catalog,redemptions]=await Promise.all([get('/client/referrals/balance'),portalGet('/public/pricing?view=website').catch(()=>null),get('/client/codes/history')])
     if(version!==revision)return
-    void watchNotices(account)
     Object.assign(snapshot,{redemptions,profile,summary,activity,devices,orders,denominations,commission,catalog,referral:referral && {aff_count:referral.aff_count,aff_code:referral.aff_code}})
     products=profile.topup_products || []
   }
-  if(version===revision)channel?.postMessage({snapshot})
+  if(version===revision){channel?.postMessage({snapshot});void watchNotices(account)}
 }
 const orderKey=()=>'onebridge:checkout:'+account
 type Intent = {
@@ -257,7 +267,21 @@ function loaded(){
         case 'review': if(admin)await router.push('/admin/onebridge');break
         case 'download': location.assign('https://onebridge.site/downloads');break
         case 'site': location.assign('https://onebridge.site/');break
+        case 'billing': await router.push({path:'/dashboard',query:{tab:'ledger'}});break
+        case 'refreshPrices': {
+          const owner=account
+          const data=await portalGet('/public/pricing?view=website')
+          if(owner===account)channel?.postMessage({catalog:data})
+          break
+        }
+        case 'rotateAPIKey':
         case 'createAPIKey':
+          if(issuingFor.value!==null)return
+          rotation.value=undefined
+          if(data.name==='rotateAPIKey'){
+            if (typeof data.fields?.id!=='string'||typeof data.fields?.label!=='string')return
+            rotation.value={id:data.fields.id,label:data.fields.label}
+          }
           if (route.name === 'Dashboard' && account > 0 && account === auth.user?.id) issuingFor.value = account
           break
         case 'deviceHelp':notice(words('请在 OneBridge 桌面客户端中绑定或轮换设备。','Bind or rotate your device in OneBridge Desktop.'));break
@@ -284,6 +308,7 @@ onBeforeUnmount(()=>{revision++;noticeEpoch++;clearTimeout(noticePoll);clearTime
   <DeviceKeyDialog
     v-if="issuingFor !== null && issuingFor === auth.user?.id"
     :owner="issuingFor"
+    :rotate="rotation"
     :english="english()"
     @close="issuingFor = null"
     @created="load().catch(() => notice(words('请刷新设备列表。','Please refresh the device list.')))"

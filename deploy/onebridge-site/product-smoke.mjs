@@ -36,6 +36,7 @@ function applicationReply(path, role) {
   if(path.endsWith("/settings/public"))return {site_name:"OneBridge",registration_enabled:true,backend_mode_enabled:false};
   if(path.endsWith("/setup/status"))return {needs_setup:false};
   if(path.endsWith("/client/auth/methods"))return {email_code:true,invitation_required_for_registration:false,oauth_providers:[]};
+  if(path.endsWith("/client/session/capabilities"))return {manage_console:role==="admin"};
   if(path.endsWith("/client/profile"))return {routes:[],topup_products:[],capabilities:[]};
   if(path.endsWith("/billing/summary"))return {available_units:"123456789",held_units:"10000000",recent_usage:[]};
   if(path.endsWith("/billing/activity"))return {daily:[],spent_units:"1000000",savings_units:null};
@@ -126,10 +127,10 @@ try {
         report.checks.push([width,"email sign-in returns to the original devices and keys page"]);
       }else{
         const frame=p.frameLocator(role==="native"?'iframe[title="OneBridge Desktop"]':'iframe[title="OneBridge"]');
-        const tabs=role==="native"?["tools","billing","devices"]:role==="admin"?["profit","pool","routing","users","sync","tickets"]:["overview","ledger","keys","tariffs","referral","account"];
+        const tabs=role==="native"?["tools","billing","devices"]:role==="admin"?["profit","chats","prices","notices","codes"]:["overview","ledger","keys","tariffs","referral","account"];
         const attr=role==="native"?"data-tab":role==="admin"?"data-a-tab":"data-u-tab";
         if(role!=="native"){
-          if(role==="admin")await frame.locator('#role-switch').waitFor({state:'visible'});
+          if(role==="admin" && width>=640)await frame.locator('#role-switch').waitFor({state:'visible'});
           else assert.equal(await frame.locator('#role-switch').isVisible(),false);
         }
         if (role === 'user') {
@@ -164,7 +165,7 @@ try {
             for(const id of ["#d-cfg-claude","#d-cfg-codex","#d-cfg-wb"])await frame.locator(id).waitFor();
           }
           if(role==="user"&&tab==="overview")await frame.getByText("¥1.23456789",{exact:true}).waitFor();
-          if(role==="admin"&&tab==="sync")await frame.getByText(/¥5\.00/).waitFor();
+          if(role==="admin"&&tab==="profit")await frame.getByText(/¥2\.00/).waitFor();
           await p.screenshot({path:join(o.out,[role,width,tab].join("-")+".png"),animations:"disabled"});
         }
         if(role==="native"){

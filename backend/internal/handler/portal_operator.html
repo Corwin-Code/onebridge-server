@@ -1,29 +1,34 @@
-<template id="operator-chat"><div class="claude-card rounded-3xl overflow-hidden grid grid-cols-1 md:grid-cols-12 min-h-[520px] fade-in">
-
-            <div class="md:col-span-4 border-b md:border-b-0 md:border-r border-cream-200 bg-cream-50/60 p-3 space-y-2">
-              <div class="px-2 py-1 text-xs font-bold text-charcoal-500" data-en="Customer conversations" data-zh="客户在线咨询（实时同步官网浮窗）">客户在线咨询（实时同步官网浮窗）</div>
-              <div data-session-list></div><button data-load-more hidden class="btn-outline rounded-xl px-3 py-1 text-xs" type="button" data-en="More conversations" data-zh="更多会话">更多会话</button>
+<template id="operator-chat">
+        <div class="bg-white rounded-2xl border border-[#E8E6DF] overflow-hidden grid grid-cols-1 lg:grid-cols-12 min-h-[580px]">
+          <div class="lg:col-span-4 border-b lg:border-b-0 lg:border-r border-[#ECEAE3] p-4 flex flex-col">
+            <div class="flex items-center justify-between mb-3">
+              <h2 class="text-sm font-semibold text-[#141413]" data-zh="客户在线咨询" data-en="Customer conversations">客户在线咨询</h2>
+              <span class="text-[11px] text-[#6E6D68]" data-zh="实时同步官网" data-en="Live">实时同步官网</span>
             </div>
-
-
-            <div class="md:col-span-8 flex flex-col justify-between bg-white">
-              <div class="px-6 py-4 border-b border-cream-200 flex items-center justify-between">
-                <div><div class="font-bold text-sm text-charcoal-950" data-correspondent></div><div class="text-xs text-charcoal-400" data-en="Support: superagi.ai@gmail.com" data-zh="兜底邮箱：superagi.ai@gmail.com">兜底邮箱：superagi.ai@gmail.com</div></div>
-                <button type="button" data-close-chat class="px-2.5 py-1 rounded-full bg-teal-50 text-tealcta-700 text-xs font-medium" data-en="Close conversation" data-zh="关闭会话">关闭会话</button>
+            <div data-session-list class="space-y-2 flex-1"></div>
+            <button data-load-more hidden type="button" class="text-xs text-[#0F766E]" data-zh="更多会话" data-en="More conversations">更多会话</button>
+          </div>
+          <div class="lg:col-span-8 flex flex-col">
+            <div class="px-5 py-4 border-b border-[#ECEAE3] flex items-center justify-between">
+              <div>
+                <h3 data-correspondent class="text-sm font-semibold text-[#141413]"></h3>
+                <p class="text-xs text-[#6E6D68] mt-0.5" data-zh="支持邮箱：superagi.ai@gmail.com" data-en="Support · superagi.ai@gmail.com">支持邮箱：superagi.ai@gmail.com</p>
               </div>
-              <div data-thread role="log" class="flex-1 p-5 space-y-3 overflow-y-auto max-h-[340px] bg-cream-50/40">
-
-              </div>
-              <form id="admin-reply-form" class="p-4 border-t border-cream-200 flex items-center gap-2.5">
-                <input id="admin-reply-input" maxlength="2000" type="text" required placeholder="输入管理员回复内容，立即推送给客户..." class="flex-1 px-4 py-2.5 rounded-xl bg-cream-50 border border-cream-200 text-xs focus:outline-none focus:border-tealcta-600" />
-                <button type="submit" class="px-5 py-2.5 rounded-xl btn-primary text-xs font-semibold shrink-0" data-en="Send reply" data-zh="发送回复">发送回复</button>
-              </form>
+              <button data-close-chat type="button" disabled class="px-3 py-1.5 rounded-xl bg-[#F0FDFA] text-[#0F766E] text-xs font-medium hover:bg-[#CCFBF1] transition-colors" data-zh="标记已解决" data-en="Resolve">标记已解决</button>
             </div>
-          </div></template>
-<template id="operator-prices"><article class="claude-card rounded-3xl p-6 sm:p-8 space-y-6 fade-in">
+            <div data-thread class="flex-1 p-5 space-y-3 overflow-y-auto bg-[#FAF9F5]/50"></div>
+            <form class="p-4 border-t border-[#ECEAE3] bg-white flex items-center gap-2.5">
+              <input id="admin-reply-input" required maxlength="2000" type="text" placeholder="输入回复内容，客户将实时收到…" class="ob-input flex-1" />
+              <button type="submit" class="shrink-0 px-4 py-2.5 rounded-xl bg-[#0F766E] hover:bg-[#0D9488] text-white text-xs font-medium transition-colors" data-zh="发送回复" data-en="Reply">发送回复</button>
+            </form>
+          </div>
+        </div>
+</template>
+
+<template id="operator-prices"><article class="bg-white border border-[#E8E6DF] rounded-2xl p-6 space-y-6 fade-in">
             <div class="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h2 class="font-heading text-xl font-bold text-charcoal-950" data-en="Pricing catalogue" data-zh="官方价目表管理（按均价 2 倍统一定价）">官方价目表管理（按均价 2 倍统一定价）</h2>
+                <h2 class="text-base font-semibold text-charcoal-950" data-en="Pricing catalogue" data-zh="官方价目表管理（按均价 2 倍统一定价）">官方价目表管理（按均价 2 倍统一定价）</h2>
                 <p class="text-xs text-charcoal-500 mt-1" data-en="Set live rates or announce the saved standard retail prices of models awaiting access." data-zh="可发布在售价目，也可单独预告尚未开放调用的模型标准价。">可发布在售价目，也可单独预告尚未开放调用的模型标准价。</p>
               </div>
               <div class="flex items-center gap-2">

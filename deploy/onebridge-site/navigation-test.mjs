@@ -1,3 +1,4 @@
+import {consoleRegression} from './console-v3-test.mjs';
 import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { extname, resolve, sep } from 'node:path';
@@ -40,6 +41,7 @@ try {
     await context.route('https://api.onebridge.site/session-status.html',r=>r.fulfill({contentType:'text/html',
       body:"<script>onmessage=e=>{if(e.data==='onebridge-session-check')e.source.postMessage({type:'onebridge-session',authenticated:"+member+"},e.origin);else e.ports[0]?.postMessage({ok:true,data:e.data.method==='identity'?{email:'lin@example.com',username:'Lin'}:{messages:[]}})}</script>"}));
   }
+  if(values.dir)await consoleRegression(browser,configure,origin);
   const context=await browser.newContext({permissions:['clipboard-read','clipboard-write']});
   await configure(context);
   const page=await context.newPage(), errors=[];
@@ -289,10 +291,15 @@ try {
       await Promise.all(animations.map(a=>a.finished.catch(()=>{})));
     });
     const positions=await frame.locator('article').evaluateAll(a=>a.map(n=>{const r=n.getBoundingClientRect();return [r.x,r.y]}));
-    assert.ok(positions[0][0]<positions[1][0] && positions[0][1]===positions[1][1] && positions[2][1]>positions[0][1]);
+    const wide = await frame.locator('body').evaluate(n=>n.ownerDocument.defaultView.innerWidth>=768);
+    assert.equal(positions.length,3);
+    if (wide) {
+      assert.ok(positions.every(p=>p[1]===positions[0][1]));
+      assert.ok(positions[0][0]<positions[1][0] && positions[1][0]<positions[2][0]);
+    } else assert.ok(positions[0][1]<positions[1][1] && positions[1][1]<positions[2][1]);
     const pathTops=await frame.locator('[data-config-path]').evaluateAll(nodes=>nodes.map(n=>n.getBoundingClientRect().top));
     assert.equal(pathTops.length,3);
-    assert.ok(Math.abs(pathTops[0]-pathTops[1])<=1, 'Configuration paths are aligned at '+width);
+    if(wide) assert.ok(Math.max(...pathTops)-Math.min(...pathTops)<=1, 'Configuration paths are aligned at '+width);
     await captureWindow(width+'-tools');
     const renderedInPlace=await page.locator('#desktop-example').evaluate(iframe=>{
       const original=iframe.contentDocument;
@@ -309,7 +316,7 @@ try {
     await row.getByText('¥0.00854400',{exact:true}).waitFor();
     for(const amount of ['¥0.00256000','¥0.00038400','¥0.00560000']) await row.getByText(amount,{exact:true}).waitFor();
     assert.equal(await frame.locator('[data-example-label]').innerText(),'示例数据');
-    for(const label of ['¥128.40','冻结中','¥0.00']) await frame.locator('main').getByText(label,{exact:true}).waitFor();
+    for(const label of ['¥128.40','待结算','¥0.00']) await frame.locator('main').getByText(label,{exact:true}).waitFor();
     await captureWindow(width+'-billing');
     await page.goto(origin+'/guide?lang=zh');
     if (width>=1024){

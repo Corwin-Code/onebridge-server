@@ -18,7 +18,7 @@ const open = async () => {
 const originalClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
 const response = () => ({ data: { device_api_key: crypto.randomUUID() } })
 const submit = async (view: Awaited<ReturnType<typeof open>>) => {
-  await view.get('button:last-child').trigger('click')
+  await view.get('form button:last-child').trigger('click')
   await flushPromises()
 }
 
@@ -37,6 +37,19 @@ afterEach(() => {
 })
 
 describe('General API key issuance', () => {
+  it('rotates only the selected binding and uses a separate retry slot',async()=>{
+    const id=crypto.randomUUID()
+    post.mockResolvedValueOnce(response())
+    const view=mount(DeviceKeyDialog,{props:{owner:7,english:true,rotate:{id,label:'Mac'}}})
+    expect(view.get('input').element.readOnly).toBe(true)
+    expect(post).not.toHaveBeenCalled()
+    await view.get('form').trigger('submit')
+    await flushPromises()
+    expect(post).toHaveBeenCalledWith('/client/api-keys/'+id+'/rotate',{},expect.objectContaining({headers:{'Idempotency-Key':expect.any(String)}}))
+    expect(view.emitted('created')).toHaveLength(1)
+    expect(sessionStorage.length).toBe(0)
+  })
+
   it('issues only on confirmation, refreshes bindings, and erases the one-time value after copying', async () => {
     const reply = response()
     post.mockResolvedValue(reply)
@@ -55,7 +68,8 @@ describe('General API key issuance', () => {
     expect(writeText).toHaveBeenCalledOnce()
     expect(view.find('input').exists()).toBe(false)
     expect(view.text()).toContain('Copied.')
-    expect(view.findAll('button')).toHaveLength(1)
+    expect(view.findAll('form button')).toHaveLength(1)
+    expect(view.get('button[aria-label="Close"]').exists()).toBe(true)
   })
 
   it('reuses the same request after a lost response and keeps the key selectable if clipboard access is denied', async () => {
@@ -78,7 +92,7 @@ describe('General API key issuance', () => {
     let finish!: (r: ReturnType<typeof response>) => void
     post.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
     const view = await open()
-    const button = view.get('button:last-child')
+    const button = view.get('form button:last-child')
     await Promise.all([button.trigger('click'), button.trigger('click')])
     expect(post).toHaveBeenCalledOnce()
     window.dispatchEvent(new Event('pagehide'))
@@ -98,7 +112,8 @@ describe('General API key issuance', () => {
     const view = await open()
     await submit(view)
     expect(view.text()).toContain('check your device list')
-    expect(view.findAll('button')).toHaveLength(1)
+    expect(view.findAll('form button')).toHaveLength(1)
+    expect(view.get('button[aria-label="Close"]').exists()).toBe(true)
     expect(post).toHaveBeenCalledOnce()
     const other = await open()
     post.mockImplementationOnce(async () => { auth.user.id = 8; return response() })

@@ -5,91 +5,806 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>OneBridge Console</title>
   <link rel="icon" href="../window/brand.svg"><link rel="stylesheet" href="../fonts/fonts.css"><script src="../window/lucide.js" defer></script><script src="./chart.js" defer></script>
-  <style>#role-switch[hidden]{display:none!important}:root{color-scheme:light}body{background-color:#FAF9F5;color:#141413;font-size:15px;line-height:1.7;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}h1,h2,h3,h4{font-family:'Noto Sans SC','PingFang SC','Inter',-apple-system,BlinkMacSystemFont,sans-serif}.editorial-header{background:rgba(250,249,245,.86);border-bottom:1px solid rgba(20,20,19,.08);backdrop-filter:blur(18px) saturate(140%);-webkit-backdrop-filter:blur(18px) saturate(140%)}.claude-card{background:#FFF;border:1px solid #E8E6DF;box-shadow:0 2px 12px rgba(20,20,19,.028);transition:transform .28s cubic-bezier(.22,1,.36,1),box-shadow .28s cubic-bezier(.22,1,.36,1),border-color .24s ease}.lift-card:hover{transform:translateY(-4px);border-color:#D2CEC2;box-shadow:0 18px 36px -14px rgba(20,20,19,.11),0 6px 14px -6px rgba(20,20,19,.05)}.claude-well{background:#F4F3EE;border:1px solid rgba(20,20,19,.05)}.claude-dark-card{background:radial-gradient(circle at 86% 18%,rgba(217,119,87,.22),transparent 52%),#191918;border:1px solid rgba(255,255,255,.09);box-shadow:0 16px 40px -16px rgba(20,20,19,.32)}button:not(.no-scale){transition:transform .2s cubic-bezier(.22,1,.36,1),filter .2s ease,background-color .2s ease,border-color .2s ease,color .2s ease,box-shadow .2s ease}button:not(.no-scale):hover{filter:brightness(1.06);transform:scale(1.02)}button:not(.no-scale):active{transform:scale(.99)}.btn-primary{background:linear-gradient(135deg,#0D9488 0%,#0F766E 100%);color:#FFF;box-shadow:0 6px 18px -6px rgba(15,118,110,.45)}.btn-primary:hover{background:linear-gradient(135deg,#14B8A6 0%,#0D9488 100%);box-shadow:0 10px 22px -6px rgba(15,118,110,.55)}.btn-outline{background:#FFF;color:#141413;border:1px solid #DDDAD0}.btn-outline:hover{background:#FFFDF9;border-color:#C7C3B7}.skill-tag{display:inline-flex;align-items:center;cursor:default;transition:transform .24s cubic-bezier(.22,1,.36,1),background-color .24s ease,color .24s ease,border-color .24s ease}.skill-tag:hover{transform:rotate(3deg) scale(1.03);background-color:#D97757!important;color:#FFF!important;border-color:#D97757!important}.tabular-nums{font-variant-numeric:tabular-nums}.fade-in{animation:fadeIn .22s ease-out}@keyframes fadeIn{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}.lang-menu{position:absolute;right:0;top:calc(100% + 8px);min-width:148px;background:#FFF;border:1px solid #E8E6DF;border-radius:16px;padding:6px;box-shadow:0 16px 40px -12px rgba(20,20,19,.16),0 4px 12px -4px rgba(20,20,19,.06);z-index:60;transform-origin:top right;animation:fadeIn .16s ease-out}.lang-menu::before{content:'';position:absolute;top:-5px;right:18px;width:9px;height:9px;background:#FFF;border-left:1px solid #E8E6DF;border-top:1px solid #E8E6DF;transform:rotate(45deg)}.pop-menu{position:absolute;right:0;top:calc(100% + 8px);min-width:176px;background:#FFF;border:1px solid #E8E6DF;border-radius:16px;padding:6px;box-shadow:0 16px 40px -12px rgba(20,20,19,.16);z-index:60;animation:fadeIn .16s ease-out}.pop-menu::before{content:'';position:absolute;top:-5px;right:18px;width:9px;height:9px;background:#FFF;border-left:1px solid #E8E6DF;border-top:1px solid #E8E6DF;transform:rotate(45deg)}</style>
-<link rel="stylesheet" href="./utilities.css"></head>
-<body class="min-h-screen flex flex-col font-sans selection:bg-clay-100 selection:text-clay-700">
+  <style>
+    :root {
+      --bg-canvas: #FAF9F5;
+      --bg-well: #F4F3EE;
+      --bg-card: #FFFFFF;
+      --ink-primary: #141413;
+      --ink-muted: #6E6D68;
+      --border-subtle: #E8E6DF;
+      --accent-terracotta: #D97757;
+      --accent-teal: #0F766E;
+      --accent-teal-hover: #0D9488;
+    }
+    body {
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      background-color: var(--bg-canvas);
+      color: var(--ink-primary);
+      -webkit-font-smoothing: antialiased;
+    }
+    .font-mono-num {
+      font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-variant-numeric: tabular-nums;
+    }
+    .ob-input {
+      width: 100%;
+      border-radius: 0.75rem;
+      border: 1px solid #DFDDD4;
+      background-color: #FFFFFF;
+      padding: 0.625rem 0.875rem;
+      font-size: 0.875rem;
+      color: #141413;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+    .ob-input::placeholder {
+      color: #9C9A92;
+    }
+    .ob-input:focus {
+      outline: none;
+      border-color: #0F766E;
+      box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.14);
+    }
+    /* Custom Toggle Switch */
+    .ob-switch {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      width: 44px;
+      height: 24px;
+      border-radius: 9999px;
+      background-color: #D6D3CB;
+      transition: background-color 0.2s ease;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .ob-switch[aria-checked="true"] {
+      background-color: #0F766E;
+    }
+    .ob-switch-thumb {
+      width: 18px;
+      height: 18px;
+      border-radius: 9999px;
+      background-color: #FFFFFF;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.16);
+      transform: translateX(3px);
+      transition: transform 0.2s ease;
+    }
+    .ob-switch[aria-checked="true"] .ob-switch-thumb {
+      transform: translateX(23px);
+    }
+    .balance-dark {
+      background: radial-gradient(circle at 88% 18%, rgba(217, 119, 87, 0.22), transparent 46%),
+                  linear-gradient(135deg, #1A1918 0%, #111110 100%);
+    }
+    [hidden] {display:none!important}
+    :root {color-scheme:light}
+    input:focus,textarea:focus,select:focus,.ob-input:focus {
+      outline:none!important; border-color:#0F766E!important; box-shadow:0 0 0 3px rgba(15,118,110,.14)!important
+    }
+    .btn-primary {background:#0F766E;color:#fff}
+    .btn-outline {border:1px solid #E5E3DC;background:white;color:#141413}
+    .btn-primary:hover {background:#0D9488}
+    button:disabled {cursor:not-allowed;opacity:.6}
+    @media (prefers-reduced-motion:no-preference) {
+      #chat-drawer:not(.hidden) {animation:enter-chat .2s ease-out both}
+      @keyframes enter-chat {from{transform:translateX(100%)}to{transform:translateX(0)}}
+    }
+  </style>
+  <link rel="stylesheet" href="./utilities.css">
+</head>
+<body class="min-h-screen flex flex-col">
 
-  <!-- Topbar -->
-  <header class="sticky top-0 z-40 editorial-header">
-    <div class="max-w-7xl mx-auto h-16 px-4 sm:px-6 flex items-center justify-between gap-3">
-      <div class="flex items-center gap-3 shrink-0">
-        <span id="nav-logo-slot" class="inline-flex items-center justify-center"></span>
-        <div class="flex items-center gap-2">
-          <span class="font-heading font-bold text-[18px] tracking-[-0.02em] text-charcoal-950">OneBridge</span>
-          <span class="hidden sm:inline-block text-xs font-medium text-charcoal-400 border-l border-cream-300 pl-2" data-i18n="header.consoleTag">网页控制台</span>
-        </div>
+  <header class="sticky top-0 z-30 h-16 bg-[#FAF9F5]/95 backdrop-blur border-b border-[#E8E6DF]">
+    <div class="max-w-[1380px] mx-auto h-full px-5 lg:px-8 flex items-center justify-between gap-4">
+
+      <div class="flex items-center gap-3 min-w-0">
+        <button data-action="overview" type="button" class="flex items-center gap-2.5 shrink-0 text-left">
+          <svg class="w-6 h-6" viewBox="-3.5 -1 105 105" fill="none" aria-hidden="true">
+            <path d="M23 9H93V68H77V25H23Z" fill="#D97757" />
+            <path d="M5 33H69V94H5ZM21 48.5V78H53V48.5Z" fill="#141413" fill-rule="evenodd" clip-rule="evenodd" />
+          </svg>
+          <span class="font-semibold text-[16px] tracking-tight text-[#141413]">OneBridge</span>
+        </button>
+        <span class="h-4 w-px bg-[#E2DFD7]"></span>
+        <span class="text-sm text-[#6E6D68] font-medium truncate">网页控制台</span>
       </div>
 
-      <!-- Role Switcher: User Portal vs Admin Portal -->
-      <div class="flex items-center p-1 rounded-xl bg-cream-100 border border-cream-300/80" id="role-switch" hidden role="tablist" aria-label="Role switcher">
-        <button id="role-user" type="button" role="tab" class="no-scale px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition">
-          <i data-lucide="user" class="w-3.5 h-3.5"></i>
-          <span data-i18n="role.user">用户端</span>
+      <div hidden role="tablist" id="role-switch" class="hidden sm:flex items-center bg-[#F0EFE9] p-1 rounded-xl border border-[#E5E3DC]">
+        <button role="tab" data-action="user" id="role-user" type="button" class="px-3.5 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-all bg-[#141413] text-white shadow-sm">
+          <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+          用户端
         </button>
-        <button id="role-admin" type="button" role="tab" class="no-scale px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition">
-          <i data-lucide="shield" class="w-3.5 h-3.5"></i>
-          <span data-i18n="role.admin">管理员端</span>
+        <button role="tab" data-action="admin" id="role-admin" type="button" class="px-3.5 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-all text-[#6E6D68] hover:text-[#141413]">
+          <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+          管理员端
         </button>
       </div>
 
-      <!-- Right Actions -->
-      <div class="flex items-center gap-2 sm:gap-3">
-        <div id="notice-wrap" class="relative" hidden>
-          <button type="button" id="notice-bell" aria-label="公告通知" aria-expanded="false" aria-controls="notice-panel" class="relative grid place-items-center rounded-full p-2 text-charcoal-700 hover:bg-cream-100">
-            <i data-lucide="bell" class="w-4 h-4"></i><span id="notice-dot" hidden class="absolute top-1 right-1 h-2 w-2 rounded-full bg-[#D97757]"></span>
-          </button>
-          <section id="notice-panel" hidden class="absolute top-full right-0 mt-2 w-80 max-w-[90vw] overflow-hidden rounded-2xl border border-cream-300 bg-white shadow-lg z-50"></section>
-        </div>
-        <span class="cursor-default select-none hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-cream-100 border border-cream-300/70 text-xs font-medium text-charcoal-700">
-          <span class="w-1.5 h-1.5 rounded-full bg-tealcta-500"></span><span data-portal-copy="status">服务运行正常</span></span>
+      <div class="flex items-center gap-2.5 shrink-0">
 
-        <div class="relative">
-          <button id="btn-lang-toggle" type="button" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[13.5px] font-medium text-charcoal-700 hover:text-charcoal-950 hover:bg-cream-100" aria-label="Switch language">
-            <i data-lucide="globe" class="w-4 h-4 text-charcoal-700"></i>
-            <span id="lang-label">简体中文</span>
-            <i data-lucide="chevron-down" class="w-3.5 h-3.5 text-charcoal-400"></i>
+        <div id="notice-wrap" class="relative">
+          <button id="notice-bell" type="button" class="relative w-9 h-9 rounded-xl border border-transparent hover:border-[#E5E3DC] hover:bg-white flex items-center justify-center text-[#5A5954] hover:text-[#141413] transition-colors" aria-label="系统公告">
+            <svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+            <span hidden id="notice-dot" class="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#D97757] ring-2 ring-[#FAF9F5]"></span>
           </button>
-          <div id="web-lang-menu" class="lang-menu hidden">
-            <button data-web-lang="zh" type="button" class="no-scale w-full text-left px-3 py-2 rounded-xl text-xs flex items-center justify-between"></button>
-            <button data-web-lang="en" type="button" class="no-scale w-full text-left px-3 py-2 rounded-xl text-xs flex items-center justify-between"></button>
+
+          <div id="notice-panel" hidden class="absolute right-0 mt-2 w-80 sm:w-96 bg-white rounded-2xl border border-[#E8E6DF] shadow-xl overflow-hidden z-50">
+
           </div>
         </div>
 
-        <button id="btn-topup-header" type="button" class="px-3.5 py-2 rounded-xl btn-primary text-xs font-semibold flex items-center gap-1.5">
-          <i data-lucide="qr-code" class="w-3.5 h-3.5"></i>
-          <span data-i18n="header.topup">扫码充值</span>
-        </button>
         <div class="relative">
-          <button id="btn-account-menu" type="button" class="inline-flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-white border border-cream-300 text-xs font-semibold text-charcoal-950 hover:bg-cream-50">
-            <span class="w-5 h-5 rounded-full bg-charcoal-950 text-cream-50 text-[10px] font-bold flex items-center justify-center" id="console-initial">•</span>
-            <span class="hidden md:inline break-all" id="console-name"></span>
-            <i data-lucide="chevron-down" class="w-3.5 h-3.5 text-charcoal-400"></i>
+          <button data-action="language" id="btn-lang-toggle" type="button" class="h-9 px-3 rounded-xl border border-transparent hover:border-[#E5E3DC] hover:bg-white flex items-center gap-1.5 text-xs font-medium text-[#5A5954] hover:text-[#141413] transition-colors">
+            <svg class="w-4 h-4 text-[#6E6D68]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+            <span id="current-lang-label">简体中文</span>
+            <svg class="w-3.5 h-3.5 text-[#8A8882]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
           </button>
-          <div id="account-dropdown" class="pop-menu hidden">
-            <div class="px-3 py-2 border-b border-cream-100 mb-1">
-              <div class="text-xs font-bold text-charcoal-950" id="console-role"></div>
-              <div class="text-xs text-charcoal-600 break-all" id="console-email"></div>
+          <div id="lang-popover" class="hidden absolute right-0 mt-2 w-36 bg-white rounded-xl border border-[#E8E6DF] shadow-lg p-1.5 z-50">
+            <button data-action="zh" data-web-lang="zh" type="button" class="w-full text-left px-3 py-2 rounded-lg text-xs font-medium text-[#141413] bg-[#F4F3EE]">简体中文</button>
+            <button data-action="en" data-web-lang="en" type="button" class="w-full text-left px-3 py-2 rounded-lg text-xs font-medium text-[#6E6D68] hover:bg-[#FAF9F5] hover:text-[#141413]">English</button>
+          </div>
+        </div>
+
+        <button data-action="recharge" id="btn-topup-header" type="button" class="h-9 px-3.5 rounded-xl bg-[#0F766E] hover:bg-[#0D9488] text-white text-xs font-medium flex items-center gap-1.5 shadow-sm transition-colors">
+          <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+          扫码充值
+        </button>
+
+        <div class="relative">
+          <button data-action="account-menu" id="btn-account-menu" type="button" class="h-9 pl-1.5 pr-3 rounded-full bg-white border border-[#E5E3DC] hover:border-[#D4D1C7] flex items-center gap-2 transition-colors">
+            <span id="header-avatar" class="shrink-0 overflow-hidden w-6 h-6 rounded-full bg-[#141413] text-white text-xs font-semibold flex items-center justify-center"></span>
+            <span class="text-xs font-medium text-[#141413] max-w-[84px] truncate" id="header-nickname"></span>
+            <svg class="w-3.5 h-3.5 text-[#8A8882]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
+          </button>
+          <div id="account-popover" class="hidden absolute right-0 mt-2 w-60 bg-white rounded-2xl border border-[#E8E6DF] shadow-xl p-2 z-50">
+            <div class="px-3 py-2.5 border-b border-[#F0EFE9] mb-1.5">
+              <div class="flex items-center gap-2">
+                <span class="min-w-0 truncate text-sm font-semibold text-[#141413]" id="dropdown-nickname"></span>
+                <span id="dropdown-role" class="shrink-0 px-1.5 py-0.5 rounded-md bg-[#F4F3EE] text-[10px] font-medium text-[#6E6D68]"></span>
+              </div>
+              <p id="dropdown-email" class="text-xs text-[#6E6D68] truncate mt-0.5"></p>
             </div>
-            <button id="menu-go-account" type="button" class="no-scale w-full text-left px-3 py-2 rounded-xl text-xs text-charcoal-700 hover:bg-cream-50 flex items-center gap-2"><i data-lucide="user-cog" class="w-3.5 h-3.5"></i><span data-portal-copy="account">账号与安全</span></button>
-            <button id="menu-logout" type="button" class="no-scale w-full text-left px-3 py-2 rounded-xl text-xs font-semibold text-clay-700 hover:bg-clay-50 flex items-center gap-2"><i data-lucide="log-out" class="w-3.5 h-3.5"></i><span data-portal-copy="logout">退出登录</span></button>
+            <button data-action="account" id="menu-go-account" type="button" class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm text-[#141413] hover:bg-[#F4F3EE] transition-colors">
+              <svg class="w-4 h-4 text-[#6E6D68]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+              账号与安全
+            </button>
+            <button data-action="billing" id="menu-go-ledger" type="button" class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm text-[#141413] hover:bg-[#F4F3EE] transition-colors">
+              <svg class="w-4 h-4 text-[#6E6D68]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
+              透明账单
+            </button>
+            <div class="my-1.5 border-t border-[#F0EFE9]"></div>
+            <button data-action="logout" id="menu-logout" type="button" class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm text-[#B91C1C] hover:bg-[#FEF2F2] transition-colors">
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+              退出登录
+            </button>
           </div>
         </div>
       </div>
     </div>
   </header>
 
-  <!-- Main Layout -->
-  <main id="console-root" class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8"></main>
+  <div class="flex-1 max-w-[1380px] w-full mx-auto px-5 lg:px-8 py-6 flex flex-col lg:flex-row gap-6 items-stretch">
 
-  <!-- support-widget -->
-  <!-- Modal -->
-  <div id="modal-overlay" class="fixed inset-0 z-50 hidden bg-charcoal-950/45 backdrop-blur-sm flex items-center justify-center p-4">
-    <div id="modal-box" class="w-full max-w-md rounded-3xl bg-cream-50 border border-cream-300 shadow-2xl overflow-hidden fade-in max-h-[88vh] flex flex-col"></div>
+    <aside id="sidebar-user" class="w-full lg:w-[232px] shrink-0">
+      <div class="lg:sticky lg:top-[88px] lg:min-h-[calc(100vh-112px)] bg-white rounded-2xl border border-[#E8E6DF] p-3.5 flex flex-col justify-between shadow-[0_1px_2px_rgba(20,20,19,0.03)]">
+        <nav class="space-y-1" aria-label="用户控制台导航">
+          <button data-u-tab="overview" type="button" data-user-tab="overview" class="user-nav-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors bg-[#F4F3EE] text-[#0F766E]">
+            <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg>
+            账户总览
+          </button>
+          <button data-u-tab="ledger" type="button" data-user-tab="billing" class="user-nav-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors text-[#5A5954] hover:bg-[#FAF9F5] hover:text-[#141413]">
+            <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
+            透明账单
+          </button>
+          <button data-u-tab="keys" type="button" data-user-tab="keys" class="user-nav-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors text-[#5A5954] hover:bg-[#FAF9F5] hover:text-[#141413]">
+            <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>
+            设备与密钥
+          </button>
+          <button data-u-tab="tariffs" type="button" data-user-tab="pricing" class="user-nav-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors text-[#5A5954] hover:bg-[#FAF9F5] hover:text-[#141413]">
+            <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>
+            公开价目
+          </button>
+          <button data-u-tab="referral" type="button" data-user-tab="referral" class="user-nav-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors text-[#5A5954] hover:bg-[#FAF9F5] hover:text-[#141413]">
+            <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><polyline points="20 12 20 22 4 22 4 12"/><rect x="2" y="7" width="20" height="5"/><line x1="12" y1="22" x2="12" y2="7"/><path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z"/><path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"/></svg>
+            邀请返佣
+          </button>
+          <button data-u-tab="account" type="button" data-user-tab="account" class="user-nav-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors text-[#5A5954] hover:bg-[#FAF9F5] hover:text-[#141413]">
+            <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+            账号与安全
+          </button>
+        </nav>
+
+        <div class="mt-6 pt-4 border-t border-[#F0EFE9] space-y-2.5">
+          <div class="px-3 py-2 rounded-xl bg-[#FAF9F5] border border-[#ECEAE3] flex items-center justify-between">
+            <span class="inline-flex items-center gap-2 text-xs font-medium text-[#4A4945]">
+              <span class="w-2 h-2 rounded-full bg-[#10B981]"></span>
+              服务运行正常
+            </span>
+            <span class="text-[11px] text-[#8A8882]">在线</span>
+          </div>
+          <div class="grid grid-cols-1 gap-2">
+            <button data-action="download" id="u-download" type="button" class="w-full py-2 px-3 rounded-xl border border-[#E5E3DC] bg-white hover:bg-[#FAF9F5] text-xs font-medium text-[#141413] flex items-center justify-center gap-1.5 transition-colors">
+              <svg class="w-3.5 h-3.5 text-[#0F766E]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              下载桌面客户端
+            </button>
+            <button id="u-open-chat" type="button" class="w-full py-2 px-3 rounded-xl border border-[#E5E3DC] bg-white hover:bg-[#FAF9F5] text-xs font-medium text-[#141413] flex items-center justify-center gap-1.5 transition-colors">
+              <svg class="w-3.5 h-3.5 text-[#0F766E]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+              在线咨询
+            </button>
+          </div>
+          <button data-action="home" type="button" class="w-full text-center text-[11px] text-[#8A8882] hover:text-[#141413] pt-1 transition-colors">返回官网 onebridge.site ↗</button>
+        </div>
+      </div>
+    </aside>
+
+    <aside id="sidebar-admin" class="hidden w-full lg:w-[232px] shrink-0">
+      <div class="lg:sticky lg:top-[88px] lg:min-h-[calc(100vh-112px)] bg-white rounded-2xl border border-[#E8E6DF] p-3.5 flex flex-col justify-between shadow-[0_1px_2px_rgba(20,20,19,0.03)]">
+        <div>
+          <div class="px-3 py-2 mb-3 rounded-xl bg-[#FDF6F3] border border-[#F3DDD4] flex items-center gap-2 text-xs font-semibold text-[#B8593A]">
+            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+            管理员运营视图
+          </div>
+          <nav class="space-y-1" aria-label="管理员控制台导航">
+            <button data-a-tab="chats" type="button" data-admin-tab="support" class="admin-nav-btn w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors bg-[#F4F3EE] text-[#141413]">
+              <span class="flex items-center gap-2.5">
+                <svg class="w-4 h-4 text-[#D97757]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+                客户咨询会话
+              </span>
+              <span id="admin-unread-badge" hidden class="px-1.5 py-0.5 rounded-full bg-[#D97757] text-white text-[10px] font-semibold"></span>
+            </button>
+            <button data-a-tab="prices" type="button" data-admin-tab="admin-pricing" class="admin-nav-btn w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors text-[#5A5954] hover:bg-[#FAF9F5] hover:text-[#141413]">
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>
+              价目表管理与发布
+            </button>
+            <button data-a-tab="notices" type="button" data-admin-tab="announcements" class="admin-nav-btn w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors text-[#5A5954] hover:bg-[#FAF9F5] hover:text-[#141413]">
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+              公告管理
+            </button>
+            <button data-a-tab="codes" type="button" data-admin-tab="codes" class="admin-nav-btn w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors text-[#5A5954] hover:bg-[#FAF9F5] hover:text-[#141413]">
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg>
+              兑换码与优惠码
+            </button>
+            <button data-a-tab="profit" type="button" data-admin-tab="revenue" class="admin-nav-btn w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors text-[#5A5954] hover:bg-[#FAF9F5] hover:text-[#141413]">
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg>
+              营收与毛利
+            </button>
+          </nav>
+        </div>
+
+        <div class="mt-6 pt-4 border-t border-[#F0EFE9] space-y-2.5">
+          <div class="px-3 py-2 rounded-xl bg-[#FAF9F5] border border-[#ECEAE3] flex items-center justify-between">
+            <span class="inline-flex items-center gap-2 text-xs font-medium text-[#4A4945]">
+              <span class="w-2 h-2 rounded-full bg-[#10B981]"></span>
+              网关集群正常
+            </span>
+          </div>
+          <a href="/admin/accounts" target="_blank" rel="noopener noreferrer" class="w-full py-2.5 px-3 rounded-xl border border-[#E5E3DC] bg-[#FAF9F5] hover:bg-[#F0EFE9] text-xs font-medium text-[#141413] flex items-center justify-between transition-colors">
+            <span class="flex items-center gap-1.5">
+              <svg class="w-3.5 h-3.5 text-[#6E6D68]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+              高级运维后台
+            </span>
+            <span class="text-[#8A8882]">↗</span>
+          </a>
+        </div>
+      </div>
+    </aside>
+
+    <main id="main-content" class="flex-1 min-w-0">
+
+      <section id="view-overview" class="user-view space-y-6">
+
+        <div class="grid grid-cols-1 xl:grid-cols-12 gap-5">
+
+          <div class="xl:col-span-6 balance-dark rounded-2xl p-6 text-white flex flex-col justify-between min-h-[192px] shadow-sm">
+            <div class="flex items-start justify-between gap-3">
+              <div>
+                <p class="text-xs text-white/65 font-medium">可用余额（人民币）</p>
+                <p id="overview-balance" class="font-mono-num text-4xl font-semibold tracking-tight mt-2"></p>
+              </div>
+              <span class="px-2.5 py-1 rounded-full bg-[#D97757]/20 border border-[#D97757]/35 text-[#F4B6A1] text-[11px] font-medium">余额永久有效</span>
+              <button hidden id="u-trial" class="text-xs text-white" data-action="trial">领取体验金</button>
+            </div>
+            <div class="mt-5 flex flex-wrap items-center gap-2.5">
+              <button data-action="recharge" id="u-btn-topup" type="button" class="px-4 py-2 rounded-xl bg-[#0F766E] hover:bg-[#0D9488] text-white text-xs font-medium transition-colors">微信 / 支付宝扫码充值</button>
+              <button data-action="redeem" id="u-redeem" type="button" class="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-white/90 text-xs font-medium transition-colors">兑换充值码</button>
+            </div>
+          </div>
+
+          <div class="xl:col-span-3 bg-white rounded-2xl border border-[#E8E6DF] p-6 flex flex-col justify-between min-h-[192px]">
+            <div>
+              <p class="text-xs text-[#6E6D68] font-medium">本月实付消费</p>
+              <p id="month-spent" class="font-mono-num text-3xl font-semibold text-[#141413] mt-2"></p>
+            </div>
+            <div class="pt-4 border-t border-[#F4F3EE] space-y-1">
+              <p id="monthly-calls" class="text-xs text-[#6E6D68]"></p>
+              <p id="saved" class="text-xs text-[#0F766E] font-medium"></p>
+            </div>
+          </div>
+
+          <div class="xl:col-span-3 bg-white rounded-2xl border border-[#E8E6DF] p-6 flex flex-col justify-between min-h-[192px]">
+            <div>
+              <p class="text-xs text-[#6E6D68] font-medium">可转入的返佣</p>
+              <p id="overview-referral" class="font-mono-num text-3xl font-semibold text-[#D97757] mt-2"></p>
+            </div>
+            <div class="pt-4 border-t border-[#F4F3EE] flex items-center justify-between">
+              <span id="invite-count" class="text-xs text-[#6E6D68]"></span>
+              <button data-action="referral" type="button" class="text-xs font-medium text-[#0F766E] hover:underline">去转入 →</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 xl:grid-cols-12 gap-5">
+
+          <div class="xl:col-span-7 bg-white rounded-2xl border border-[#E8E6DF] p-6">
+            <div class="flex items-center justify-between gap-4 mb-5">
+              <div>
+                <h2 class="text-base font-semibold text-[#141413]">开发工具接入状态</h2>
+                <p class="text-xs text-[#6E6D68] mt-0.5">一个 API 密钥即可通用于以下三款开发工具，随时可新建或吊销</p>
+              </div>
+              <button data-action="new-key" type="button" class="shrink-0 px-3.5 py-1.5 rounded-xl bg-[#FAF9F5] hover:bg-[#F0EFE9] border border-[#E5E3DC] text-xs font-medium text-[#141413] transition-colors">+ 新建密钥</button>
+            </div>
+            <div id="tools-list" class="space-y-3">
+
+            </div>
+          </div>
+
+          <div class="xl:col-span-5 bg-white rounded-2xl border border-[#E8E6DF] p-6 flex flex-col justify-between">
+            <div>
+              <div class="flex items-center justify-between mb-5">
+                <h2 class="text-base font-semibold text-[#141413]">最近账户动态</h2>
+                <button data-action="billing" type="button" class="text-xs font-medium text-[#0F766E] hover:underline">全部账单 →</button>
+              </div>
+              <div id="activity-list" class="text-sm text-[#6E6D68] divide-y divide-[#F4F3EE]">
+
+              </div>
+            </div>
+            <div class="mt-4 pt-4 border-t border-[#F4F3EE] flex items-center justify-between text-xs text-[#6E6D68]">
+              <span>单笔实付满 ¥500 支持在线开具电子发票</span>
+              <button data-action="billing" type="button" class="text-[#0F766E] font-medium hover:underline">开票管理</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="view-billing" class="user-view hidden space-y-6">
+
+        <div class="grid grid-cols-1 xl:grid-cols-12 gap-5">
+
+          <div class="xl:col-span-7 bg-white rounded-2xl border border-[#E8E6DF] p-6">
+            <div class="flex items-center justify-between gap-3 mb-4">
+              <div>
+                <h2 class="text-base font-semibold text-[#141413]">充值订单与电子发票</h2>
+                <p class="text-xs text-[#6E6D68] mt-0.5">单笔实付满 ¥500 可在线自助申请增值税电子普通发票</p>
+              </div>
+              <button data-action="recharge" type="button" class="shrink-0 px-3 py-1.5 rounded-xl bg-[#0F766E] hover:bg-[#0D9488] text-white text-xs font-medium transition-colors">去充值</button>
+            </div>
+            <div id="order-list" class="text-sm text-[#6E6D68] max-h-64 overflow-y-auto divide-y divide-[#F4F3EE]">
+
+            </div>
+          </div>
+
+          <div class="xl:col-span-5 bg-white rounded-2xl border border-[#E8E6DF] p-6">
+            <div class="flex items-center justify-between gap-3 mb-4">
+              <div>
+                <h2 class="text-base font-semibold text-[#141413]">兑换码入账</h2>
+                <p class="text-xs text-[#6E6D68] mt-0.5">体验码、企业充卡与补偿码实时到账</p>
+              </div>
+              <button data-action="redeem" type="button" class="shrink-0 px-3 py-1.5 rounded-xl border border-[#E5E3DC] bg-[#FAF9F5] hover:bg-[#F0EFE9] text-xs font-medium text-[#141413] transition-colors">兑换充值码</button>
+            </div>
+            <div id="redeem-history-list" class="max-h-64 overflow-y-auto divide-y divide-[#F4F3EE]">
+
+            </div>
+          </div>
+        </div>
+
+        <div class="bg-white rounded-2xl border border-[#E8E6DF] p-6">
+          <div class="flex flex-wrap items-center justify-between gap-4 mb-5">
+            <div>
+              <h2 class="text-base font-semibold text-[#141413]">逐笔消费明细</h2>
+              <p class="text-xs text-[#6E6D68] mt-0.5">按实际 Token 用量透明结算，完整展示输入、缓存读取与输出消耗</p>
+            </div>
+            <div class="flex items-center gap-2.5">
+              <select id="billing-model-filter" class="max-w-[200px] h-9 rounded-xl border border-[#E5E3DC] bg-[#FAF9F5] px-3 text-xs font-medium text-[#141413] focus:outline-none focus:border-[#0F766E]">
+                <option value="all">全部模型</option>
+
+              </select>
+              <button data-action="export" id="u-export" type="button" class="shrink-0 whitespace-nowrap h-9 px-3.5 rounded-xl border border-[#E5E3DC] bg-white hover:bg-[#FAF9F5] text-xs font-medium text-[#141413] flex items-center gap-1.5 transition-colors">
+                <svg class="w-3.5 h-3.5 text-[#6E6D68]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                导出 CSV
+              </button>
+            </div>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+              <thead>
+                <tr class="border-b border-[#ECEAE3] text-xs text-[#6E6D68]">
+                  <th class="py-2.5 pr-4 font-medium">调用时间</th>
+                  <th class="py-2.5 px-4 font-medium">工具与模型</th>
+                  <th class="py-2.5 px-4 font-medium text-right">输入 / 缓存读取 / 输出</th>
+                  <th class="py-2.5 px-4 font-medium text-right">实付费用</th>
+                  <th class="py-2.5 pl-4 font-medium text-right">结算状态</th>
+                </tr>
+              </thead>
+              <tbody id="usage-table-body" class="divide-y divide-[#F4F3EE] text-sm"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="bg-white rounded-2xl border border-[#E8E6DF] p-6">
+          <div class="flex items-center justify-between mb-4">
+            <div>
+              <h2 class="text-base font-semibold text-[#141413]">近 7 日消耗与缓存节省趋势</h2>
+              <p class="text-xs text-[#6E6D68] mt-0.5">源自实时账单汇总 · 单位：人民币（元）</p>
+            </div>
+            <div class="flex items-center gap-4 text-xs text-[#6E6D68]">
+              <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm bg-[#141413]"></span>实付消耗</span>
+              <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm bg-[#0F766E]"></span>缓存节省</span>
+            </div>
+          </div>
+          <div class="relative h-64">
+            <canvas id="billingTrendChart"></canvas>
+          </div>
+        </div>
+      </section>
+
+      <section id="view-keys" class="user-view hidden space-y-6">
+        <div class="bg-white rounded-2xl border border-[#E8E6DF] p-6">
+          <div class="flex flex-wrap items-center justify-between gap-4 pb-5 border-b border-[#F0EFE9]">
+            <div>
+              <h2 class="text-lg font-semibold text-[#141413]">设备与 API 密钥管理</h2>
+              <p class="text-xs text-[#6E6D68] mt-1">支持为每台设备独立创建通用密钥（兼容 Claude Code、Codex 与 WorkBuddy），随时轮换或吊销，互不影响。</p>
+            </div>
+            <button data-action="new-key" id="u-btn-newkey-2" type="button" class="px-4 py-2 rounded-xl bg-[#0F766E] hover:bg-[#0D9488] text-white text-xs font-medium flex items-center gap-1.5 shadow-sm transition-colors">
+              <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+              新建 API 密钥
+            </button>
+          </div>
+          <div class="overflow-x-auto mt-2">
+            <table class="w-full text-left border-collapse">
+              <thead>
+                <tr class="border-b border-[#ECEAE3] text-xs text-[#6E6D68]">
+                  <th class="py-3 pr-4 font-medium">设备 / 用途名称</th>
+                  <th class="py-3 px-4 font-medium">密钥前缀</th>
+                  <th class="py-3 px-4 font-medium">创建时间</th>
+                  <th class="py-3 px-4 font-medium">最近活跃</th>
+                  <th class="py-3 pl-4 font-medium text-right">操作</th>
+                </tr>
+              </thead>
+              <tbody id="keys-table-body" class="divide-y divide-[#F4F3EE] text-sm"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section id="view-pricing" class="user-view hidden space-y-6">
+        <div class="bg-white rounded-2xl border border-[#E8E6DF] p-6">
+          <div class="flex flex-wrap items-start justify-between gap-4 pb-5 border-b border-[#F0EFE9]">
+            <div>
+              <h2 class="text-lg font-semibold text-[#141413]">官方公开价目表</h2>
+              <p class="text-xs text-[#6E6D68] mt-1">按实际 Token 用量透明计费，单一人民币单价，无月费门槛、余额永久有效。</p>
+            </div>
+            <span class="px-3 py-1 rounded-full bg-[#F0FDFA] border border-[#CCFBF1] text-[#0F766E] text-xs font-medium">单位：元 / 百万 Token</span>
+          </div>
+
+          <div id="price-filters" class="flex flex-wrap items-center gap-2 mt-5 mb-4">
+
+          </div>
+
+          <div class="overflow-x-auto">
+            <table class="w-full table-fixed text-left border-collapse min-w-[680px]">
+              <colgroup>
+                <col class="w-[26%]" />
+                <col class="w-[15%]" />
+                <col class="w-[14%]" />
+                <col class="w-[15%]" />
+                <col class="w-[14%]" />
+                <col class="w-[16%]" />
+              </colgroup>
+              <thead>
+                <tr class="border-b border-[#ECEAE3] text-xs text-[#6E6D68]">
+                  <th class="py-3 pr-3 font-medium">模型名称</th>
+                  <th class="py-3 px-3 font-medium">所属系列</th>
+                  <th class="py-3 px-3 font-medium text-right">输入 (¥/1M)</th>
+                  <th class="py-3 px-3 font-medium text-right">缓存读取 (¥/1M)</th>
+                  <th class="py-3 px-3 font-medium text-right">输出 (¥/1M)</th>
+                  <th class="py-3 pl-3 font-medium text-right">适用工具</th>
+                </tr>
+              </thead>
+              <tbody id="console-pricing-body" class="divide-y divide-[#F4F3EE] text-sm"></tbody>
+            </table>
+          </div>
+          <div id="price-pages" hidden class="mt-4 flex justify-end items-center gap-3 text-xs text-[#6E6D68]"></div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div class="bg-white rounded-2xl border border-[#E8E6DF] p-5">
+            <h3 class="text-sm font-semibold text-[#141413]">单一透明人民币单价</h3>
+            <p class="text-xs text-[#6E6D68] leading-relaxed mt-1.5">每个在售模型仅保留唯一公开单价，按实际 Token 实时扣费，无汇率差、无隐藏加价。</p>
+          </div>
+          <div class="bg-white rounded-2xl border border-[#E8E6DF] p-5">
+            <h3 class="text-sm font-semibold text-[#141413]">粘性缓存自动省费</h3>
+            <p class="text-xs text-[#6E6D68] leading-relaxed mt-1.5">多轮代码对话自动优先命中缓存，缓存读取价格低至常规输入的 10%，控制台逐笔可查。</p>
+          </div>
+          <div class="bg-white rounded-2xl border border-[#E8E6DF] p-5">
+            <h3 class="text-sm font-semibold text-[#141413]">在线开具电子发票</h3>
+            <p class="text-xs text-[#6E6D68] leading-relaxed mt-1.5">单笔实付满 ¥500 即可在「透明账单」一键申请电子发票，支持企业抬头与随时下载。</p>
+          </div>
+        </div>
+      </section>
+
+      <section id="view-referral" class="user-view hidden space-y-6">
+        <div class="bg-white rounded-2xl border border-[#E8E6DF] p-6 space-y-5">
+          <div>
+            <h2 class="text-lg font-semibold text-[#141413]">邀请好友共同使用 OneBridge</h2>
+            <p class="text-xs text-[#6E6D68] mt-1">好友通过你的专属主站链接注册并完成充值，你可获得每笔充值实付金额 10% 的永久返佣。</p>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div class="p-5 rounded-2xl bg-[#FAF9F5] border border-[#ECEAE3] flex items-center justify-between gap-4">
+              <div>
+                <p class="text-xs text-[#6E6D68] font-medium">已邀请开发者</p>
+                <p id="referral-count" class="font-mono-num text-3xl font-semibold text-[#141413] mt-1.5"></p>
+              </div>
+              <div class="text-right">
+                <p class="text-xs text-[#6E6D68]">累计返佣</p>
+                <p id="referral-earned" class="font-mono-num text-sm font-semibold text-[#141413] mt-1"></p>
+              </div>
+            </div>
+            <div class="p-5 rounded-2xl bg-[#FAF9F5] border border-[#ECEAE3] flex items-center justify-between gap-4">
+              <div>
+                <p class="text-xs text-[#6E6D68] font-medium">可转入的返佣</p>
+                <p id="referral-available" class="font-mono-num text-3xl font-semibold text-[#D97757] mt-1.5"></p>
+              </div>
+              <button data-action="transfer" id="transfer-commission" type="button" class="shrink-0 px-4 py-2 rounded-xl bg-white hover:bg-[#F4F3EE] border border-[#DFDDD4] text-xs font-medium text-[#141413] shadow-sm transition-colors">转入我的可用余额</button>
+            </div>
+          </div>
+
+          <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+            <div class="flex-1 px-4 py-2.5 rounded-xl bg-[#FAF9F5] border border-[#E5E3DC] font-mono-num text-sm text-[#141413] truncate" id="referral-url-text"></div>
+            <button data-action="copy" type="button" class="shrink-0 px-5 py-2.5 rounded-xl bg-[#0F766E] hover:bg-[#0D9488] text-white text-xs font-medium transition-colors">复制邀请链接</button>
+          </div>
+            <p id="commission-info" class="text-xs text-[#6E6D68]" hidden></p>
+        </div>
+
+        <div class="grid grid-cols-1 xl:grid-cols-12 gap-5">
+          <div class="xl:col-span-5 bg-white rounded-2xl border border-[#E8E6DF] p-6">
+            <h3 class="text-base font-semibold text-[#141413] mb-4">返佣规则说明</h3>
+            <ol class="space-y-3 text-xs text-[#5A5954] leading-relaxed">
+              <li class="flex gap-2.5"><span class="w-5 h-5 rounded-full bg-[#F4F3EE] text-[#141413] font-semibold flex items-center justify-center shrink-0">1</span><span>好友点击你的专属主站链接注册，即自动绑定邀请关系，双方均可正常领取新用户福利。</span></li>
+              <li class="flex gap-2.5"><span class="w-5 h-5 rounded-full bg-[#F4F3EE] text-[#141413] font-semibold flex items-center justify-center shrink-0">2</span><span>好友每次完成微信或支付宝充值，系统按实付金额的 <strong class="text-[#141413]">10%</strong> 自动结算返佣至你的账户。</span></li>
+              <li class="flex gap-2.5"><span class="w-5 h-5 rounded-full bg-[#F4F3EE] text-[#141413] font-semibold flex items-center justify-center shrink-0">3</span><span>返佣满 ¥10 即可一键转入个人「可用余额」，直接用于模型调用，实时到账。</span></li>
+            </ol>
+          </div>
+          <div class="xl:col-span-7 bg-white rounded-2xl border border-[#E8E6DF] p-6">
+            <h3 class="text-base font-semibold text-[#141413] mb-4">邀请明细</h3>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left border-collapse">
+                <thead>
+                  <tr class="border-b border-[#ECEAE3] text-xs text-[#6E6D68]">
+                    <th class="py-2.5 pr-3 font-medium">好友账号</th>
+                    <th class="py-2.5 px-3 font-medium">注册日期</th>
+                    <th class="py-2.5 px-3 font-medium">当前状态</th>
+                    <th class="py-2.5 pl-3 font-medium text-right">已产生返佣</th>
+                  </tr>
+                </thead>
+                <tbody id="invites" class="divide-y divide-[#F4F3EE] text-sm">
+
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="view-account" class="user-view hidden space-y-6">
+
+        <div class="bg-white rounded-2xl border border-[#E8E6DF] p-6">
+          <div class="flex flex-wrap items-center justify-between gap-4">
+            <div class="flex items-center gap-4">
+              <div role="button" tabindex="0" aria-label="更换头像" id="profile-avatar" class="cursor-pointer overflow-hidden w-14 h-14 rounded-2xl bg-[#141413] text-white text-xl font-semibold flex items-center justify-center shrink-0"></div>
+              <input type="file" hidden id="avatar-file" accept="image/png,image/jpeg,image/webp">
+              <div>
+                <div class="flex items-center gap-2">
+                  <h2 class="text-lg font-semibold text-[#141413]" id="profile-nickname"></h2>
+                  <span id="profile-status" class="px-2 py-0.5 rounded-full bg-[#ECFDF5] text-[#047857] text-[11px] font-medium"></span>
+                  <span id="profile-role" class="px-2 py-0.5 rounded-full bg-[#F4F3EE] text-[#6E6D68] text-[11px] font-medium"></span>
+                </div>
+                <p id="profile-email" class="break-words text-sm text-[#6E6D68] mt-0.5"></p>
+                <p id="profile-date" class="text-xs text-[#8A8882] mt-1"></p>
+              </div>
+            </div>
+            <button data-action="edit" type="button" class="px-4 py-2 rounded-xl border border-[#E5E3DC] bg-[#FAF9F5] hover:bg-[#F0EFE9] text-xs font-medium text-[#141413] transition-colors">编辑资料</button>
+          </div>
+        </div>
+
+        <div class="bg-white rounded-2xl border border-[#E8E6DF] p-6">
+          <h3 class="text-base font-semibold text-[#141413] mb-1">登录方式与会话安全</h3>
+          <p class="text-xs text-[#6E6D68] mb-5">管理关联的第三方快捷登录与当前浏览器会话状态</p>
+          <div class="divide-y divide-[#F0EFE9]">
+
+            <div class="py-4 flex items-center justify-between gap-4">
+              <div class="flex items-center gap-3.5 min-w-0">
+                <span class="w-9 h-9 rounded-xl bg-[#FAF9F5] border border-[#ECEAE3] flex items-center justify-center shrink-0 text-sm font-bold text-[#141413]">G</span>
+                <div class="min-w-0">
+                  <div class="flex items-center gap-2">
+                    <span class="text-sm font-medium text-[#141413]">Google 账号</span>
+                    <span id="google-status-pill" class="px-2 py-0.5 rounded-full bg-[#ECFDF5] text-[#047857] text-[11px] font-medium"></span>
+                  </div>
+                  <p id="google-note" class="text-xs text-[#6E6D68] truncate mt-0.5"></p>
+                </div>
+              </div>
+              <button data-action="google" id="google-bind-btn" type="button" class="shrink-0 px-3.5 py-1.5 rounded-xl border border-[#E5E3DC] text-xs font-medium text-[#6E6D68] hover:text-[#141413] hover:bg-[#FAF9F5] transition-colors"></button>
+            </div>
+
+            <div class="py-4 flex items-center justify-between gap-4">
+              <div class="flex items-center gap-3.5 min-w-0">
+                <span class="w-9 h-9 rounded-xl bg-[#FAF9F5] border border-[#ECEAE3] flex items-center justify-center shrink-0">
+                  <svg class="w-4 h-4 text-[#141413]" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0 0 24 12c0-6.63-5.37-12-12-12z"/></svg>
+                </span>
+                <div class="min-w-0">
+                  <div class="flex items-center gap-2">
+                    <span class="text-sm font-medium text-[#141413]">GitHub 账号</span>
+                    <span id="github-status-pill" class="px-2 py-0.5 rounded-full bg-[#F4F3EE] text-[#6E6D68] text-[11px] font-medium"></span>
+                  </div>
+                  <p id="github-note" class="text-xs text-[#6E6D68] mt-0.5"></p>
+                </div>
+              </div>
+              <button data-action="github" id="github-bind-btn" type="button" class="shrink-0 px-3.5 py-1.5 rounded-xl border border-[#0F766E]/30 bg-[#F0FDFA] hover:bg-[#CCFBF1] text-[#0F766E] text-xs font-medium transition-colors"></button>
+            </div>
+
+            <div class="py-4 flex items-center justify-between gap-4">
+              <div class="min-w-0">
+                <p class="text-sm font-medium text-[#141413]">当前网页登录会话</p>
+                <p class="text-xs text-[#6E6D68] mt-0.5">30 天滑动续期；连续 30 天未访问或主动退出后需重新登录</p>
+              </div>
+              <button data-action="logout" type="button" class="shrink-0 px-3.5 py-1.5 rounded-xl border border-[#FECACA] bg-[#FEF2F2] hover:bg-[#FEE2E2] text-[#B91C1C] text-xs font-medium transition-colors">退出登录</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="bg-white rounded-2xl border border-[#E8E6DF] p-6">
+          <div class="flex items-center justify-between gap-4 pb-5 border-b border-[#F0EFE9]">
+            <div>
+              <h3 class="text-base font-semibold text-[#141413]">低余额邮件提醒</h3>
+              <p class="text-xs text-[#6E6D68] mt-0.5">当可用余额低于设定阈值时，自动向你的登录邮箱发送提醒邮件，避免编程中断</p>
+            </div>
+            <button data-action="toggle" id="low-balance-switch" type="button" role="switch" aria-checked="true" class="ob-switch" aria-label="开启低余额提醒">
+              <span class="ob-switch-thumb"></span>
+            </button>
+          </div>
+          <div id="low-balance-config" class="pt-5 flex flex-wrap items-center justify-between gap-4">
+            <div class="flex items-center gap-3">
+              <label for="threshold-input" class="text-sm text-[#4A4945] font-medium shrink-0">预警阈值</label>
+              <div class="relative w-36">
+                <span class="absolute left-3.5 top-1/2 -translate-y-1/2 text-sm text-[#6E6D68] font-mono-num">¥</span>
+                <input required id="threshold-input" max="999999999.99" type="number" min="0.01" step="0.01" name="threshold" placeholder="50.00" value="50.00" class="ob-input pl-8 font-mono-num" />
+              </div>
+              <span class="text-xs text-[#8A8882]">低于此金额触发提醒</span>
+            </div>
+            <button data-action="alert" type="button" class="px-4 py-2 rounded-xl bg-[#0F766E] hover:bg-[#0D9488] text-white text-xs font-medium transition-colors">保存提醒设置</button>
+          </div>
+        </div>
+      <section id="managed-content" hidden></section>
+    </main>
   </div>
 
-  <!-- Toast -->
-  <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+  <div role="dialog" aria-modal="true" id="redeem-modal" class="hidden fixed inset-0 z-50 bg-black/35 backdrop-blur-[2px] flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl border border-[#E8E6DF] shadow-2xl w-full max-w-md overflow-hidden">
+      <div class="px-6 py-4 border-b border-[#F0EFE9] flex items-center justify-between">
+        <h3 class="text-base font-semibold text-[#141413]">兑换充值码</h3>
+        <button data-action="close" type="button" class="w-8 h-8 rounded-lg hover:bg-[#F4F3EE] text-[#6E6D68] hover:text-[#141413] flex items-center justify-center transition-colors" aria-label="关闭">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <form id="redemption-form" class="p-6 space-y-4">
+        <p class="text-xs text-[#6E6D68] leading-relaxed">输入活动体验码、企业充卡或补偿兑换码，核销后对应人民币额度将立即计入你的可用余额。</p>
+        <div>
+          <label for="redeem-code-input" class="block text-xs font-medium text-[#4A4945] mb-1.5">兑换码</label>
+          <input name="code" maxlength="32" autocomplete="off" spellcheck="false" id="redeem-code-input" aria-label="兑换码" type="text" placeholder="例如：OB-2026-8888" class="ob-input font-mono-num uppercase" required />
+        </div>
+          <p id="redeem-note" role="status" class="empty:hidden text-sm text-[#D97757]"></p>
+        <div class="pt-2 flex items-center justify-end gap-2.5">
+          <button data-action="close" type="button" class="px-4 py-2 rounded-xl border border-[#E5E3DC] bg-white hover:bg-[#FAF9F5] text-xs font-medium text-[#5A5954] transition-colors">取消</button>
+          <button type="submit" class="px-4 py-2 rounded-xl bg-[#0F766E] hover:bg-[#0D9488] text-white text-xs font-medium transition-colors">确认兑换</button>
+        </div>
+      </form>
+    </div>
+  </div>
+  <div role="dialog" aria-modal="true" id="recharge-modal" class="hidden fixed inset-0 z-50 bg-black/35 backdrop-blur-[2px] flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl border border-[#E8E6DF] shadow-2xl w-full max-w-md overflow-hidden">
+      <div class="px-6 py-4 border-b border-[#F0EFE9] flex items-center justify-between">
+        <h3 class="text-base font-semibold text-[#141413]">扫码充值</h3>
+        <button data-action="close" type="button" class="w-8 h-8 rounded-lg hover:bg-[#F4F3EE] text-[#6E6D68] hover:text-[#141413] flex items-center justify-center transition-colors" aria-label="关闭">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="p-6 space-y-4">
+        <div id="payment-methods" class="flex items-center gap-2 text-sm" hidden></div>
+        <div id="tier-list" class="grid grid-cols-2 gap-2.5">
+          <button data-fen="5000" type="button" class="tier-btn p-3 rounded-xl border border-[#E5E3DC] bg-[#FAF9F5] text-left hover:border-[#0F766E] transition-colors">
+            <p class="font-mono-num text-base font-semibold text-[#141413]">¥50</p>
+            <p class="text-[11px] text-[#6E6D68]">轻量体验</p>
+          </button>
+          <button data-fen="10000" type="button" class="tier-btn p-3 rounded-xl border border-[#E5E3DC] bg-[#FAF9F5] text-left hover:border-[#0F766E] transition-colors">
+            <p class="font-mono-num text-base font-semibold text-[#141413]">¥100</p>
+            <p class="text-[11px] text-[#6E6D68]">个人常用</p>
+          </button>
+          <button data-fen="50000" type="button" class="tier-btn p-3 rounded-xl border-2 border-[#0F766E] bg-[#F0FDFA] text-left transition-colors">
+            <div class="flex items-center justify-between"><p class="font-mono-num text-base font-semibold text-[#0F766E]">¥500</p><span class="text-[10px] px-1.5 py-0.5 rounded bg-[#0F766E] text-white">可开票</span></div>
+            <p class="text-[11px] text-[#0F766E]/80">支持在线电子发票</p>
+          </button>
+          <button data-fen="100000" type="button" class="tier-btn p-3 rounded-xl border border-[#E5E3DC] bg-[#FAF9F5] text-left hover:border-[#0F766E] transition-colors">
+            <div class="flex items-center justify-between"><p class="font-mono-num text-base font-semibold text-[#141413]">¥1,000</p><span class="text-[10px] px-1.5 py-0.5 rounded bg-[#F4F3EE] text-[#6E6D68]">可开票</span></div>
+            <p class="text-[11px] text-[#6E6D68]">团队 / 重度研发</p>
+          </button>
+        </div>
+        <div id="coupon-area" hidden></div>
+        <div class="pt-2 border-t border-[#F0EFE9] flex items-center justify-between text-xs">
+          <span class="text-[#6E6D68]">手头有活动兑换码或企业充卡？</span>
+          <button data-action="redeem" type="button" class="text-[#0F766E] font-medium hover:underline">使用兑换码 →</button>
+        </div>
+        <div class="flex items-center justify-end gap-2.5 pt-1">
+          <button data-action="close" type="button" class="px-4 py-2 rounded-xl border border-[#E5E3DC] text-xs font-medium text-[#5A5954] hover:bg-[#FAF9F5]">取消</button>
+          <button id="m-pay" type="button" class="px-4 py-2 rounded-xl bg-[#0F766E] hover:bg-[#0D9488] text-white text-xs font-medium">立即生成收款码</button>
+        </div>
+      </div>
+    </div>
+  </div>
 
-  <script src="./commerce.js" defer></script><script src="./operator-commerce.js" defer></script><script src="./management.js" defer></script><script src="./console.js" defer></script>
+  <div role="dialog" aria-modal="true" id="edit-profile-modal" class="hidden fixed inset-0 z-50 bg-black/35 backdrop-blur-[2px] flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl border border-[#E8E6DF] shadow-2xl w-full max-w-md overflow-hidden">
+      <div class="px-6 py-4 border-b border-[#F0EFE9] flex items-center justify-between">
+        <h3 class="text-base font-semibold text-[#141413]">编辑个人资料</h3>
+        <button data-action="close" type="button" class="w-8 h-8 rounded-lg hover:bg-[#F4F3EE] text-[#6E6D68] hover:text-[#141413] flex items-center justify-center transition-colors" aria-label="关闭">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <form id="profile-form" class="p-6 space-y-4">
+        <div>
+          <label for="edit-nickname-input" class="block text-xs font-medium text-[#4A4945] mb-1.5">显示昵称</label>
+          <input id="edit-nickname-input" type="text" name="nickname" placeholder="请输入昵称" maxlength="64" class="ob-input" required />
+        </div>
+        <div class="pt-2 flex items-center justify-end gap-2.5">
+          <button data-action="close" type="button" class="px-4 py-2 rounded-xl border border-[#E5E3DC] text-xs font-medium text-[#5A5954] hover:bg-[#FAF9F5]">取消</button>
+          <button type="submit" class="px-4 py-2 rounded-xl bg-[#0F766E] hover:bg-[#0D9488] text-white text-xs font-medium">保存资料</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="chat-drawer" class="hidden fixed inset-y-0 right-0 z-50 w-full max-w-sm bg-white border-l border-[#E8E6DF] shadow-2xl flex flex-col">
+    <div class="px-5 py-4 bg-[#141413] text-white flex items-center justify-between">
+      <div>
+        <div class="flex items-center gap-2">
+          <span class="w-2 h-2 rounded-full bg-[#10B981]"></span>
+          <h3 class="text-sm font-semibold">OneBridge 在线咨询</h3>
+        </div>
+        <p class="text-xs text-white/75 mt-1">官方技术支持 · <a href="mailto:superagi.ai@gmail.com" class="hover:underline text-white/90">superagi.ai@gmail.com</a></p>
+      </div>
+      <button id="chat-close" type="button" class="w-8 h-8 rounded-lg hover:bg-white/10 text-white/75 hover:text-white flex items-center justify-center transition-colors" aria-label="关闭在线咨询">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+    <div id="chat-messages" class="flex-1 p-4 space-y-3 overflow-y-auto bg-[#FAF9F5]">
+      <div class="bg-white border border-[#ECEAE3] rounded-2xl rounded-tl-sm px-3.5 py-2.5 text-xs text-[#141413] leading-relaxed max-w-[85%]">
+        你好！关于工具接入、充值开票或模型计费有任何问题，都可以直接在这里咨询。
+      </div>
+    </div>
+    <div id="chat-quick" class="px-4 flex flex-wrap gap-2"></div>
+    <form id="chat-form" class="p-3.5 border-t border-[#ECEAE3] bg-white flex items-center gap-2">
+      <input maxlength="2000" required id="chat-input" type="text" placeholder="输入你的问题…" class="ob-input flex-1 py-2" />
+      <button type="submit" class="shrink-0 px-3.5 py-2 rounded-xl bg-[#0F766E] hover:bg-[#0D9488] text-white text-xs font-medium transition-colors">发送</button>
+    </form>
+  </div>
+
+  <div role="status" id="toast" class="hidden fixed bottom-6 left-1/2 -translate-x-1/2 z-[60] px-4 py-2.5 rounded-xl bg-[#141413] text-white text-xs font-medium shadow-xl"></div>
+  <div id="modal-overlay" class="hidden fixed inset-0 z-50 bg-black/35 backdrop-blur-[2px] flex items-center justify-center p-4" role="dialog" aria-modal="true">
+    <div id="modal-box" class="bg-white rounded-2xl border border-[#E8E6DF] shadow-2xl w-full max-w-md overflow-y-auto max-h-[90vh]"></div>
+  </div>
+  <script src="./commerce.js" defer></script>
+  <script src="./operator-commerce.js" defer></script>
+  <script src="./management.js" defer></script>
+  <script src="./console.js" defer></script>
 </body>
 </html>

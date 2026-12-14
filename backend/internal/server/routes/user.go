@@ -32,6 +32,7 @@ func RegisterUserRoutes(
 		client.GET("/devices", b.List)
 		client.GET("/api-keys", b.ListAPIKeys)
 		client.POST("/api-keys", b.IssueAPIKey)
+		client.POST("/api-keys/:binding_id/rotate", b.RotateAPIKey)
 		client.GET("/account/profile", h.User.AccountProfile)
 		client.PUT("/account/profile", h.User.SaveAccountProfile)
 		client.GET("/account/balance-alert", b.BalanceAlert)

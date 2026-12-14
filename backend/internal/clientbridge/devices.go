@@ -28,6 +28,8 @@ type BoundDevice struct {
 	Origin string `json:"gateway_origin"`
 }
 type Binding struct {
+	Created      *time.Time `json:"created_at,omitempty"`
+	Prefix       string     `json:"key_prefix,omitempty"`
 	ID           string     `json:"binding_id"`
 	Installation string     `json:"installation_id"`
 	Tool         string     `json:"tool"`
@@ -67,6 +69,20 @@ func (s *Store) IssueAPIKey(ctx context.Context, user int64, op, label string) (
 		return BoundDevice{}, false, fault(400, "invalid_binding")
 	}
 	return s.bind(ctx, user, op, DeviceBind{Installation: op, Tool: "universal", Label: label})
+}
+
+// RotateAPIKey reuses the bind transaction, including its compare-and-swap
+// against the exact previous binding. A retry may reference a revoked row.
+func (s *Store) RotateAPIKey(ctx context.Context, user int64, op, id string) (BoundDevice, bool, error) {
+	if !validUUID(id) {
+		return BoundDevice{}, false, fault(404, "not_found")
+	}
+	in := DeviceBind{Rotate: true, Expected: id}
+	err := s.db.QueryRowContext(ctx, "SELECT installation_id,tool,label FROM ob_device_bindings WHERE user_id=$1 AND id=$2", user, id).Scan(&in.Installation, &in.Tool, &in.Label)
+	if err != nil {
+		return BoundDevice{}, false, queryError(err)
+	}
+	return s.bind(ctx, user, op, in)
 }
 
 func (s *Store) bind(ctx context.Context, user int64, op string, in DeviceBind) (result BoundDevice, created bool, err error) {
@@ -137,8 +153,8 @@ func (s *Store) bind(ctx context.Context, user int64, op string, in DeviceBind) 
 			return e
 		}
 		id := uuid.NewString()
-		_, e = tx.ExecContext(ctx, `INSERT INTO ob_device_bindings(id,user_id,installation_id,tool,label,key_digest,state,expires_at)
-          VALUES ($1,$2,$3,$4,$5,$6,'active',NULL)`, id, user, in.Installation, in.Tool, in.Label, digest(raw))
+		_, e = tx.ExecContext(ctx, `INSERT INTO ob_device_bindings(id,user_id,installation_id,tool,label,key_digest,state,expires_at,display_prefix)
+          VALUES ($1,$2,$3,$4,$5,$6,'active',NULL,$7)`, id, user, in.Installation, in.Tool, in.Label, digest(raw), raw[:16])
 		if e != nil {
 			return e
 		}
@@ -170,7 +186,9 @@ func (s *Store) listDevices(ctx context.Context, user int64, cursor string, limi
 		return page, fault(400, "invalid_pagination")
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT id,installation_id,tool,CASE WHEN state='active' AND expires_at<=now() THEN 'expired' ELSE state END,
-      label,expires_at,last_used_at FROM ob_device_bindings WHERE user_id=$1 AND ($4 OR tool <> 'workbuddy') AND ($5 OR tool <> 'universal') AND (NULLIF($2,'')::uuid IS NULL OR id>NULLIF($2,'')::uuid)
+      label,expires_at,CASE WHEN $5 THEN greatest(last_used_at,
+      (SELECT max(r.created_at) FROM ob_reservations r WHERE r.user_id=b.user_id AND r.binding_id=b.id))
+      ELSE last_used_at END,CASE WHEN $5 THEN created_at END,CASE WHEN $5 THEN coalesce(display_prefix,'') ELSE '' END FROM ob_device_bindings b WHERE user_id=$1 AND ($4 OR tool <> 'workbuddy') AND ($5 OR tool <> 'universal') AND (NULLIF($2,'')::uuid IS NULL OR id>NULLIF($2,'')::uuid)
       ORDER BY id LIMIT $3`, user, cursor, limit+1, includeWorkBuddy, includeUniversal)
 	if err != nil {
 		return page, err
@@ -178,7 +196,7 @@ func (s *Store) listDevices(ctx context.Context, user int64, cursor string, limi
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		var b Binding
-		if err = rows.Scan(&b.ID, &b.Installation, &b.Tool, &b.State, &b.Label, &b.Expires, &b.LastUsed); err != nil {
+		if err = rows.Scan(&b.ID, &b.Installation, &b.Tool, &b.State, &b.Label, &b.Expires, &b.LastUsed, &b.Created, &b.Prefix); err != nil {
 			return page, err
 		}
 		if len(page.Items) == limit {

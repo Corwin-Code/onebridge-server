@@ -49,7 +49,8 @@ func Database(t *testing.T) *sql.DB {
 	t.Cleanup(func() { db.Close() })
 	db.SetMaxOpenConns(20)
 	_, err = db.Exec(`CREATE TABLE users(id BIGINT PRIMARY KEY,email TEXT DEFAULT '',role TEXT DEFAULT 'user',status TEXT DEFAULT 'active',deleted_at TIMESTAMPTZ,balance NUMERIC(20,8) DEFAULT 0,frozen_balance NUMERIC(20,8) DEFAULT 0);
-      CREATE TABLE groups(id BIGINT PRIMARY KEY,is_exclusive BOOLEAN DEFAULT false,model_allowlist JSONB DEFAULT '{}',status TEXT DEFAULT 'active',deleted_at TIMESTAMPTZ,subscription_type TEXT DEFAULT 'standard');
+      CREATE TABLE user_affiliates(user_id bigint PRIMARY KEY,inviter_id bigint,aff_quota numeric DEFAULT 0,aff_frozen_quota numeric DEFAULT 0,aff_history_quota numeric DEFAULT 0,created_at timestamptz DEFAULT now(),updated_at timestamptz);
+CREATE TABLE groups(id BIGINT PRIMARY KEY,is_exclusive BOOLEAN DEFAULT false,model_allowlist JSONB DEFAULT '{}',status TEXT DEFAULT 'active',deleted_at TIMESTAMPTZ,subscription_type TEXT DEFAULT 'standard');
       CREATE TABLE api_keys(id BIGINT PRIMARY KEY,user_id BIGINT,status TEXT,deleted_at TIMESTAMPTZ);
       CREATE TABLE user_allowed_groups(group_id BIGINT,user_id BIGINT);
       CREATE TABLE user_subscriptions(user_id BIGINT,status TEXT,deleted_at TIMESTAMPTZ);
@@ -59,7 +60,7 @@ func Database(t *testing.T) *sql.DB {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, file := range []string{"033_add_promo_codes.sql", "045_add_announcements.sql", "068_add_announcement_notify_mode.sql", "253_onebridge_wallet.sql", "254_onebridge_devices.sql", "255_onebridge_import.sql", "256_onebridge_native_evidence.sql", "257_onebridge_payments.sql", "258_onebridge_new_user_trial.sql", "259_onebridge_workbuddy.sql", "260_onebridge_account_services.sql", "261_onebridge_support_catalog.sql", "262_onebridge_account_preferences.sql", "263_onebridge_reference_prices.sql", "264_onebridge_console_operations.sql"} {
+	for _, file := range []string{"033_add_promo_codes.sql", "045_add_announcements.sql", "068_add_announcement_notify_mode.sql", "253_onebridge_wallet.sql", "254_onebridge_devices.sql", "255_onebridge_import.sql", "256_onebridge_native_evidence.sql", "257_onebridge_payments.sql", "258_onebridge_new_user_trial.sql", "259_onebridge_workbuddy.sql", "260_onebridge_account_services.sql", "261_onebridge_support_catalog.sql", "262_onebridge_account_preferences.sql", "263_onebridge_reference_prices.sql", "264_onebridge_console_operations.sql", "265_onebridge_console_v3.sql"} {
 		raw, e := migrations.FS.ReadFile(file)
 		if e != nil {
 			t.Fatal(e)

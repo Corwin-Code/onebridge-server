@@ -17,7 +17,7 @@ func (s *Store) ConsoleActivity(ctx context.Context, user int64) (json.RawMessag
     series AS (SELECT d.day,coalesce(sum(u.captured_units),0)::text spend,
       CASE WHEN count(u.day)=count(u.cache_difference_units) THEN coalesce(sum(u.cache_difference_units),0)::text END savings
       FROM days d LEFT JOIN usage u ON u.day=d.day GROUP BY d.day)
-    SELECT jsonb_build_object('spent_units',(SELECT coalesce(sum(captured_units),0)::text FROM month),
+    SELECT jsonb_build_object('request_count',(SELECT count(*) FROM month),'spent_units',(SELECT coalesce(sum(captured_units),0)::text FROM month),
        'savings_units',(SELECT CASE WHEN count(*)=count(cache_difference_units) THEN coalesce(sum(cache_difference_units),0)::text END FROM month),
        'cache_hit_percent',(SELECT CASE WHEN count(*)=count(input_tokens) AND count(*)=count(cache_read_tokens) THEN round(100.0*sum(cache_read_tokens)/nullif(sum(input_tokens),0),1)::text END FROM month),
        'daily',(SELECT jsonb_agg(jsonb_build_object('day',day,'spent_units',spend,'savings_units',savings) ORDER BY day) FROM series))`, user).Scan(&raw)

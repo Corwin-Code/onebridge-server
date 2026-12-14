@@ -776,3 +776,10 @@
     padding-bottom: env(safe-area-inset-bottom);
   }
 }
+
+/* OneBridge form focus */
+input:focus, textarea:focus, select:focus {
+  outline: none !important;
+  border-color: #0F766E !important;
+  box-shadow: 0 0 0 3px rgba(15,118,110,.14) !important;
+}
