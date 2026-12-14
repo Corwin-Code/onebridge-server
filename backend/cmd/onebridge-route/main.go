@@ -1,4 +1,4 @@
-// Command onebridge-route stages a private tariff. It cannot enable traffic.
+// Command onebridge-route stages a private tariff. Traffic requires a separate, explicit spending approval.
 package main
 
 import (
@@ -40,7 +40,7 @@ func privateFile(name string, v any) error {
 }
 
 func run() error {
-	action := flag.String("action", "plan", "plan | check | apply | disable")
+	action := flag.String("action", "plan", "plan | check | apply | disable | arm | audit | reconcile | record")
 	file := flag.String("file", "", "private JSON manifest (0600)")
 	base := flag.String("base", "", "private base version for disable")
 	flag.Parse()
@@ -55,8 +55,33 @@ func run() error {
 	defer func() { _ = db.Close() }()
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
+	if *action == "audit" && *base != "" && *file == "" {
+		rows, e := clientbridge.PilotAudit(ctx, db, *base)
+		if e != nil {
+			return e
+		}
+		return json.NewEncoder(os.Stdout).Encode(rows)
+	}
 	if *action == "disable" && *base != "" && *file == "" {
 		return clientbridge.DisablePrivateRoute(ctx, db, *base)
+	}
+	if *action == "arm" && *base == "" {
+		var b clientbridge.PilotBudget
+		if err = privateFile(*file, &b); err != nil {
+			return err
+		}
+		return clientbridge.ArmPilot(ctx, db, b)
+	}
+	if (*action == "reconcile" || *action == "record") && *base == "" {
+		var row clientbridge.PilotStatement
+		if err = privateFile(*file, &row); err != nil {
+			return err
+		}
+		match, e := clientbridge.ReconcilePilot(ctx, db, row, *action == "record")
+		if e != nil {
+			return e
+		}
+		return json.NewEncoder(os.Stdout).Encode(match)
 	}
 	if *base != "" || (*action != "check" && *action != "plan" && *action != "apply") {
 		return errRejected

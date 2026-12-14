@@ -14,16 +14,17 @@ WITH clock AS (
         CASE WHEN t.protocol='responses' THEN 0 ELSE r.cache_creation_tokens END AS writes,
         r.output_tokens AS outputs,
         CASE t.purchase_unit WHEN 'USD' THEN t.exchange_rate WHEN 'CNY' THEN 1 END AS fx,
-        t.source_quote AS q
+        t.source_quote AS q,t.rules ? 'pilot_binding' AS pilot,m.cost_units AS matched_cost
     FROM ob_reservations r
     JOIN ob_wallet_entries w ON w.reservation_id=r.id AND w.kind='settle'
     JOIN ob_tariff_versions t ON t.version=r.tariff_version
+    LEFT JOIN ob_pilot_matches m ON m.attempt_id=r.attempt_id
     CROSS JOIN bounds
     WHERE r.state='settled' AND r.settled_at >= ((first_day-interval '1 month') AT TIME ZONE 'Asia/Shanghai')
 ), priced AS (
     -- Missing usage or an unpriced nonzero component must not inflate profit.
     -- 10^8 units per yuan / 10^6 tokens per quote = 100.
-    SELECT day,user_id,model,paid,round(100*fx*(
+    SELECT day,user_id,model,paid,CASE WHEN pilot THEN matched_cost ELSE round(100*fx*(
         CASE WHEN fresh=0 THEN 0 WHEN fresh>0 AND q->>'input_per_million' ~ '^[0-9]{1,12}([.][0-9]{1,12})?$'
              THEN fresh*(q->>'input_per_million')::numeric END +
         CASE WHEN reads=0 THEN 0 WHEN q->>'cache_read_per_million' ~ '^[0-9]{1,12}([.][0-9]{1,12})?$'
@@ -32,7 +33,7 @@ WITH clock AS (
              THEN writes*(q->>'cache_write_per_million')::numeric END +
         CASE WHEN outputs=0 THEN 0 WHEN q->>'output_per_million' ~ '^[0-9]{1,12}([.][0-9]{1,12})?$'
              THEN outputs*(q->>'output_per_million')::numeric END
-    )) AS cost
+    )) END AS cost
     FROM usage
 ), recent AS (
     SELECT p.* FROM priced p, bounds WHERE day BETWEEN today-6 AND today

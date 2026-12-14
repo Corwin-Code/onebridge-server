@@ -161,7 +161,20 @@ func (h *ClientBridgeHandler) ManagedGateway(c *gin.Context) {
 	}
 	sum := sha256.Sum256([]byte(identity.ID + "/" + sessionSeed))
 	session := hex.EncodeToString(sum[:])
-	selection, err := h.selectAccount(ctx, protocol, &prepared.GroupID, session, prepared.Model, identity.User)
+	var selection *service.AccountSelectionResult
+	private := prepared.Rules.PilotBinding != ""
+	if private {
+		var auth string
+		auth, err = h.store.PrivateSendKey(ctx, prepared.ID)
+		if err == nil {
+			selection = &service.AccountSelectionResult{Acquired: true, Account: &service.Account{
+				ID: prepared.Rules.AccountID, Type: service.AccountTypeAPIKey, Concurrency: 1,
+				Credentials: map[string]any{"base_url": prepared.Rules.Origin, "api_key": auth},
+			}}
+		}
+	} else {
+		selection, err = h.selectAccount(ctx, protocol, &prepared.GroupID, session, prepared.Model, identity.User)
+	}
 	if selection != nil && selection.ReleaseFunc != nil {
 		defer selection.ReleaseFunc()
 	}
@@ -259,6 +272,27 @@ func (h *ClientBridgeHandler) ManagedGateway(c *gin.Context) {
 	}
 	dispatched = true
 	reply, err := h.http.Do(req, proxy, account.ID, account.Concurrency)
+	if private {
+		var status int
+		var ref string
+		if reply != nil {
+			status = reply.StatusCode
+			ref = reply.Header.Get("X-Request-Id")
+			if ref == "" {
+				ref = reply.Header.Get("Request-Id")
+			}
+		}
+		job, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		evidenceErr := h.store.RecordPilotTransport(job, prepared.ID, status, ref)
+		cancel()
+		if evidenceErr != nil {
+			if reply != nil && reply.Body != nil {
+				_ = reply.Body.Close()
+			}
+			bridgeNativeError(c, evidenceErr)
+			return
+		}
+	}
 	if err != nil {
 		bridgeNativeError(c, err)
 		return
