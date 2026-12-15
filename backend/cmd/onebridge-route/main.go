@@ -18,32 +18,64 @@ import (
 
 var errRejected = errors.New("operator request rejected")
 
-func privateFile(name string, v any) error {
+func privateBytes(name string, limit int64) ([]byte, error) {
 	info, err := os.Lstat(name)
-	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 || info.Size() > 65536 {
-		return errRejected
+	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 || info.Size() > limit {
+		return nil, errRejected
 	}
 	f, err := os.Open(name)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer func() { _ = f.Close() }()
 	got, err := f.Stat()
 	if err != nil || !os.SameFile(info, got) || got.Mode().Perm()&0077 != 0 {
-		return errRejected
+		return nil, errRejected
 	}
-	raw, err := io.ReadAll(io.LimitReader(f, 65537))
-	if err != nil || len(raw) > 65536 {
-		return errRejected
+	raw, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if err != nil || int64(len(raw)) > limit {
+		return nil, errRejected
+	}
+	return raw, nil
+}
+
+func privateFile(name string, v any) error {
+	raw, err := privateBytes(name, 65536)
+	if err != nil {
+		return err
 	}
 	return clientbridge.DecodeOperatorInput(raw, v)
 }
 
 func run() error {
-	action := flag.String("action", "plan", "plan | check | apply | disable | arm | audit | reconcile | record")
+	action := flag.String("action", "plan", "plan | check | apply | disable | arm | audit | review-csv | reconcile | record")
 	file := flag.String("file", "", "private JSON manifest (0600)")
 	base := flag.String("base", "", "private base version for disable")
+	csvFile := flag.String("csv", "", "private usage export for offline review (0600)")
+	auditFile := flag.String("audit", "", "private audit JSON array for offline review (0600)")
 	flag.Parse()
+	if *action == "review-csv" {
+		var scope clientbridge.StatementScope
+		if *base != "" || flag.NArg() != 0 || privateFile(*file, &scope) != nil {
+			return errRejected
+		}
+		data, err := privateBytes(*csvFile, 16<<20)
+		if err != nil {
+			return errRejected
+		}
+		audit, err := privateBytes(*auditFile, 16<<20)
+		if err != nil {
+			return errRejected
+		}
+		report, err := clientbridge.ReviewStatement(scope, data, audit)
+		if err != nil {
+			return errRejected
+		}
+		return json.NewEncoder(os.Stdout).Encode(report)
+	}
+	if *csvFile != "" || *auditFile != "" {
+		return errRejected
+	}
 	dsn := os.Getenv("ONEBRIDGE_ROUTE_DATABASE_URL")
 	if dsn == "" || flag.NArg() != 0 {
 		return errRejected
