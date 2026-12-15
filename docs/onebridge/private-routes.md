@@ -52,3 +52,28 @@ python3 -B tools/onebridge/test_probe_routes.py
 - 同账户一次只允许一笔未核对的请求。`-action audit -base <base_version>` 输出白名单字段，按派发时间列出请求、尝试、金额、状态和摘要，不输出请求内容或认证头。缺回执、429、断流、歧义或异常时停止。禁止按时间相近推断对应关系。`pending_evidence` 先走 `cmd/onebridge-review-usage`，逾期释放的请求不得借对账再扣余额。
 - 对每笔账单，先执行 `-action reconcile -file <单条回执>` 只读校验，确认后用 `-action record -file <单条回执>` 幂等登记。回执只含 `attempt_id`、`client_request_id`（网关生成）、`supplier_account_id`、`supplier_request_id`（有请求头时必填）、`response_id`、`statement_id`、`tool`、`model`、`tariff_version`、`input_tokens`（含缓存读取）、`cache_read_tokens`、`cache_write_tokens`（确认为 0）、`output_tokens`、`currency`、`amount`（原币十进制字符串）。核对一次冻结、一次派发、一次结算、实扣、释放与零售重算。签收前试点采购成本与毛利为未知。重复回执幂等，冲突、跨账户、缺字段、延迟和退款差异禁止自动补扣。已结算但尚未收到对账行时，保留待匹配状态，到账后可独立核对。
 - 任何异常先逐条 `disable` 并保留证据，关停活动和撤销试点绑定应另行核准。不复用旧的活动或快照绕过停用。跨系统无原子提交，派发提交后发生崩溃也按占用预算处理。平台只限制自身派发，无法约束外部直接使用同一凭据产生的支出。
+
+## 离线核对 CSV
+
+从当前页导出账单，逐页去重后按实际费率版本、账户和适用时段分别核对。在私有目录设置 `umask 077`。把同一账户所有工具的 `audit` 结果按尝试编号去重并合并成一个 JSON 数组。没有网关记录的直连样本用 `[]`，仅复算金额。不要制造请求号或账单号。三个输入文件均为仅本人可读的普通文件，CSV 和审计数组各限 16 MiB、1 万条。
+
+```sh
+onebridge-route -action review-csv -file scope.json -csv usage.csv -audit attempts.json > review.json
+```
+
+此操作不连接数据库、不访问网络。退出成功只代表生成了报告。以下为合成的单档 scope 示例。时间区间左闭右开，允许两端时钟差 1–120 秒，结算单位必须与 CSV 列名相同。
+
+```json
+{
+  "supplier_account_id":3, "tariff_version":"sample-version", "model":"sample-1",
+  "key_name":"fixture", "start":"2026-01-01T00:00:00Z", "end":"2026-01-02T00:00:00Z",
+  "window_seconds":15, "currency":"USD", "input_per_million":"1",
+  "cache_read_per_million":"0.1", "output_per_million":"2"
+}
+```
+
+要求 RFC3339 时间及带单位的实际扣费列。普通输入加缓存读对齐 Responses 总输入，按净单价分别计价，整笔保留八位小数，差额为账单减复算。审计记录按账户、价目版本、型号和协议隔离。只核查 `/v1/responses`，同页无关行计入 `out_of_scope_rows`。同一时间段内存在多种价格时先拆分账单，费率未确认时停止。
+
+- `candidate_only` 表示时间和计量字段双向唯一、金额一致，仍缺少真实账单编号。`ambiguous` 包括重复行和同一时间窗多笔同量请求。
+- `no_candidate`、`amount_mismatch`、`unsupported_cache_write` 及缺失用量需人工追查。创建量非零时不套用零写费公式。缺列、空数字、超精度金额或重复字段直接拒绝。
+- 不把这份诊断报告交给 `record`。它不能签收回执、结算钱包、解锁续轮或作为正式采购利润凭证。原始 CSV 可能含密钥名称和 IP，只保存在私有目录。
