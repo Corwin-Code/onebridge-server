@@ -15,7 +15,8 @@ permissions:
 
 jobs:
   shell:
-    runs-on: macos-15
+    # The Apple CLI lifecycle suite uses test fixtures. No Apple hardware is needed.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6
       - name: Check deployment scripts
