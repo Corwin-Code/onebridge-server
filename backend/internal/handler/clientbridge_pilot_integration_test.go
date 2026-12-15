@@ -155,4 +155,34 @@ func TestPrivateMeteredTools(t *testing.T) {
 	require.Equal(t, "99954800", summary.Available)
 	require.Equal(t, "0", summary.Held)
 	require.Len(t, summary.Recent, 4)
+
+	// The provider ignores WorkBuddy's final output cap even with duplicate
+	// created events. A subsequent Codex send on the account must not escape.
+	hits := 0
+	h.http = nativeRoundTrip{send: func(req *http.Request) (*http.Response, error) {
+		hits++
+		var final struct {
+			Cap int `json:"max_output_tokens"`
+		}
+		require.NoError(t, json.NewDecoder(req.Body).Decode(&final))
+		require.Equal(t, 64, final.Cap)
+		start := `data: {"type":"response.created","response":{"id":"resp_over","model":"demo","status":"in_progress"}}` + "\n\n"
+		stream := strings.Replace(start, "in_progress", "queued", 1) + start + `data: {"type":"response.output_text.delta","delta":"ok"}` + "\n\n" +
+			`data: {"type":"response.completed","response":{"id":"resp_over","object":"response","model":"demo","status":"completed","usage":{"input_tokens":100,"output_tokens":691,"input_tokens_details":{"cached_tokens":60}}}}` + "\n\n"
+		return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"text/event-stream"}, "X-Request-Id": {"trace-over"}}, Body: io.NopCloser(strings.NewReader(stream))}, nil
+	}}
+	w := call("/v1/chat/completions", devices["workbuddy"].Key, `{"model":"demo","messages":[{"role":"user","content":"hello"}],"max_completion_tokens":64,"stream":true}`)
+	require.Equal(t, 200, w.Code)
+	var authorized, reported, output int64
+	require.NoError(t, db.QueryRow(`SELECT captured_units,reported_units,output_tokens FROM ob_reservations
+ WHERE request_id=$1 AND evidence_anomaly='supplier_bound_exceeded'`, w.Header().Get("X-Request-Id")).Scan(&authorized, &reported, &output))
+	require.EqualValues(t, 30200, authorized)
+	require.EqualValues(t, 281000, reported)
+	require.EqualValues(t, 691, output)
+	require.NotEqual(t, 200, call("/v1/responses", devices["codex_cli"].Key, `{"model":"demo","input":"continue"}`).Code)
+	require.Equal(t, 1, hits)
+	summary, err = store.Summary(ctx, 1)
+	require.NoError(t, err)
+	require.Equal(t, "99924600", summary.Available)
+	require.Equal(t, "0", summary.Held)
 }

@@ -212,18 +212,54 @@ def text_content(output, protocol):
                    for part in item["content"] if part["type"] == "output_text")
 
 
+def empty_queue_event(event):
+    """Only a metadata-only queue prelude may precede a second start."""
+    response = event.get("response") or {}
+    for part in (event, response):
+        if part.get("usage") is not None or part.get("error") is not None:
+            return False
+        if part.get("output") not in (None, []):
+            return False
+        # response.text configures the output format. An event-level text field carries content.
+        if part.get("text") is not None and (part is event or not isinstance(part["text"], dict)):
+            return False
+        if any(part.get(k) is not None for k in ("item", "delta", "content", "audio", "arguments")):
+            return False
+    return True
+
+
 def response_stream(stream, model, mark_text):
     object_id = ""
+    queued = False
+    result = None
     partials, calls, text = {}, {}, []
     for event in stream:
+        require(result is None, "event_after_terminal")
         kind = event["type"]
         if kind in ("error", "response.failed"):
             raise ProbeError("stream_error" if kind == "error" else "response_failed", kind)
         if kind == "response.created":
-            require(not object_id)
-            object_id = identity(event["response"], "responses", model)
+            obj = event["response"]
+            ref = identity(obj, "responses", model)
+            require(event.get("response_id", ref) == ref)
+            if not object_id:
+                object_id = ref
+                queued = obj.get("status") == "queued" and empty_queue_event(event)
+            else:
+                # A queued request may be announced once more when execution starts.
+                # Keep the original ID and accumulators, never restart or count it twice.
+                require(queued and ref == object_id and obj.get("status") == "in_progress"
+                        and empty_queue_event(event), "unexpected_response_restart")
+                queued = False
             continue
-        require(object_id)
+        require(object_id and event.get("response_id", object_id) == object_id)
+        if queued and kind in ("response.queued", "response.audio.done"):
+            require(empty_queue_event(event), "unexpected_queue_payload")
+            pending = event.get("response")
+            if pending is not None:
+                require(identity(pending, "responses", model) == object_id and pending.get("status") == "queued")
+            continue
+        queued = False
         if kind == "response.output_text.delta":
             mark_text(event["delta"])
             text.append(event["delta"])
@@ -245,8 +281,8 @@ def response_stream(stream, model, mark_text):
                 for item_id, item in final_calls.items():
                     require(calls[item_id] == (item["call_id"], item["name"]) and
                             decode(partials[item_id]) == decode(item["arguments"]), "tool_delta_mismatch")
-            return result
-    raise ProbeError("early_eof")
+    require(result is not None, "early_eof")
+    return result
 
 
 def parse_reply(protocol, model, stream, chunks, mark_text):

@@ -136,9 +136,17 @@ func PilotAudit(ctx context.Context, db *sql.DB, base string) (json.RawMessage, 
   'wallet_state',r.state,'held_units',a.held_units::text,'captured_units',r.captured_units::text,
   'input_tokens',r.input_tokens,'cache_read_tokens',r.cache_read_tokens,'output_tokens',r.output_tokens,
   'matched',m.attempt_id IS NOT NULL,'cost_units',m.cost_units::text,
+  'slot_units',a.slot_units::text,'reported_units',r.reported_units::text,
+  'authorized_output_tokens',CASE WHEN r.state='settled' AND r.output_tokens IS NOT NULL THEN least(a.output_cap,r.output_tokens) END,
+  'excess_output_tokens',CASE WHEN r.output_tokens IS NOT NULL THEN greatest(0,r.output_tokens-a.output_cap) END,
+  'waived_retail_units',CASE WHEN r.state='settled' THEN (r.reported_units-r.captured_units)::text END,
+  'estimated_excess_cost_units',CASE WHEN r.state='settled' AND r.output_tokens>a.output_cap THEN
+    (round(ob_pilot_cost(t.source_quote,r.input_tokens,r.cache_read_tokens,r.output_tokens,l.receipt_scale,false)*t.exchange_rate*100000000)-
+     round(ob_pilot_cost(t.source_quote,r.input_tokens,r.cache_read_tokens,a.output_cap,l.receipt_scale,false)*t.exchange_rate*100000000))::text END,
   'anomaly',r.evidence_anomaly) ORDER BY a.dispatched_at,a.attempt_id),'[]')
  FROM ob_pilot_attempts a JOIN ob_reservations r ON r.id=a.reservation_id
  JOIN ob_tariff_versions t ON t.version=r.tariff_version
+ JOIN ob_pilot_lanes l ON l.base_version=a.base_version
  LEFT JOIN ob_pilot_transport h ON h.attempt_id=a.attempt_id
  LEFT JOIN ob_pilot_matches m ON m.attempt_id=a.attempt_id
  WHERE a.base_version=$1`, base).Scan(&rows)

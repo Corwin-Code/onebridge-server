@@ -298,10 +298,6 @@ func (s *Store) PrepareNative(ctx context.Context, d DeviceIdentity, protocol st
 	}
 	h := sha256.Sum256(out.Body)
 	out.RequestID = uuid.NewString()
-	var inputBound int64
-	if r.PilotBinding != "" {
-		inputBound = input
-	}
-	out.ID, e = s.Reserve(ctx, Admission{UserID: d.User, BindingID: d.ID, RequestID: out.RequestID, TariffVersion: out.Version, BodyHash: h[:], OutputCap: cap, Hold: hold, InputBound: inputBound, EvidenceDeadline: time.Now().Add(24 * time.Hour)})
+	out.ID, e = s.Reserve(ctx, Admission{UserID: d.User, BindingID: d.ID, RequestID: out.RequestID, TariffVersion: out.Version, BodyHash: h[:], OutputCap: cap, Hold: hold, InputBound: input, EvidenceDeadline: time.Now().Add(24 * time.Hour)})
 	return out, e
 }

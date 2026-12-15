@@ -9,12 +9,17 @@ import (
 )
 
 type wireUsage struct {
-	Input    *int64 `json:"input_tokens"`
-	Output   *int64 `json:"output_tokens"`
-	Read     *int64 `json:"cache_read_input_tokens"`
-	Creation *int64 `json:"cache_creation_input_tokens"`
-	Details  *struct {
-		Cached *int64 `json:"cached_tokens"`
+	Input      *int64 `json:"input_tokens"`
+	Output     *int64 `json:"output_tokens"`
+	Read       *int64 `json:"cache_read_input_tokens"`
+	Creation   *int64 `json:"cache_creation_input_tokens"`
+	CacheWrite *int64 `json:"cache_write_tokens"`
+	WriteInput *int64 `json:"cache_write_input_tokens"`
+	Created    *int64 `json:"cache_creation_tokens"`
+	Details    *struct {
+		Cached  *int64 `json:"cached_tokens"`
+		Written *int64 `json:"cache_write_tokens"`
+		Created *int64 `json:"cache_creation_tokens"`
 	} `json:"input_tokens_details"`
 	Writes *struct {
 		Short *int64 `json:"ephemeral_5m_input_tokens"`
@@ -46,6 +51,7 @@ type Meter struct {
 	ref               string
 	usage             wireUsage
 	terminal, stopped bool
+	queued            bool
 	ttft              *int64
 }
 
@@ -83,17 +89,22 @@ func (m *Meter) Event(raw []byte) error {
 	if string(raw) == "[DONE]" {
 		return nil
 	}
+	var fields map[string]json.RawMessage
 	if m.request.Rules.PilotBinding != "" {
 		if m.terminal {
 			return errors.New("unexpected event after terminal")
 		}
-		if _, err := decodeObject(raw); err != nil {
+		var err error
+		if fields, err = decodeObject(raw); err != nil {
 			return err
 		}
 	}
 	var e wireEvent
 	if json.Unmarshal(raw, &e) != nil || e.Type == "" {
 		return errors.New("invalid native event")
+	}
+	if fields != nil && !m.pilotSequence(e, fields) {
+		return errors.New("invalid response sequence")
 	}
 	var visible string
 	switch e.Type {
@@ -150,7 +161,17 @@ func (m *Meter) Receipt() (*Receipt, error) {
 	n := Tokens{Uncached: *u.Input, Output: *u.Output, Writes: map[string]int64{}}
 	zero := int64(0)
 	if m.request.Protocol == "responses" {
+		// The private Responses contract has no independent cache-write
+		// tariff. Never silently count an explicit write as a zero.
+		nonzero := func(n *int64) bool { return n != nil && *n != 0 }
+		if nonzero(u.Creation) || nonzero(u.CacheWrite) || nonzero(u.WriteInput) || nonzero(u.Created) ||
+			(u.Writes != nil && (nonzero(u.Writes.Short) || nonzero(u.Writes.Long))) {
+			return nil, missing
+		}
 		if u.Details != nil {
+			if nonzero(u.Details.Written) || nonzero(u.Details.Created) {
+				return nil, missing
+			}
 			observed.CacheRead = u.Details.Cached
 		}
 		if observed.CacheRead == nil && m.request.Rules.NoCache {
@@ -206,5 +227,68 @@ func (m *Meter) Receipt() (*Receipt, error) {
 		return nil, e
 	}
 	observed.Savings = &saved
-	return &Receipt{Reference: m.ref, RetailUnits: amount, Metering: observed}, nil
+	return &Receipt{Reference: m.ref, RetailUnits: amount, Metering: observed, writes: n.Writes}, nil
+}
+
+// A queue prelude is metadata, never a second generation. No prior usage,
+// output or tool arguments may be erased by a repeated response.created.
+func (m *Meter) pilotSequence(e wireEvent, fields map[string]json.RawMessage) bool {
+	if id, ok := fields["response_id"]; ok {
+		want := m.ref
+		if want == "" && e.Response != nil {
+			want = e.Response.ID
+		}
+		var got string
+		if json.Unmarshal(id, &got) != nil || got == "" || got != want {
+			return false
+		}
+	}
+	if e.Type == "response.created" {
+		if e.Response == nil {
+			return false
+		}
+		if m.ref != "" {
+			if !m.queued || e.Response.Status != "in_progress" || !queueMetadata(fields) {
+				return false
+			}
+			m.queued = false
+			return true // object() also verifies the model and the original ID.
+		}
+		m.queued = e.Response.Status == "queued"
+		return !m.queued || queueMetadata(fields)
+	}
+	if m.ref == "" {
+		return false
+	}
+	if m.queued && (e.Type == "response.queued" || e.Type == "response.audio.done") {
+		r := e.Response
+		return (r == nil || (r.ID == m.ref && r.Model == m.request.Model && r.Status == "queued")) && queueMetadata(fields)
+	}
+	m.queued = false
+	return true
+}
+
+func queueMetadata(event map[string]json.RawMessage) bool {
+	var obj map[string]json.RawMessage
+	if raw := event["response"]; raw != nil && json.Unmarshal(raw, &obj) != nil {
+		return false
+	}
+	for i, o := range []map[string]json.RawMessage{event, obj} {
+		for _, key := range []string{"usage", "error", "item", "delta", "content", "audio", "arguments"} {
+			if v := o[key]; v != nil && string(v) != "null" {
+				return false
+			}
+		}
+		if v := o["output"]; v != nil && string(v) != "null" {
+			var parts []json.RawMessage
+			if json.Unmarshal(v, &parts) != nil || len(parts) > 0 {
+				return false
+			}
+		}
+		// response.text can hold format options, never generated text here.
+		if v := o["text"]; len(v) > 0 && string(v) != "null" && (i == 0 || v[0] != '{') {
+			return false
+		}
+	}
+	return true
 }
