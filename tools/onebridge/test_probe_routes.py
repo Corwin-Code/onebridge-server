@@ -24,6 +24,71 @@ from probe_budget import open_journal, reserve_case
 FIXTURES = probe.HERE / "fixtures"
 
 
+class QueuedResponsesTests(unittest.TestCase):
+    def setUp(self):
+        suite = load_fixtures(FIXTURES)[1]["responses"]
+        self.model, self.replies = suite["model"], suite["replies"]
+
+    def queued(self, kind="stream"):
+        started, *rest = self.replies[kind]["events"]
+        pending = {**started["response"], "status": "queued", "text": {"format": {"type": "text"}}}
+        first = {**started, "response": pending}
+        return [first, {"type": "response.queued", "response": first["response"]},
+                {"type": "response.audio.done"}, started, *rest]
+
+    def parse(self, frames, mark=lambda _: None):
+        wire = b"".join(b"data: " + json.dumps(f).encode() + b"\r\n\r\n" for f in frames)
+        wire += b": keepalive\r\n\r\ndata: [DONE]\r\n\r\n"
+        chunks = (wire[i:i + 7] for i in range(0, len(wire), 7))
+        return probe.parse_reply("responses", self.model, True, chunks, mark)
+
+    def test_queued_to_running_is_one_generation(self):
+        for fixture, case in (("stream", "stream"), ("cap", "output-cap"), ("tool", "tool-roundtrip")):
+            with self.subTest(case=case):
+                frames = self.queued(fixture)
+                seen = []
+                result = self.parse(frames, seen.append)
+                self.assertEqual(result, self.parse(frames[3:]))
+                probe.check_result(result, "responses", case, 1)
+                if case == "stream":
+                    self.assertEqual("".join(seen), "bridge")
+                    self.assertEqual(self.parse(frames[:1] + frames[3:]), result)
+
+    def test_reject_inconsistent_or_billable_starts(self):
+        first, queued, _, second, *rest = self.queued()
+        for index, change in ((0, {"status": "in_progress"}), (0, {"usage": {}}),
+                              (1, {"id": "other"}), (1, {"model": "other"}), (1, {"usage": {}}),
+                              (3, {"id": "other"}), (3, {"model": "other"}), (3, {"status": "queued"}),
+                              (3, {"usage": {"input_tokens": 3}}), (3, {"output": [{}]})):
+            with self.subTest(index=index, change=change), self.assertRaises(ProbeError):
+                frames = self.queued()
+                frames[index] = {**frames[index], "response": {**frames[index]["response"], **change}}
+                self.parse(frames)
+        for interloper in (rest[0], {"type": "response.output_item.added", "item": {"type": "message"}},
+                           {"type": "response.audio.done", "delta": "x"},
+                           {"type": "response.queued", "response_id": "other"},
+                           {"type": "response.queued", "usage": {"output_tokens": 1}},
+                           {"type": "response.in_progress"}, second):
+            with self.subTest(event=interloper["type"]), self.assertRaises(ProbeError):
+                self.parse([first, queued, interloper, second, *rest])
+
+    def test_queue_transition_never_relaxes_output_cap(self):
+        for fixture in ("cap", "stream"):
+            with self.subTest(terminal=fixture):
+                frames = self.queued(fixture)
+                frames[-1]["response"]["usage"]["output_tokens"] = probe.CAPS["output-cap"] + 1
+                result = self.parse(frames)
+                with self.assertRaisesRegex(ProbeError, "output_exceeds_cap"):
+                    probe.check_result(result, "responses", "output-cap", 1)
+
+    def test_no_second_terminal_or_late_output(self):
+        for fixture in ("stream", "cap"):
+            for frames in (self.queued(fixture), self.replies[fixture]["events"]):
+                for stray in (frames[-1], frames[0], {"type": "response.output_text.delta", "delta": "late"}):
+                    with self.subTest(fixture=fixture, event=stray["type"]), self.assertRaises(ProbeError):
+                        self.parse(frames + [stray])
+
+
 class OfflineTests(unittest.TestCase):
     def capture(self, *args):
         out = io.StringIO()

@@ -239,15 +239,24 @@ func TestPrivateStopOnExcess(t *testing.T) {
 	require.NoError(t, e)
 	require.NoError(t, sendPilot(s, n))
 	excessive := n.Cap + 1
-	require.NoError(t, s.Settle(ctx, n.ID, &Receipt{Reference: "bad", RetailUnits: 2 * UnitsPerYuan, Metering: Metering{Output: &excessive}}))
+	wantFault(t, s.Settle(ctx, n.ID, &Receipt{Reference: "bad", RetailUnits: 2 * UnitsPerYuan, Metering: Metering{Output: &excessive}}), "settlement_conflict")
 	var active int
 	var limited bool
-	require.NoError(t, s.db.QueryRow("SELECT captured_units=held_paid+held_grant AND evidence_anomaly IS NOT NULL FROM ob_reservations WHERE id=$1", n.ID).Scan(&limited))
+	require.NoError(t, s.db.QueryRow("SELECT state='pending_evidence' AND captured_units IS NULL AND evidence_anomaly IS NOT NULL FROM ob_reservations WHERE id=$1", n.ID).Scan(&limited))
 	require.True(t, limited)
 	require.NoError(t, s.db.QueryRow("SELECT count(*) FROM ob_routes WHERE enabled").Scan(&active))
 	require.Zero(t, active)
 	_, e = preparePilot(s, w)
 	require.Error(t, e)
+	_, e = s.db.Exec("UPDATE ob_reservations SET deadline=now()-interval '1 second' WHERE id=$1", n.ID)
+	require.NoError(t, e)
+	require.NoError(t, s.ReleaseExpired(ctx, 10))
+	summary, e := s.Summary(ctx, 1)
+	require.NoError(t, e)
+	require.Equal(t, "100000000", summary.Available)
+	require.Equal(t, "0", summary.Held)
+	require.NoError(t, s.db.QueryRow("SELECT captured_units=0 AND evidence_anomaly IS NOT NULL FROM ob_reservations WHERE id=$1", n.ID).Scan(&limited))
+	require.True(t, limited)
 }
 
 func TestPrivateAmountPrecision(t *testing.T) {

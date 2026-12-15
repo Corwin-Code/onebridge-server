@@ -139,6 +139,7 @@ type Receipt struct {
 	Reference   string
 	RetailUnits int64
 	Metering    Metering
+	writes      map[string]int64 // validated cache creation split by TTL
 }
 
 func (s *Store) MarkUncertain(ctx context.Context, id string) error {
@@ -177,11 +178,17 @@ func (s *Store) Settle(ctx context.Context, id string, receipt *Receipt) error {
 		if receipt != nil && (receipt.Reference == "" || receipt.RetailUnits < 0) {
 			return fault(422, "invalid_receipt")
 		}
+		breach := receipt != nil && state != "reserved" && receipt.violation(p+g, cap, inputBound)
+		if state == "settled" && receipt != nil && oldRef.String == receipt.Reference && oldCost.Int64 == receipt.RetailUnits {
+			return nil
+		}
+		if breach {
+			if err = stopBoundViolation(ctx, tx, version); err != nil {
+				return err
+			}
+		}
 		if state == "settled" || state == "released" {
 			if state == "released" && receipt == nil {
-				return nil
-			}
-			if receipt != nil && state == "settled" && oldRef.String == receipt.Reference && oldCost.Int64 == receipt.RetailUnits {
 				return nil
 			}
 			if receipt != nil {
@@ -217,12 +224,23 @@ func (s *Store) Settle(ctx context.Context, id string, receipt *Receipt) error {
 			ref = receipt.Reference
 			m = receipt.Metering
 			reported = receipt.RetailUnits
-			if amount < receipt.RetailUnits || (m.Output != nil && *m.Output > cap) || (m.Input != nil && inputBound.Valid && *m.Input > inputBound.Int64) {
+			if breach {
 				anomaly = "supplier_bound_exceeded"
-				_, err = tx.ExecContext(ctx, "UPDATE ob_routes SET enabled=false WHERE tariff_version=coalesce((SELECT base_version FROM ob_catalog_tariffs WHERE tariff_version=$1),$1) OR tariff_version IN (SELECT base_version FROM ob_pilot_routes WHERE account_id=(SELECT account_id FROM ob_pilot_routes WHERE tariff_version=$1))", version)
-				if err != nil {
+				limited, saved, valid, limitErr := receipt.limit(ctx, tx, version, cap, inputBound)
+				if limitErr != nil {
+					return limitErr
+				}
+				if err = logDiscrepancy(ctx, tx, id, "supplier_bound_exceeded", receipt); err != nil {
 					return err
 				}
+				if !valid {
+					terminalConflict = true
+					_, err = tx.ExecContext(ctx, `UPDATE ob_reservations SET state='pending_evidence',
+						evidence_anomaly='supplier_bound_exceeded' WHERE id=$1`, id)
+					return err
+				}
+				amount = min(amount, limited)
+				m.Savings = saved
 			}
 		}
 		fromGrant := min(amount, g)
@@ -231,7 +249,7 @@ func (s *Store) Settle(ctx context.Context, id string, receipt *Receipt) error {
 			return err
 		}
 		_, err = tx.ExecContext(ctx, `UPDATE ob_reservations SET state=$2,captured_units=$3,receipt_ref=$4,settled_at=now(),
-          input_tokens=$5,output_tokens=$6,cache_read_tokens=$7,cache_creation_tokens=$8,ttft_ms=$9,cache_difference_units=$10,reported_units=$11,evidence_anomaly=$12 WHERE id=$1`,
+          input_tokens=$5,output_tokens=$6,cache_read_tokens=$7,cache_creation_tokens=$8,ttft_ms=$9,cache_difference_units=$10,reported_units=$11,evidence_anomaly=COALESCE($12,evidence_anomaly) WHERE id=$1`,
 			id, next, amount, ref, m.Input, m.Output, m.CacheRead, m.CacheCreation, m.TTFT, m.Savings, reported, anomaly)
 		return err
 	})
