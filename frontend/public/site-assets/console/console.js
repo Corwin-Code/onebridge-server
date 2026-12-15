@@ -283,14 +283,21 @@ function modelFamily(id) {
 
 function pricing() {
   const catalog = state.catalog;
-  const byModel = new Map();
-  for (const row of catalog?.reference_prices?.items || []) byModel.set(row.model_id, {
-    ...row,
-    preview: true
-  });
-  for (const row of catalog?.items || []) byModel.set(row.model_id, row);
-  const rows = Array.from(byModel.values()),
-    series = new Set(rows.map(m => modelFamily(m.model_id)));
+  const rows = catalog?.items || [];
+  const empty = $('price-empty');
+  empty.hidden = rows.length > 0;
+  $('price-filters').hidden = $('price-table').hidden = !rows.length;
+  if (!rows.length) {
+    family = 'all';
+    page = 0;
+    $('price-filters').replaceChildren();
+    $('console-pricing-body').replaceChildren();
+    $('price-pages').hidden = true;
+    empty.textContent = catalog === null ? label('价目暂时无法加载，请刷新重试。', 'Prices could not be loaded. Refresh to retry.') :
+      catalog ? label('暂无已开放模型', 'No models available yet') : label('正在获取价目…', 'Loading prices…');
+    return;
+  }
+  const series = new Set(rows.map(m => modelFamily(m.model_id)));
   if (!series.has(family)) family = 'all';
   const options = ['all', 'Claude', 'OpenAI / Codex', 'DeepSeek', ...series];
   $('price-filters').innerHTML = [...new Set(options)].filter(x => x === 'all' || series.has(x)).map(x =>
@@ -309,8 +316,8 @@ function pricing() {
     <td class="py-3.5 pr-3 font-medium text-[#141413] break-words">${esc(m.model_id)}</td>
     <td class="py-3.5 px-3 text-xs text-[#6E6D68]">${modelFamily(m.model_id)}</td>
     ${price(m.input_price_cny)}${price(m.cache_read_price_cny,true)}${price(m.output_price_cny)}
-    <td class="py-3.5 pl-3 text-right text-xs text-[#6E6D68]">${m.preview?label('暂未开放调用','Not available for use'):(m.tools||[]).map(k=>tools[k]||esc(k)).join(' · ')}</td>
-  </tr>`).join('') || emptyRow(6, catalog ? label('价目暂未公布', 'Prices pending') : label('正在获取价目…', 'Loading prices…'));
+    <td class="py-3.5 pl-3 text-right text-xs text-[#6E6D68]">${(m.tools||[]).map(k=>tools[k]||esc(k)).join(' · ')}</td>
+  </tr>`).join('');
   $('price-pages').hidden = total < 2;
   $('price-pages').innerHTML =
     `<button data-page="-1" ${page===0?'disabled':''}>${label('上一页','Previous')}</button>${page+1} / ${total}<button data-page="1" ${page+1>=total?'disabled':''}>${label('下一页','Next')}</button>`;
@@ -434,16 +441,12 @@ function renderTab() {
   $('dropdown-role').className = 'shrink-0 px-1.5 py-0.5 rounded-md text-[10px] font-medium ' +
     (admin ? 'bg-[#FDF6F3] text-[#B8593A]' : 'bg-[#F4F3EE] text-[#6E6D68]');
   if (!admin) $('admin-unread-badge').hidden = true;
+  const inactive = ['text-[#5A5954]', 'hover:bg-[#FAF9F5]', 'hover:text-[#141413]'];
   for (const btn of all('[data-user-tab],[data-a-tab]')) {
     const active = admin ? btn.dataset.aTab === state.adminTab : btn.dataset.userTab === state.userTab;
-    if (btn.dataset.aTab) {
-      btn.classList.remove('bg-[#F4F3EE]', 'text-[#141413]', 'text-[#5A5954]', 'hover:bg-[#FAF9F5]', 'hover:text-[#141413]');
-      btn.classList.add(...(active ? ['bg-[#F4F3EE]', 'text-[#141413]'] : ['text-[#5A5954]', 'hover:bg-[#FAF9F5]', 'hover:text-[#141413]']));
-      btn.setAttribute('aria-current', active ? 'page' : 'false');
-      continue;
-    }
-    btn.classList.remove('bg-[#F4F3EE]', 'text-[#0F766E]', 'text-[#5A5954]', 'hover:bg-[#FAF9F5]');
-    btn.classList.add(...(active ? ['bg-[#F4F3EE]', 'text-[#0F766E]'] : ['text-[#5A5954]', 'hover:bg-[#FAF9F5]']));
+    const selected = ['bg-[#F4F3EE]', btn.dataset.aTab ? 'text-[#141413]' : 'text-[#0F766E]'];
+    btn.classList.remove(...(active ? inactive : selected));
+    btn.classList.add(...(active ? selected : inactive));
     btn.setAttribute('aria-current', active ? 'page' : 'false');
   }
   if (admin) {
@@ -594,12 +597,6 @@ const english = {
   "缓存读取 (¥/1M)": "Cache read (¥/1M)",
   "输出 (¥/1M)": "Output (¥/1M)",
   "适用工具": "Tools",
-  "单一透明人民币单价": "One transparent price",
-  "每个在售模型仅保留唯一公开单价，按实际 Token 实时扣费，无汇率差、无隐藏加价。": "One public rate per model. No currency adjustments or hidden fees.",
-  "粘性缓存自动省费": "Automatic cache savings",
-  "多轮代码对话自动优先命中缓存，缓存读取价格低至常规输入的 10%，控制台逐笔可查。": "Repeated context can cost as little as 10% of regular input. Review savings by request.",
-  "在线开具电子发票": "Electronic invoices",
-  "单笔实付满 ¥500 即可在「透明账单」一键申请电子发票，支持企业抬头与随时下载。": "Request an invoice in Billing for each payment of ¥500 or more.",
   "邀请好友共同使用 OneBridge": "Invite friends to OneBridge",
   "好友通过你的专属主站链接注册并完成充值，你可获得每笔充值实付金额 10% 的永久返佣。": "Earn 10% of each eligible payment when friends sign up using your link.",
   "已邀请开发者": "Developers invited",
@@ -805,7 +802,6 @@ document.addEventListener('click', event => {
   if (d.userTab) return navigate(d.userTab);
   if (d.aTab && state.isAdmin) {
     if (d.aTab === state.adminTab && state.role === 'admin') return;
-    for (const item of all('[data-a-tab]')) item.classList.add('justify-between', 'gap-2.5');
     state.adminTab = d.aTab;
     window.scrollTo(0,0);
     renderTab();

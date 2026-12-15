@@ -15,6 +15,7 @@ import exampleReceipt from './session-example.js';
         pro: '专业版',
         avail: '可用',
         frozen: '待结算',
+        savings: '本月缓存省费',
         navTools: '我的 CLI 工具',
         navProviders: '多供应商管理',
         navMcp: 'MCP 与 Prompts',
@@ -52,6 +53,7 @@ import exampleReceipt from './session-example.js';
         pro: 'Pro Mode',
         avail: 'Avail',
         frozen: 'On hold',
+        savings: 'Cache savings this month',
         navTools: 'My CLI Tools',
         navProviders: 'Providers',
         navMcp: 'MCP & Prompts',
@@ -102,7 +104,7 @@ import exampleReceipt from './session-example.js';
       state.lang = params.get('lang') === 'en' ? 'en' : 'zh';
       state.tab = params.get('preview') === 'billing' ? 'billing' : 'tools';
       state.snapshot.available = '12840000000';
-      state.snapshot.held = '0';
+      state.snapshot.savings = '2410000000';
       state.snapshot.recent = [exampleReceipt];
       state.receiptSource = exampleReceipt.source;
       document.addEventListener('onebridge-preview-view', ({detail}) => {
@@ -115,9 +117,11 @@ import exampleReceipt from './session-example.js';
       state.snapshot.local = Object.fromEntries(Object.keys(toolNames).map(tool => [tool, {managed:true}]));
     }
 
-    function exactCharge(units) {
+    function requestCharge(units) {
       if (!/^\d+$/.test(units ?? '')) return '—';
       const amount = BigInt(units);
+      // Only the website example rounds charges to four decimal places.
+      if (preview) return money((amount + 5000n) / 10000n * 10000n);
       return '¥' + (amount / 100000000n) + '.' + (amount % 100000000n).toString().padStart(8, '0');
     }
 
@@ -128,8 +132,8 @@ import exampleReceipt from './session-example.js';
         [zh ? '输出 Token' : 'Output tokens', r.output_tokens]];
       const breakdown = r.component_units ? '<dl class="border-t border-cream-200 pt-3 space-y-1">' +
         [(zh?'未缓存输入':'Uncached input')+' · '+(r.input_tokens-r.cache_read_tokens), (zh?'缓存读取':'Cache reads')+' · '+r.cache_read_tokens,
-         (zh?'输出':'Output')+' · '+r.output_tokens].map((label,i) => '<div class="flex justify-between gap-2"><dt>'+label+'</dt><dd class="font-mono">'+exactCharge(r.component_units[i])+'</dd></div>').join('')+'</dl>' : '';
-      return `<article data-request class="claude-card rounded-xl px-4 py-3.5 space-y-3 text-xs"><div class="flex flex-wrap justify-between gap-2"><span class="font-semibold">${text(toolNames[r.tool])} · ${text(r.model)}</span><strong class="font-mono tabular-nums">${exactCharge(r.charged_units)}</strong></div><dl class="grid grid-cols-3 gap-2">${fields.map(([label,count]) => `<div><dt class="text-charcoal-500">${label}</dt><dd class="font-mono tabular-nums">${text(count)}</dd></div>`).join('')}</dl>${breakdown}</article>`;
+         (zh?'输出':'Output')+' · '+r.output_tokens].map((label,i) => '<div class="flex justify-between gap-2"><dt>'+label+'</dt><dd class="font-mono">'+requestCharge(r.component_units[i])+'</dd></div>').join('')+'</dl>' : '';
+      return `<article data-request class="claude-card rounded-xl px-4 py-3.5 space-y-3 text-xs"><div class="flex flex-wrap justify-between gap-2"><span class="font-semibold">${text(toolNames[r.tool])} · ${text(r.model)}</span><strong class="font-mono tabular-nums">${requestCharge(r.charged_units)}</strong></div><dl class="grid grid-cols-3 gap-2">${fields.map(([label,count]) => `<div><dt class="text-charcoal-500">${label}</dt><dd class="font-mono tabular-nums">${text(count)}</dd></div>`).join('')}</dl>${breakdown}</article>`;
     }
 
     function action(name, fields={}) {
@@ -150,6 +154,24 @@ import exampleReceipt from './session-example.js';
       el.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-clay-500 shrink-0"></span><span>${text(msg)}</span>`;
       container.appendChild(el);
       setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity .25s ease'; setTimeout(() => el.remove(), 260); }, 2600);
+    }
+
+    function toolHeader(tool, description) {
+      const d = I18N[state.lang], connected = isManaged(tool);
+      const badge = `<span class="shrink-0 whitespace-nowrap rounded-full text-[11px] font-semibold ${preview ? 'px-2 py-0.5' : 'px-2.5 py-1'} ${connected ? 'bg-teal-50 text-tealcta-700 border border-teal-200/70' : 'bg-cream-100 text-charcoal-500'}">${connected ? d.connected : d.ready}</span>`;
+      const subtitle = `<p class="text-xs text-charcoal-500 mt-1">${description}</p>`;
+      if (!preview) return `<div class="flex flex-col-reverse items-start justify-end gap-2">
+        <div><h3 class="font-heading font-bold text-base text-charcoal-950">${toolNames[tool]}</h3>${subtitle}</div>
+        ${badge}
+      </div>`;
+      const title = tool === 'codex_cli' ? `Codex <span class="sr-only ${state.lang === 'zh' ? 'lg:not-sr-only' : ''} text-[11px] font-medium text-charcoal-500">(CLI / Desktop)</span>` : toolNames[tool];
+      return `<div>
+        <div class="flex items-center justify-between gap-1">
+          <h3 class="font-heading font-bold text-sm text-charcoal-950">${title}</h3>
+          ${badge}
+        </div>
+        ${subtitle}
+      </div>`;
     }
 
     function render() {
@@ -184,33 +206,24 @@ import exampleReceipt from './session-example.js';
               <button id="d-enable-all" type="button" class="shrink-0 px-5 py-2.5 rounded-xl btn-primary text-xs font-semibold">${Object.keys(toolNames).every(isManaged) ? d.enabledAll : d.enableAll}</button>
             </div>
             <div class="grid grid-cols-1 md:grid-cols-3 gap-2 sm:gap-4">
-              <article class="claude-card lift-card min-w-0 rounded-2xl p-3 sm:p-5 flex flex-col justify-between gap-4 md:grid md:grid-rows-subgrid md:row-span-3 md:justify-stretch">
-                <div class="flex flex-col-reverse items-start justify-end gap-2">
-                  <div><h3 class="font-heading font-bold text-base text-charcoal-950">Claude Code</h3><p class="text-xs text-charcoal-500 mt-1">${d.claudeSub}</p></div>
-                  <span class="shrink-0 whitespace-nowrap px-2.5 py-1 rounded-full text-[11px] font-semibold ${isManaged('claude_code') ? 'bg-teal-50 text-tealcta-700 border border-teal-200/70' : 'bg-cream-100 text-charcoal-500'}">${isManaged('claude_code') ? d.connected : d.ready}</span>
-                </div>
+              <article class="claude-card lift-card min-w-0 rounded-2xl p-3 ${preview ? 'lg:p-4' : 'sm:p-5'} flex flex-col justify-between gap-4 md:grid md:grid-rows-subgrid md:row-span-3 md:justify-stretch">
+                ${toolHeader('claude_code', d.claudeSub)}
                 <div data-config-path class="claude-well rounded-xl px-2 py-2 min-w-0 font-mono text-[11px] text-charcoal-700 whitespace-nowrap overflow-x-auto">~/.claude/settings.json</div>
                 <div class="flex items-center justify-between pt-2 border-t border-cream-100">
                   <button id="d-cfg-claude" type="button" class="text-xs font-medium text-charcoal-500 hover:text-charcoal-950">${d.cfgBtn}</button>
                   <span class="text-[11px] font-medium text-charcoal-400">${state.lang === 'zh' ? '直连原生配置' : 'Native Config'}</span>
                 </div>
               </article>
-              <article class="claude-card lift-card min-w-0 rounded-2xl p-3 sm:p-5 flex flex-col justify-between gap-4 md:grid md:grid-rows-subgrid md:row-span-3 md:justify-stretch">
-                <div class="flex flex-col-reverse items-start justify-end gap-2">
-                  <div><h3 class="font-heading font-bold text-base text-charcoal-950">Codex (CLI / Desktop)</h3><p class="text-xs text-charcoal-500 mt-1">${d.codexSub}</p></div>
-                  <span class="shrink-0 whitespace-nowrap px-2.5 py-1 rounded-full text-[11px] font-semibold ${isManaged('codex_cli') ? 'bg-teal-50 text-tealcta-700 border border-teal-200/70' : 'bg-cream-100 text-charcoal-500'}">${isManaged('codex_cli') ? d.connected : d.ready}</span>
-                </div>
+              <article class="claude-card lift-card min-w-0 rounded-2xl p-3 ${preview ? 'lg:p-4' : 'sm:p-5'} flex flex-col justify-between gap-4 md:grid md:grid-rows-subgrid md:row-span-3 md:justify-stretch">
+                ${toolHeader('codex_cli', d.codexSub)}
                 <div data-config-path class="claude-well rounded-xl px-2 py-2 min-w-0 font-mono text-[11px] text-charcoal-700 whitespace-nowrap overflow-x-auto">~/.codex/config.toml</div>
                 <div class="flex items-center justify-between pt-2 border-t border-cream-100">
                   <button id="d-cfg-codex" type="button" class="text-xs font-medium text-charcoal-500 hover:text-charcoal-950">${d.cfgBtn}</button>
                   <span class="text-[11px] font-medium text-charcoal-400">${state.lang === 'zh' ? '直连原生配置' : 'Native Config'}</span>
                 </div>
               </article>
-              <article class="claude-card lift-card min-w-0 rounded-2xl p-3 sm:p-5 flex flex-col justify-between gap-4 md:grid md:grid-rows-subgrid md:row-span-3 md:justify-stretch">
-                <div class="flex flex-col-reverse items-start justify-end gap-2">
-                  <div><h3 class="font-heading font-bold text-base text-charcoal-950">WorkBuddy</h3><p class="text-xs text-charcoal-500 mt-1">${d.wbSub}</p></div>
-                  <span class="shrink-0 whitespace-nowrap px-2.5 py-1 rounded-full text-[11px] font-semibold ${isManaged('workbuddy') ? 'bg-teal-50 text-tealcta-700 border border-teal-200/70' : 'bg-cream-100 text-charcoal-500'}">${isManaged('workbuddy') ? d.connected : d.ready}</span>
-                </div>
+              <article class="claude-card lift-card min-w-0 rounded-2xl p-3 ${preview ? 'lg:p-4' : 'sm:p-5'} flex flex-col justify-between gap-4 md:grid md:grid-rows-subgrid md:row-span-3 md:justify-stretch">
+                ${toolHeader('workbuddy', d.wbSub)}
                 <div data-config-path class="claude-well rounded-xl px-2 py-2 min-w-0 font-mono text-[11px] text-charcoal-700 whitespace-nowrap overflow-x-auto">~/.workbuddy/models.json</div>
                 <div class="flex items-center justify-between pt-2 border-t border-cream-100">
                   <button id="d-cfg-wb" type="button" class="text-xs font-medium text-charcoal-500 hover:text-charcoal-950">${d.cfgBtn}</button>
@@ -250,7 +263,7 @@ import exampleReceipt from './session-example.js';
             </div>
             <div class="grid grid-cols-2 gap-4">
               <div class="claude-well rounded-2xl p-5"><div class="text-xs text-charcoal-500">${d.avail}</div><div class="text-2xl font-extrabold font-mono text-charcoal-950 mt-1 tabular-nums">${money(state.snapshot.available)}</div></div>
-              <div class="claude-well rounded-2xl p-5"><div class="text-xs text-charcoal-500">${d.frozen}</div><div class="text-2xl font-extrabold font-mono text-charcoal-950 mt-1 tabular-nums">${money(state.snapshot.held)}</div></div>
+              <div class="claude-well rounded-2xl p-5"><div class="text-xs text-charcoal-500">${preview ? d.savings : d.frozen}</div><div class="text-2xl font-extrabold font-mono text-charcoal-950 mt-1 tabular-nums">${money(preview ? state.snapshot.savings : state.snapshot.held)}</div></div>
             </div>
             <div class="space-y-2.5">
               ${preview ? '<p class="text-xs text-charcoal-500">'+(state.receiptSource === 'settled' ? (state.lang==='zh'?'已结算开发会话 · 人民币元':'Settled development session · CNY') : state.receiptSource === 'illustration' ? (state.lang==='zh'?'代码审查 · 人民币元':'Code review · CNY') : (state.lang==='zh'?'暂无用量明细':'Usage details unavailable'))+'</p>' : ''}
@@ -294,7 +307,7 @@ import exampleReceipt from './session-example.js';
                 ${languages.map(l => `<button data-set-lang="${l.code}" type="button" class="no-scale w-full text-left px-3 py-2 rounded-xl text-xs flex items-center justify-between ${state.lang===l.code?'bg-cream-100 font-semibold text-charcoal-950':'text-charcoal-600 hover:bg-cream-50'}"><span>${l.label}</span>${state.lang===l.code?'<span class="w-1.5 h-1.5 rounded-full bg-tealcta-600"></span>':''}</button>`).join('')}
               </div>
             </div>
-            <button id="d-topup-pill" type="button" class="px-3 py-1 rounded-full bg-white text-charcoal-700 border border-cream-200 text-xs font-mono font-semibold tabular-nums">${d.avail} ${money(state.snapshot.available)} · ${d.frozen} ${money(state.snapshot.held)}</button>
+            ${preview ? '' : `<button id="d-topup-pill" type="button" class="px-3 py-1 rounded-full bg-white text-charcoal-700 border border-cream-200 text-xs font-mono font-semibold tabular-nums">${d.avail} ${money(state.snapshot.available)} · ${d.frozen} ${money(state.snapshot.held)}</button>`}
           </div>
         </div>
 
@@ -303,7 +316,7 @@ import exampleReceipt from './session-example.js';
           <aside class="md:col-span-3 border-b md:border-b-0 md:border-r border-cream-200/80 p-4 flex flex-col justify-between gap-4 bg-cream-50/75">
             <nav class="space-y-1.5">
               ${nav.map(item => `
-                <button data-tab="${item.id}" type="button" class="no-scale w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-[13.5px] font-semibold transition ${state.tab === item.id ? 'bg-cream-200/75 text-charcoal-950' : 'text-charcoal-500 hover:bg-cream-100 hover:text-charcoal-950'}">
+                <button data-tab="${item.id}" aria-pressed="${state.tab === item.id}" type="button" class="no-scale w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-[13.5px] font-semibold transition ${state.tab === item.id ? 'bg-cream-200/75 text-charcoal-950' : 'text-charcoal-500 hover:bg-cream-100 hover:text-charcoal-950'}">
                   <i data-lucide="${item.icon}" class="w-4 h-4 ${state.tab === item.id ? 'text-tealcta-600' : ''}"></i><span>${item.label}</span>
                 </button>
               `).join('')}
@@ -344,7 +357,6 @@ import exampleReceipt from './session-example.js';
       win.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{
         if (state.tab === b.dataset.tab) return;
         state.tab=b.dataset.tab;
-        if (preview && parent !== window) parent.postMessage({type:'onebridge-preview-tab',tab:state.tab},location.origin);
         render();
       });
       win.querySelectorAll('[data-manage-device]').forEach(b=>b.onclick=()=>action('devices'));

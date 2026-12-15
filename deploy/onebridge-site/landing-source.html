@@ -192,20 +192,7 @@
 
         <!-- 2. Interactive Desktop Preview Stage (13: generous breathing space between text and visual) -->
         <div id="desktop" class="scroll-mt-20 mt-24 space-y-6 reveal-on-scroll">
-          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 px-1">
-            <h2 class="text-lg font-semibold text-[#141413]" data-i18n="stage.hint">桌面客户端使用场景</h2>
-            <div class="inline-flex items-center p-1 rounded-xl bg-cream-100 border border-cream-300/80 self-start sm:self-auto">
-              <button id="mock-btn-simple" type="button" class="px-4 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5">
-                <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
-                <span data-i18n="stage.simple">一键接通工具</span>
-              </button>
-              <button id="mock-btn-pro" type="button" class="px-4 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5">
-                <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5"></i>
-                <span data-i18n="stage.pro">透明用量与账单</span>
-              </button>
-            </div>
-          </div>
-
+          <h2 class="text-center font-heading text-2xl sm:text-[32px] font-bold tracking-[-0.02em] text-charcoal-950 leading-[1.28]" data-i18n="stage.hint">桌面客户端使用场景</h2>
           <div id="desktop-mockup" class="rounded-[28px]"><iframe id="desktop-example" title="OneBridge Desktop" class="block w-full border-0 rounded-[28px]" height="680" loading="lazy" referrerpolicy="no-referrer"></iframe></div>
         </div>
       </div>
@@ -569,8 +556,6 @@
         'hero.trust2': '微信 / 支付宝原生扫码直充',
         'hero.trust3': '每笔消耗透明可查',
         'stage.hint': "桌面客户端使用场景",
-        'stage.simple': "一键接通工具",
-        'stage.pro': "透明用量与账单",
         'why.c1m3Value': '0 进程',
         'why.c2Mode': '公开价目 · 实时结算',
         'why.c3Example': '每百万 Token 示例价 · 输入 ¥3.20 / 读取 ¥0.16',
@@ -732,8 +717,6 @@
         'hero.trust2': 'Native WeChat / Alipay QR top-up',
         'hero.trust3': 'See the cost of every request',
         'stage.hint': "Desktop app scenarios",
-        'stage.simple': "Connect tools",
-        'stage.pro': "Usage and billing",
         'why.c1m3Value': '0',
         'why.c2Mode': 'Public rates · Real-time billing',
         'why.c3Example': 'Example per million tokens at ¥3.20 for input and ¥0.16 for cache reads.',
@@ -875,7 +858,6 @@
 
     const state = {
       lang: 'zh',
-      mockMode: 'simple',
       toolsConnected: true,
       proActiveNode: 1,
       openFaq: 0,
@@ -950,21 +932,7 @@
 
     let syncDesktopPreview;
     function renderDesktopMockup() {
-      const simpleBtn = document.getElementById('mock-btn-simple');
-      const proBtn = document.getElementById('mock-btn-pro');
-
-      if (state.mockMode === 'simple') {
-        simpleBtn.className = 'px-4 py-1.5 rounded-lg text-xs font-semibold bg-charcoal-950 text-cream-50 shadow-sm flex items-center gap-1.5';
-        proBtn.className = 'px-4 py-1.5 rounded-lg text-xs font-medium text-charcoal-500 hover:text-charcoal-950 flex items-center gap-1.5';
-      } else {
-        proBtn.className = 'px-4 py-1.5 rounded-lg text-xs font-semibold bg-charcoal-950 text-cream-50 shadow-sm flex items-center gap-1.5';
-        simpleBtn.className = 'px-4 py-1.5 rounded-lg text-xs font-medium text-charcoal-500 hover:text-charcoal-950 flex items-center gap-1.5';
-      }
-
-      simpleBtn.setAttribute('aria-pressed',String(state.mockMode==='simple'));
-      proBtn.setAttribute('aria-pressed',String(state.mockMode==='pro'));
       const frame = document.getElementById('desktop-example');
-      const view = () => ({tab:state.mockMode === 'simple' ? 'tools' : 'billing',lang:state.lang});
       if (frame.hasAttribute('src')) {
         syncDesktopPreview?.();
         return;
@@ -979,11 +947,12 @@
         let lastWidth, lastLanguage;
         const show = (tab, lang) => doc.dispatchEvent(new CustomEvent('onebridge-preview-view', {detail:{tab,lang}}));
         syncDesktopPreview = (remeasure = false) => {
-          const {tab,lang} = view();
+          const {lang} = state;
           const width = frame.clientWidth;
           if (width !== lastWidth || lang !== lastLanguage || remeasure) {
             lastWidth = width;
             lastLanguage = lang;
+            const tab = win.querySelector('[data-tab][aria-pressed="true"]').dataset.tab;
             const focused = doc.activeElement;
             win.style.removeProperty('--preview-panel-height');
             show(tab === 'tools' ? 'billing' : 'tools', lang);
@@ -994,8 +963,6 @@
             frame.height = String(Math.ceil(win.getBoundingClientRect().height) + 2);
             if (focused?.id) doc.getElementById(focused.id)?.focus({preventScroll:true});
             else if (focused?.dataset?.tab) win.querySelector('[data-tab="' + focused.dataset.tab + '"]')?.focus({preventScroll:true});
-          } else {
-            show(tab, lang);
           }
         };
         syncDesktopPreview();
@@ -1008,7 +975,7 @@
           doc.fonts.removeEventListener('loadingdone', fontsReady);
         }, {once:true});
       };
-      frame.src = '/site-assets/window/index.html?preview=' + view().tab + '&lang=' + state.lang;
+      frame.src = '/site-assets/window/index.html?preview=tools&lang=' + state.lang;
     }
 
     let modelRates = [];
@@ -1184,25 +1151,6 @@
       });
     });
 
-    window.addEventListener('message', event => {
-      const frame = document.getElementById('desktop-example');
-      if (!frame || event.origin !== location.origin || event.source !== frame.contentWindow ||
-          event.data?.type !== 'onebridge-preview-tab' || !['tools','billing'].includes(event.data.tab)) return;
-      state.mockMode = event.data.tab === 'tools' ? 'simple' : 'pro';
-      renderDesktopMockup();
-    });
-
-    document.getElementById('mock-btn-simple').addEventListener('click', () => {
-      state.mockMode = 'simple';
-      renderDesktopMockup();
-      if (window.lucide) lucide.createIcons();
-    });
-    document.getElementById('mock-btn-pro').addEventListener('click', () => {
-      state.mockMode = 'pro';
-      renderDesktopMockup();
-      if (window.lucide) lucide.createIcons();
-    });
-
     document.querySelectorAll('[data-model]').forEach(btn => {
       btn.addEventListener('click', () => {
         state.activeModel = btn.getAttribute('data-model');
@@ -1217,7 +1165,7 @@
     document.getElementById('btn-header-console').addEventListener('click', () => location.assign(apiOrigin + '/dashboard'));
     document.getElementById('btn-header-login').addEventListener('click', () => location.assign(onebridgeAuthURL('/login')));
     document.getElementById('btn-header-signup').addEventListener('click', () => location.assign(onebridgeAuthURL('/register')));
-    document.getElementById('btn-hero-trial').addEventListener('click', () => location.assign(onebridgeAuthURL(state.isLoggedIn === true ? '/dashboard' : '/register')));
+    document.getElementById('btn-hero-trial').addEventListener('click', () => location.assign(onebridgeAuthURL(state.isLoggedIn === false ? '/register' : '/dashboard')));
     document.getElementById('btn-hero-dl').addEventListener('click', () => location.assign('/downloads'));
     document.getElementById('btn-cta-dl').addEventListener('click', () => location.assign('/downloads'));
 

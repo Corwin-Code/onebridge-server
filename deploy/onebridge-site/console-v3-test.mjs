@@ -21,17 +21,19 @@ export async function consoleRegression(browser,configure,origin) {
     await pg.evaluate(()=>{
       const ch=new MessageChannel();
       window.consoleActions=[];
-      window.operatorSnapshot=managementView=>ch.port1.postMessage({snapshot:{
-        role:'admin',isAdmin:true,managementView,person:{email:'operator@example.invalid'},
+      window.setCatalog=items=>ch.port1.postMessage({catalog:{items,reference_prices:{items:[{model_id:'claude-example'}]}}});
+      window.operatorSnapshot=(managementView,role='admin')=>ch.port1.postMessage({snapshot:{
+        role,isAdmin:true,managementView,person:{email:'operator@example.invalid'},
         ops:{revenue_units:'0',cost_units:'0',gross_profit_units:'0',models:[],active_users:0,
           daily:Array.from({length:7},(_,i)=>({day:'2026-12-0'+(i+1),spent_units:'0',cost_units:'0'}))}
       }});
       ch.port1.onmessage=({data})=>{
         window.consoleActions.push(data.name);
+        if(data.name==='admin'||data.name==='user')window.operatorSnapshot(window.operatorTemplate,data.name);
         if(data.name==='manage'){
           const {action,call}=data.fields;
           const values={
-            inbox:{items:[{session_id:'local',status:'closed',visitor_label:'#001',source_path:'/guide',preview:'Test'}]},
+            inbox:{items:[{session_id:'local',unread_admin_count:1,status:'closed',visitor_label:'#001',source_path:'/guide',preview:'Test'}]},
             messages:{messages:[]},codes:{items:[],total:0},announcements:{items:[],total:0},
             prices:{pricing_version:1,items:[{model_id:'claude-example',is_public:true},
               {model_id:'gpt-example',is_public:false}]}
@@ -63,6 +65,18 @@ export async function consoleRegression(browser,configure,origin) {
         const sidebar=await f.locator('#sidebar-user>div').boundingBox();
         assert.equal(sidebar.y,88);
         assert.ok(sidebar.height>=height-112);
+        const current=f.locator('.user-nav-btn[aria-current="page"]');
+        assert.equal(await current.getAttribute('data-user-tab'),tab);
+        const colors=await current.evaluate(async el=>{
+          await Promise.all(el.getAnimations().map(a=>a.finished));
+          const css=getComputedStyle(el);
+          return [css.backgroundColor,css.color,css.fontWeight,getComputedStyle(el.querySelector('svg')).stroke];
+        });
+        assert.deepEqual(colors,['rgb(244, 243, 238)','rgb(15, 118, 110)','500','rgb(15, 118, 110)']);
+        if(tab==='keys'||tab==='pricing'){
+          const card=await f.locator('#view-'+tab+'>div').boundingBox();
+          assert.deepEqual([card.y,card.height],[sidebar.y,sidebar.height]);
+        }
         assert.doesNotMatch(await f.locator('body').innerText(),/10⁻⁸|不可变账本|锁定价目版本|冻结中|0600 权限|\/v1\/(?:messages|responses)|Time \/ ID|Tool \/ Model|In \/ Cache Read \/ Out|\b(?:Tariff|Version|Cost)\b/);
       }
       assert.equal(await f.locator('#low-balance-switch').getAttribute('role'),'switch');
@@ -74,8 +88,18 @@ export async function consoleRegression(browser,configure,origin) {
       await f.locator('#menu-go-ledger').click();
       assert.deepEqual(await f.locator('#view-billing th').allInnerTexts(),['调用时间','工具与模型','输入 / 缓存读取 / 输出','实付费用','结算状态']);
       await f.locator('[data-user-tab=pricing]').click();
-      await f.getByText('暂未开放调用',{exact:true}).waitFor();
+      await f.getByText('暂无已开放模型',{exact:true}).waitFor();
+      assert.equal(await f.locator('#console-pricing-body tr,[data-price-filter]').count(),0);
+      await pg.evaluate(()=>window.setCatalog([{model_id:'deepseek-example',tools:['workbuddy'],
+        input_price_cny:'1.00',cache_read_price_cny:'0.10',output_price_cny:'2.00'}]));
+      await f.locator('[data-price-filter="DeepSeek"]').click();
+      assert.deepEqual(await f.locator('[data-price-filter]').allInnerTexts(),['全部模型','DeepSeek']);
+      assert.deepEqual(await f.locator('#console-pricing-body tr td:first-child').allInnerTexts(),['deepseek-example']);
+      assert.doesNotMatch(await f.locator('#view-pricing').innerText(),/暂未开放调用|单一透明人民币单价|粘性缓存自动省费|在线开具电子发票/);
+      assert.equal(await f.locator('#view-pricing>div').evaluate(el=>el.getBoundingClientRect().bottom),height-24);
       assert.deepEqual(await f.locator('#view-pricing th').allInnerTexts(),['模型名称','所属系列','输入 (¥/1M)','缓存读取 (¥/1M)','输出 (¥/1M)','适用工具']);
+      await pg.evaluate(()=>window.setCatalog([]));
+      await f.getByText('暂无已开放模型',{exact:true}).waitFor();
       await f.locator('[data-user-tab=referral]').click();
       assert.equal(await f.locator('#referral-url-text').textContent(),'https://onebridge.site/?ref=EXAMPLE123');
       assert.ok(await f.locator('#transfer-commission').isDisabled());
@@ -95,9 +119,18 @@ export async function consoleRegression(browser,configure,origin) {
     assert.equal(await f.locator('main > section.user-view').count(),6);
     assert.equal(await f.locator('main > #managed-content').count(),1);
     const operator=await readFile(new URL('../../backend/internal/handler/portal_operator.html',import.meta.url),'utf8');
-    await pg.evaluate(html=>window.operatorSnapshot(html),operator);
+    await pg.evaluate(html=>{window.operatorTemplate=html;window.operatorSnapshot(html);},operator);
     for(const [width,height] of [[1440,900],[1280,800]]){
       await pg.setViewportSize({width,height});
+      const roleSwitch=f.locator('#role-switch');
+      await roleSwitch.waitFor();
+      const initial=await roleSwitch.boundingBox();
+      assert.equal(initial.x+initial.width/2,width/2);
+      for(const role of ['user','admin','user','admin']){
+        await f.locator('#role-'+role).click();
+        await f.locator('#role-'+role+'[aria-selected=true]').waitFor();
+        assert.equal((await roleSwitch.boundingBox()).x,initial.x);
+      }
       await f.locator('[data-a-tab=chats]').click();
       await f.locator('#chat-closed-banner').waitFor();
       assert.equal(await f.locator('#chat-reply-form').isVisible(),false);
@@ -112,6 +145,14 @@ export async function consoleRegression(browser,configure,origin) {
       assert.equal(await f.locator('#dropdown-email').evaluate(n=>getComputedStyle(n).whiteSpace),'nowrap');
       await pg.keyboard.press('Escape');
       await f.locator('[data-a-tab=prices]').click();
+      const nav=await f.locator('.admin-nav-btn > span:first-child').evaluateAll(spans=>spans.map(el=>{
+        const icon=el.querySelector('svg').getBoundingClientRect();
+        const label=new Range();
+        label.selectNodeContents(el.lastChild);
+        return [icon.left,label.getBoundingClientRect().left-icon.right];
+      }));
+      assert.equal(nav.length,5);
+      assert.ok(nav.every(([left,gap])=>left===nav[0][0] && gap===10));
       await f.locator('[data-pfilter=hidden]').click();
       await f.locator('#admin-pricing-tbody [role=switch]').waitFor();
       await f.locator('#price-search-input').fill('Codex');
