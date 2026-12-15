@@ -62,6 +62,10 @@ gh pr checks "$sync_branch" --repo Corwin-Code/onebridge-server --required --wat
 
 **合并门槛。** 原项目测试和 OneBridge 专项须在同一候选 SHA 上实际执行。全部必需 CI 通过、下列重点回归有通过证据后，才可合并。若等待期间主干前进，在同步分支执行 `git fetch origin && git merge origin/main`，推送后按新的候选 SHA 重验。合并后按 PR 的合并 SHA 回读 `main` 的 `push` 运行，记录最终结论及失败作业链接。
 
+**触发与清理。** 特性分支通过 PR 跑 CI。继续推送只取消同一 PR 中同一工作流的旧运行。`main` 推送独立验收，定时安全扫描与版本标签发布保持独立。GitHub 合并后自动删除源分支。本地清理前先核对 `git status --porcelain -uall`、`git worktree list` 和 `git branch --merged origin/main`，保留有独立提交或未保存改动的分支和工作树。
+
+**部署脚本检查。** `shell` 在 Ubuntu 运行。Apple 容器生命周期测试沿用模拟容器，Linux 下仅为测试进程适配 BSD `stat` 参数和 `plutil -extract` 读取。文件权限来自真实文件。修改 Apple 部署脚本时，在 macOS 仓库根目录另跑 `/bin/bash deploy/tests/apple-container-test.sh`，确认系统自带命令兼容。
+
 - **原项目 CI。** Go 版本取自 `backend/go.mod`，Node 和 pnpm 版本见工作流。在仓库根执行 `pnpm --dir frontend install --frozen-lockfile`、`make -C backend test-unit`、`make -C backend test-integration` 和 `make test-frontend`。集成测试需要可用的容器环境。[原项目 CI](../../.github/workflows/backend-ci.yml) · [开发指南](../../DEV_GUIDE.md)
 - **冻结、重试与扣费。** 用真实 PostgreSQL 和供应商桩争用同一钱包，核对冻结、捕获和释放守恒。对 Messages／Responses 均检查最终物理出站的输出硬限和次数。模拟重试、断流及重复回执，验证同一预留只发送一次、待核可恢复、客户最多扣一次且扣款不超过冻结额。[钱包并发与结算](../../backend/internal/clientbridge/store_integration_test.go) · [最终出站测试](../../backend/internal/handler/clientbridge_gateway_integration_test.go)
 - **币种与契约。** 以 ¥1 为对照，比较订单 100 分、钱包 100,000,000 单位，以及 Web、账单和 CSV 的 CNY 展示。旧账与采购保留原币种，按锁定的 `tariff_version` 复算。跑 OpenAPI draft.2／draft.3、离线路由及兼容样例，核对桌面锁定的契约摘要。[OneBridge 专项 CI](../../.github/workflows/onebridge-contract.yml) · [计费与契约决策](onebridge_v1_architecture.md)

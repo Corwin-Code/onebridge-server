@@ -55,7 +55,7 @@ try {
       await page.evaluate(()=>document.fonts.ready);
       for (const width of widths) {
         await page.setViewportSize({width,height:844});
-        const measurements=await page.evaluate(()=>{
+        const measureHeader=()=>page.evaluate(()=>{
           const header=document.querySelector('#site-header');
           const inline=[...header.querySelectorAll('#site-nav-inline a')].filter(a=>a.offsetWidth);
           const multiline=inline.filter(link=>{
@@ -70,7 +70,22 @@ try {
             (i>0 && r.left<controls[i-1].right-1));
           return {inline:inline.length,multiline,overflow};
         });
-        assert.deepEqual(measurements,{inline:width>=1024?5:0,multiline:[],overflow:false},lang+' '+width+' '+(member?'member':'guest')+' '+JSON.stringify(measurements));
+        const checkHeader=async state=>{
+          const measurements=await measureHeader();
+          assert.deepEqual(measurements,{inline:width>=1024?5:0,multiline:[],overflow:false},lang+' '+width+' '+(member?'member':'guest')+' '+state+' '+JSON.stringify(measurements));
+        };
+        await checkHeader('initial');
+        if (!member && width<380) {
+          // A pointer left over from the drawer can land on a different control after resizing.
+          for (const selector of ['#btn-lang-toggle','#btn-header-signup']) {
+            const button=page.locator(selector);
+            await button.hover();
+            await button.evaluate(async el=>{
+              await Promise.all(el.getAnimations().filter(a=>a.transitionProperty==='transform').map(a=>a.finished));
+            });
+            await checkHeader('hover '+selector);
+          }
+        }
         const header=page.locator('#site-header');
         assert.equal(await header.locator('#btn-header-console').isVisible(),member);
         assert.equal(await header.locator('#btn-header-login').isVisible(),!member);
