@@ -38,6 +38,7 @@ type Product = { product_id: string; amount_cny_fen: string; methods: string[] }
 let products: Product[] = []
 const get = async (url:string) => (await api.get(url,{headers:{'OneBridge-Contract':'0.1.0-draft.4'}})).data
 const portalGet = async (url:string) => (await api.get(url,{baseURL:'/api'})).data
+const publicPrices = () => portalGet('/public/pricing')
 const portalPost = async (url:string,body:unknown) => (await api.post(url,body,{baseURL:'/api'})).data
 const notice = (message:string) => channel?.postMessage({notice:message})
 const english = () => localStorage.getItem('onebridge.console.lang') === 'en'
@@ -86,7 +87,7 @@ async function load() {
     Object.assign(snapshot,{ops,managementView:view.template});products=[]
   }else{
     const [profile,summary,activity,devices,referral,orders,denominations]=await Promise.all([get('/client/profile'),get('/client/billing/summary'),get('/client/billing/activity'),readKeys(),get('/client/referrals/invite').catch(()=>undefined),get('/client/billing/orders'),get('/client/billing/denominations')])
-    const [commission,catalog,redemptions]=await Promise.all([get('/client/referrals/balance'),portalGet('/public/pricing?view=website').catch(()=>null),get('/client/codes/history')])
+    const [commission,catalog,redemptions]=await Promise.all([get('/client/referrals/balance'),publicPrices().catch(()=>null),get('/client/codes/history')])
     if(version!==revision)return
     Object.assign(snapshot,{redemptions,profile,summary,activity,devices,orders,denominations,commission,catalog,referral:referral && {aff_count:referral.aff_count,aff_code:referral.aff_code}})
     products=profile.topup_products || []
@@ -273,7 +274,7 @@ function loaded(){
         case 'billing': await router.push({path:'/dashboard',query:{tab:'ledger'}});break
         case 'refreshPrices': {
           const owner=account
-          const data=await portalGet('/public/pricing?view=website')
+          const data=await publicPrices()
           if(owner===account)channel?.postMessage({catalog:data})
           break
         }

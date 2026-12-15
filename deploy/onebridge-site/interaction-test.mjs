@@ -13,7 +13,12 @@ try {
   page.setDefaultTimeout(15000);
   page.on("pageerror", e => errors.push(e.message));
   page.on("console", msg => { if (msg.type() === "error") errors.push(msg.text()); });
-  await page.route(api+'/session-status.html',r=>r.fulfill({contentType:'text/html',body:"<script>onmessage=e=>e.source.postMessage({type:'onebridge-session',authenticated:false},e.origin)</script>"}));
+  let authenticated = false;
+  await page.route(api+'/session-status.html',r=>r.fulfill({contentType:'text/html',
+    body:`<script>onmessage=e=>{
+      if(e.data==='onebridge-session-check')e.source.postMessage({type:'onebridge-session',authenticated:${authenticated}},e.origin);
+      else e.ports[0]?.postMessage({ok:true,data:{username:'Test',email:'member@example.invalid'}});
+    }</script>`}));
   const open = async path => {
     const response = await page.goto(root + path, {waitUntil:"load",timeout:60000});
     assert.equal(response.status(),200);
@@ -32,15 +37,31 @@ try {
   assert.ok(await page.locator("#btn-header-signup").isHidden());
   assert.ok(await page.locator("#btn-header-login").isHidden());
   await eqText("#btn-hero-trial","进入控制台");
-  const dashboard = api + "/dashboard";
-  await page.route(dashboard, r => r.fulfill({contentType:"text/html",body:"<title>Console</title>"}));
-  await Promise.all([page.waitForURL(dashboard),press("#btn-hero-trial")]);
-  await page.unroute(dashboard);
+  const dashboard = api + "/dashboard", register = api + "/register";
+  const destination = r => r.fulfill({contentType:"text/html",body:"<title>Destination</title>"});
+  await page.route(dashboard,destination);
+  await page.route(register,destination);
+  const clickHero = async expected => {
+    await Promise.all([page.waitForURL(url=>[dashboard,register].includes(url.href)),press("#btn-hero-trial")]);
+    assert.equal(page.url(),expected);
+  };
+  await clickHero(dashboard);
   await page.unroute(sessionUrl,slowFrame);
+  authenticated = true;
+  await open("/");
+  await page.locator("#btn-header-console").waitFor({state:"visible"});
+  await eqText("#btn-hero-trial","进入控制台");
+  await clickHero(dashboard);
+  authenticated = false;
   await open("/");
   await page.locator("#btn-header-login").waitFor({state:"visible"});
   await eqText("#btn-hero-trial","注册领取体验金");
-  checked.push("pending session opens the console and confirmed guests see signup");
+  await clickHero(register);
+  await page.unroute(dashboard,destination);
+  await page.unroute(register,destination);
+  checked.push("hero opens the console for pending and signed-in sessions, and signup for confirmed guests");
+  await open("/");
+  await page.locator("#btn-header-login").waitFor({state:"visible"});
   const controls=["#btn-lang-toggle","#btn-header-login","#btn-header-signup"];
   assert.ok(await page.locator("#btn-header-console").isHidden());
   const boxes=await Promise.all(controls.map(s=>page.locator(s).boundingBox()));
@@ -67,9 +88,11 @@ try {
   await page.reload({waitUntil:"load"});await eqText("#lang-toggle-label","English");
   const preview=page.locator('#desktop-mockup');
   const windowView=preview.frameLocator('iframe');
-  await press('#mock-btn-pro');
-  await windowView.locator('[data-request]').getByText('¥0.00854400',{exact:true}).waitFor();
-  await press('#mock-btn-simple');
+  const showPreview=()=>page.locator('#desktop').evaluate(el=>el.scrollIntoView({block:'start',behavior:'instant'}));
+  await showPreview();
+  await windowView.locator('[data-tab=billing]').click();
+  await windowView.locator('[data-request]').getByText('¥0.0085',{exact:true}).waitFor();
+  await windowView.locator('[data-tab=tools]').click();
   await windowView.getByRole('heading',{name:'WorkBuddy'}).waitFor();
   const published=await page.evaluate(async()=>{const r=await fetch('/api/public/pricing',{cache:'no-store'});return (await r.json()).data.items;});
   const estimates=published.map(p=>[p.model_id,Number(p.input_price_cny),Number(p.cache_read_price_cny)]);
@@ -125,7 +148,10 @@ try {
   assert.equal(await page.locator("footer span[data-portal-copy=status]").count(),1);assert.ok(await page.locator("#btn-header-console").isHidden());
   assert.ok(await page.locator("#btn-header-signup").isVisible());
   await press("#btn-lang-toggle");await press('[data-land-lang="en"]');await eqText("#lang-toggle-label","English");
-  await press("#mock-btn-pro");if(estimates.length)await page.locator('[data-model]').first().click();await press('[data-faq-idx="1"]');
+  await showPreview();
+  await windowView.locator('[data-tab=billing]').click();
+  await windowView.locator('[data-request]').waitFor();
+  if(estimates.length)await page.locator('[data-model]').first().click();await press('[data-faq-idx="1"]');
   checked.push("independent bilingual policy routes, original mobile breakpoints and interactions");
   assert.deepEqual(errors,[]);
   console.log(JSON.stringify({target:args.target,passed:checked,consoleErrors:errors.length}));

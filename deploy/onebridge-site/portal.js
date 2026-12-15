@@ -105,11 +105,18 @@
   document.addEventListener('keydown',e=>{if(e.key==='Escape'){menuOpen(false);if(open)toggleChat(false);}});
   function drawPrices(){
     const body=by('pricing-tbody');if(!body)return;
-    const announced=prices?.reference_prices?.items||[];
-    const referenceIds=new Set(announced.map(p=>p.model_id));
-    const all=[...(prices?.items||[]),...announced];
-    const note=by('reference-price-note');
-    if(note)note.hidden=announced.length===0;
+    const all=prices?.items||[];
+    const filters=by('proto-filters'),empty=by('pricing-empty');
+    empty.hidden=all.length>0;
+    by('price-families').hidden=by('pricing-table').hidden=!all.length;
+    body.replaceChildren();
+    if(!all.length){
+      filter='all';
+      filters.replaceChildren();
+      empty.textContent=priceError?t('价目暂时无法加载，请刷新重试。','Prices could not be loaded. Refresh to retry.'):
+        prices?t('暂无已开放模型','No models available yet'):t('正在加载价目…','Loading prices…');
+      return;
+    }
     const family=id=>{
       const model=id.toLowerCase().split('/').pop();
       if(model.startsWith('claude'))return 'Claude';
@@ -123,14 +130,12 @@
     if(filter!=='all'&&!families.includes(filter))filter='all';
     const items=all.filter(p=>filter==='all'||family(p.model_id)===filter);
     const name=f=>f==='all'?t('全部模型','All models'):f==='other'?t('其他','Other'):f;
-    const filters=by('proto-filters');
     filters.replaceChildren(...['all',...families].map(f=>{
       const b=document.createElement('button'),selected=f===filter;
       b.type='button';b.dataset.filter=f;b.textContent=name(f);
       b.className='no-scale whitespace-nowrap px-3.5 py-1.5 rounded-lg text-xs font-semibold transition '+(selected?'bg-charcoal-950 text-cream-50 shadow-sm':'text-charcoal-500 hover:text-charcoal-950');
       b.setAttribute('aria-pressed',String(selected));return b;
     }));
-    body.replaceChildren();
     for(const p of items){
       const row=body.insertRow();row.className='hover:bg-cream-50/80 transition';
       function cell(text,classes){const td=row.insertCell();td.className=classes;td.textContent=text;return td;}
@@ -139,21 +144,18 @@
       cell('¥'+p.input_price_cny,'py-4 px-4 text-right font-mono font-semibold text-charcoal-950 tabular-nums whitespace-nowrap');
       cell('¥'+p.cache_read_price_cny,'py-4 px-4 text-right font-mono font-bold text-clay-600 tabular-nums whitespace-nowrap');
       cell('¥'+p.output_price_cny,'py-4 px-4 text-right font-mono text-charcoal-700 tabular-nums whitespace-nowrap');
-      const label=referenceIds.has(p.model_id)?t('暂未开放调用','Not available for use'):p.tools.map(x=>toolNames[x]||x).join(' · ');
+      const label=p.tools.map(x=>toolNames[x]||x).join(' · ');
       cell(label,'py-4 pl-4 pr-7 text-right text-xs text-charcoal-500');
     }
-    if(!items.length){const cell=body.insertRow().insertCell();cell.colSpan=6;cell.className='py-6 text-center text-charcoal-500';
-      cell.textContent=priceError?t('价目暂时无法加载，请刷新重试。','Prices could not be loaded. Refresh to retry.'):prices?t('模型价目准备中。需要报价可联系在线咨询。','Pricing will be available here. Contact support for a quote.'):t('正在加载价目…','Loading prices…');}
   }
   async function loadPrices(){
     if(!by('pricing-tbody')&&!by('estimate-models'))return;
     try{
-      const url=by('pricing-tbody')?'/api/public/pricing?view=website':'/api/public/pricing';
-      const res=await fetch(url,{cache:'no-store',credentials:'omit'});
+      const res=await fetch('/api/public/pricing',{cache:'no-store',credentials:'omit'});
       if(!res.ok)throw Error();
       const json=await res.json();if(json.code!==0||!Array.isArray(json.data?.items))throw Error();
       prices=json.data;priceError=false;window.dispatchEvent(new CustomEvent('onebridge-pricing',{detail:prices}));
-    }catch{priceError=true;}drawPrices();
+    }catch{prices=undefined;priceError=true;}drawPrices();
   }
   by('proto-filters')?.addEventListener('click',e=>{const b=e.target.closest('[data-filter]');if(b){filter=b.dataset.filter;drawPrices();}});
   const footerLabels={
