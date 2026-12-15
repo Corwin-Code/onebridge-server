@@ -15,16 +15,16 @@ const widths = [320,360,375,389,390,414,640,767,768,800,853,900,960,1023,1024,10
 const mime={'.html':'text/html','.css':'text/css','.js':'application/javascript','.woff2':'font/woff2','.svg':'image/svg+xml','.png':'image/png'};
 let checked=0;
 try {
-  let member=false;
+  let member=false,publicModels=[];
   async function configure(context) {
     if (values.dir) {
       const dir=resolve(values.dir);
       await context.route(origin+'/**',async route=>{
         const url=new URL(route.request().url());
         if(url.pathname==='/api/public/pricing'){
-          const data={pricing_version:0,items:[]};
-          if(url.searchParams.get('view')==='website')data.reference_prices={reference_version:1,
-            items:[{model_id:'example-preview',input_price_cny:'1.00',cache_read_price_cny:'0.00',output_price_cny:'2.00'}]};
+          assert.equal(url.search,'');
+          const data={pricing_version:1,items:publicModels,reference_prices:{reference_version:1,
+            items:[{model_id:'grok-preview',input_price_cny:'1.00',cache_read_price_cny:'0.00',output_price_cny:'2.00'}]}};
           return route.fulfill({json:{code:0,data}});
         }
         if (url.pathname==='/installers/manifest.json') return route.fulfill({contentType:'application/json',body:'{}'});
@@ -244,7 +244,8 @@ try {
       assert.ok(aligned, 'copyright and contact buttons at ' + width);
       await capture(footer, width+'-footer');
       const preview = page.locator('#desktop-example');
-      await preview.scrollIntoViewIfNeeded();
+      // On mobile the window is taller than the viewport. Keep its tabs below the sticky header.
+      await page.locator('#desktop').evaluate(el=>el.scrollIntoView({block:'start',behavior:'instant'}));
       await page.frameLocator('#desktop-example').locator('[data-config-path]').first().waitFor();
       await preview.evaluate(async el => {
         await el.contentDocument.fonts.ready;
@@ -252,11 +253,13 @@ try {
       });
       const measuredHeight = () => preview.evaluate(el => el.offsetHeight);
       const toolsHeight = await measuredHeight();
-      await page.locator('#mock-btn-pro').click();
+      assert.equal(await page.locator('#desktop button').count(),0);
+      await page.frameLocator('#desktop-example').locator('[data-tab=billing]').click();
       await page.frameLocator('#desktop-example').locator('[data-example-label]').waitFor();
       assert.equal(await measuredHeight(), toolsHeight);
       assert.ok(await preview.evaluate(el => parseFloat(el.contentWindow.getComputedStyle(el.contentDocument.querySelector('main')).minHeight) >= 420));
-      await page.locator('#mock-btn-simple').click();
+      await page.frameLocator('#desktop-example').locator('[data-tab=tools]').click();
+      await page.frameLocator('#desktop-example').locator('[data-config-path]').first().waitFor();
       assert.equal(await measuredHeight(), toolsHeight);
       for (const amount of ['¥20', '¥0']) {
         assert.ok(await page.locator('#pricing .tabular-nums').evaluateAll((nodes, expected) =>
@@ -300,23 +303,27 @@ try {
     const pathTops=await frame.locator('[data-config-path]').evaluateAll(nodes=>nodes.map(n=>n.getBoundingClientRect().top));
     assert.equal(pathTops.length,3);
     if(wide) assert.ok(Math.max(...pathTops)-Math.min(...pathTops)<=1, 'Configuration paths are aligned at '+width);
+    assert.ok(await frame.locator('article h3').evaluateAll(headings=>headings.every(el=>{
+      const title=el.getBoundingClientRect(),badge=el.nextElementSibling.getBoundingClientRect();
+      return title.right<badge.left && Math.abs(title.top+title.height/2-badge.top-badge.height/2)<1;
+    })), 'Connection badges sit beside the tool titles');
     await captureWindow(width+'-tools');
     const renderedInPlace=await page.locator('#desktop-example').evaluate(iframe=>{
       const original=iframe.contentDocument;
-      for(const [id,selector] of [['mock-btn-pro','[data-example-label]'],['mock-btn-simple','[data-config-path]'],['mock-btn-pro','[data-request]']]){
-        document.getElementById(id).click();
+      for(const [tab,selector] of [['billing','[data-example-label]'],['tools','[data-config-path]'],['billing','[data-request]']]){
+        original.querySelector('[data-tab='+tab+']').click();
         const panel=iframe.contentDocument.querySelector('main > div');
         if(original!==iframe.contentDocument || !panel?.querySelector(selector) || getComputedStyle(panel).opacity!=='1') return false;
       }
       return true;
     });
     assert.ok(renderedInPlace,'Both scenes render synchronously in the same document at '+width);
-    await page.locator('#mock-btn-pro').click();
     const row=frame.locator('[data-request]');
-    await row.getByText('¥0.00854400',{exact:true}).waitFor();
-    for(const amount of ['¥0.00256000','¥0.00038400','¥0.00560000']) await row.getByText(amount,{exact:true}).waitFor();
+    assert.match(await row.innerText(),/GPT-5\.3 Codex/);
+    assert.doesNotMatch(await frame.locator('body').innerText(),/GPT-6\.2 Astra|待结算|冻结|¥\d+\.\d{5}/);
+    for(const amount of ['¥0.0085','¥0.0026','¥0.0004','¥0.0056']) await row.getByText(amount,{exact:true}).waitFor();
     assert.equal(await frame.locator('[data-example-label]').innerText(),'示例数据');
-    for(const label of ['¥128.40','待结算','¥0.00']) await frame.locator('main').getByText(label,{exact:true}).waitFor();
+    for(const label of ['¥128.40','本月缓存省费','¥24.10']) await frame.locator('main').getByText(label,{exact:true}).waitFor();
     await captureWindow(width+'-billing');
     await page.goto(origin+'/guide?lang=zh');
     if (width>=1024){
@@ -461,9 +468,16 @@ try {
         await page.setViewportSize(viewport);
       }
       if(path==='/pricing'&&values.dir){
-        const row=page.locator('#pricing-tbody tr').filter({hasText:'example-preview'});
-        await row.getByText(lang==='en'?'Not available for use':'暂未开放调用',{exact:true}).waitFor();
-        assert.equal(await row.getByText('¥0.00',{exact:true}).count(),1);
+        await page.getByText(lang==='en'?'No models available yet':'暂无已开放模型',{exact:true}).waitFor();
+        assert.equal(await page.locator('#pricing-tbody tr,[data-filter]').count(),0);
+        assert.equal(await page.locator('#rules article').count(),3);
+        publicModels=[{model_id:'deepseek-example',tools:['workbuddy'],input_price_cny:'1.00',cache_read_price_cny:'0.00',output_price_cny:'2.00'}];
+        await page.reload();
+        await page.locator('[data-filter="DeepSeek"]').waitFor();
+        assert.deepEqual(await page.locator('#pricing-tbody tr td:first-child').allInnerTexts(),['deepseek-example']);
+        assert.equal(await page.locator('[data-filter=Grok]').count(),0);
+        assert.equal(await page.locator('#pricing-tbody').getByText('¥0.00',{exact:true}).count(),1);
+        publicModels=[];
       }
       if(path==='/pricing'){assert.equal(await page.locator('#pricing-tbody').count(),1);assert.equal(await page.locator('table.table-fixed th').count(),6);assert.equal(await page.locator('footer a[href*="github.com"]').count(),0);}
     }

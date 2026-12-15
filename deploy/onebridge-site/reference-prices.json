@@ -3,6 +3,7 @@
   "currency": "CNY",
   "perTokens": 1000000,
   "models": [
+    {"id":"gpt-5.3-codex","name":"GPT-5.3 Codex","illustrationOnly":true,"bands":[{"input":3.20,"output":16,"read":0.16}]},
     {"id":"claude-fable-5-2","name":"Claude Fable 5.2","catalogOnly":true,"bands":[{"context":"—","input":20,"output":100,"read":0.50,"write5m":25,"write1h":40}]},
     {"id":"claude-opus-5-5","name":"Claude Opus 5.5","catalogOnly":true,"bands":[{"context":"—","input":10,"output":50,"read":0.50,"write5m":12.50,"write1h":20}]},
     {"id":"gpt-6.2-astra","name":"GPT-6.2 Astra","estimate":true,"bands":[{"context":"≤272K","input":3.20,"output":16,"read":0.16,"write5m":4,"write1h":4},{"context":">272K","input":6.40,"output":24,"read":0.32,"write5m":8,"write1h":8}]},
