@@ -148,7 +148,10 @@ func TestOpenAIResponsesOrphanPrecheckLargeEscapedContent(t *testing.T) {
 
 	body := []byte(`{"vendor":"` + strings.Repeat(`\n\"`, 1<<16) + `","input":[{"content":"` + strings.Repeat(`\n\"`, 1<<16) + `","type":"message"}]}`)
 	require.False(t, openAIResponsesInputMayNeedOrphanCleanup(body))
-	allocations := testing.AllocsPerRun(5, func() {
+	// json.Valid borrows a scanner from sync.Pool. Under -race, Put randomly
+	// discards one in four entries. Average over enough calls to distinguish
+	// occasional scanner allocations from a per-request payload copy.
+	allocations := testing.AllocsPerRun(128, func() {
 		if openAIResponsesInputMayNeedOrphanCleanup(body) {
 			panic("unexpected cleanup candidate")
 		}
