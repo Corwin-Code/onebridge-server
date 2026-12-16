@@ -33,6 +33,8 @@ const adminModels = "/api/admin/models"
 const publicModels = "/api/v1/public/models"
 const modelInput = `{"model":"demo","input":"hello","prompt_cache_key":"shared","max_output_tokens":2}`
 
+func circuitKey(group int64) string { return fmt.Sprintf("onebridge:group:{%d}", group) }
+
 type catalogFixture struct {
 	t     *testing.T
 	db    *sql.DB
@@ -64,7 +66,7 @@ func newCatalogFixture(t *testing.T) *catalogFixture {
 	rdb := redis.NewClient(&redis.Options{Addr: mr.Addr()})
 	t.Cleanup(func() { _ = rdb.Close() })
 	f := &catalogFixture{t: t, db: db, key: device.Key, api: gin.New(), cache: mr, busy: map[int64]bool{}}
-	f.h = &ClientBridgeHandler{store: s, maxBody: 1 << 20, router: newModelRouter(rdb, repository.NewGatewayCache(rdb),
+	f.h = &ClientBridgeHandler{store: s, maxBody: 1 << 20, router: newModelRouter(repository.NewModelCatalogCache(rdb),
 		func(_ context.Context, id int64, _ int) (*service.AcquireResult, error) {
 			return &service.AcquireResult{Acquired: !f.busy[id]}, nil
 		}, 0, 0)}
@@ -407,7 +409,9 @@ func TestModelCatalogBreaker(t *testing.T) {
 	f.publish()
 	ctx := context.Background()
 	// The streak and affinity must survive a change of gateway instance.
-	peer := newModelRouter(f.h.router.redis, repository.NewGatewayCache(f.h.router.redis), f.h.router.acquire, 0, 0)
+	peerDB := redis.NewClient(&redis.Options{Addr: f.cache.Addr()})
+	t.Cleanup(func() { _ = peerDB.Close() })
+	peer := newModelRouter(repository.NewModelCatalogCache(peerDB), f.h.router.acquire, 0, 0)
 	for _, r := range []*modelRouter{f.h.router, peer} {
 		open, err := r.observe(ctx, 1, true)
 		require.NoError(t, err)
@@ -430,7 +434,7 @@ func TestModelCatalogBreaker(t *testing.T) {
 	f.request("POST", "/v1/responses", modelInput, 200)
 	require.Equal(t, 3, calls)
 	// A caller can change both settings without changing the default.
-	custom := newModelRouter(peer.redis, peer.cache, peer.acquire, 2, 12)
+	custom := newModelRouter(peer.cache, peer.acquire, 2, 12)
 	for _, failed := range []bool{true, false, true} {
 		open, err := custom.observe(ctx, 3, failed)
 		require.NoError(t, err)

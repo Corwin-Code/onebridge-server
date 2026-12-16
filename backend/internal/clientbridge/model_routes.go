@@ -33,7 +33,7 @@ func (s *Store) Targets(ctx context.Context, n NativeRequest) ([]Target, error) 
 	if e != nil {
 		return nil, e
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	var targets []Target
 	for rows.Next() {
 		var t Target

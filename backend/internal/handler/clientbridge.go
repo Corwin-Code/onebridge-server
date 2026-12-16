@@ -21,7 +21,6 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
-	"github.com/redis/go-redis/v9"
 )
 
 type ClientBridgeHandler struct {
@@ -37,7 +36,7 @@ type ClientBridgeHandler struct {
 	origin        string
 }
 
-func ProvideClientBridge(db *sql.DB, cfg *config.Config, gateway *service.GatewayService, openai *service.OpenAIGatewayService, upstream service.HTTPUpstream, payments *service.PaymentService, rdb *redis.Client, cache service.GatewayCache, slots *service.ConcurrencyService) (*ClientBridgeHandler, error) {
+func ProvideClientBridge(db *sql.DB, cfg *config.Config, gateway *service.GatewayService, openai *service.OpenAIGatewayService, upstream service.HTTPUpstream, payments *service.PaymentService, cache service.ModelCatalogCache, slots *service.ConcurrencyService) (*ClientBridgeHandler, error) {
 	if !cfg.OneBridge.Enabled {
 		return nil, nil
 	}
@@ -58,8 +57,8 @@ func ProvideClientBridge(db *sql.DB, cfg *config.Config, gateway *service.Gatewa
 		return nil, err
 	}
 	h := &ClientBridgeHandler{store: store, http: upstream, maxBody: maxBody, payments: payments, origin: strings.TrimRight(cfg.OneBridge.GatewayOrigin, "/"), relay: keys}
-	h.router = newModelRouter(rdb, cache, slots.AcquireAccountSlot, cfg.OneBridge.BreakerFailures, cfg.OneBridge.BreakerCooldownSeconds)
-	store.OnPublish(func(ctx context.Context, v int64) { rdb.Publish(ctx, catalogTopic, v) })
+	h.router = newModelRouter(cache, slots.AcquireAccountSlot, cfg.OneBridge.BreakerFailures, cfg.OneBridge.BreakerCooldownSeconds)
+	store.OnPublish(cache.PublishCatalog)
 	h.selectAccount = func(ctx context.Context, protocol string, group *int64, session, model string, user int64) (*service.AccountSelectionResult, error) {
 		if protocol == "messages" {
 			return gateway.SelectAccountWithLoadAwareness(ctx, group, session, model, nil, "", user)

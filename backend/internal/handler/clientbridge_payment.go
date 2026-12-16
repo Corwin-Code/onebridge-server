@@ -17,6 +17,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -312,24 +313,9 @@ func (h *ClientBridgeHandler) StartRecovery() {
 	go func() {
 		defer close(h.done)
 		if h.router != nil {
-			sub := h.router.redis.Subscribe(ctx, catalogTopic)
-			defer sub.Close()
-			go func() {
-				ch := sub.Channel()
-				for {
-					select {
-					case <-ctx.Done():
-						return
-					case msg, ok := <-ch:
-						if !ok {
-							return
-						}
-						if v, err := strconv.ParseInt(msg.Payload, 10, 64); err == nil {
-							h.store.CatalogPublished(v)
-						}
-					}
-				}
-			}()
+			var watcher sync.WaitGroup
+			watcher.Go(func() { h.router.cache.WatchCatalog(ctx, h.store.CatalogPublished) })
+			defer watcher.Wait()
 		}
 		ticker := time.NewTicker(2 * time.Second)
 		defer ticker.Stop()

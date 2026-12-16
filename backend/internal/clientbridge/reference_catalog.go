@@ -27,7 +27,9 @@ func (s *Store) price(version string, raw []byte) (Tariff, error) {
 		c = s.prices.Load()
 	}
 	if t, ok := c.entries.Load(version); ok {
-		return t.(Tariff), nil
+		if cached, valid := t.(Tariff); valid {
+			return cached, nil
+		}
 	}
 	t, err := ParseTariff(raw)
 	if err == nil {

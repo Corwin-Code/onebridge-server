@@ -119,7 +119,7 @@ func (s *Store) Models(ctx context.Context) (out ModelList, err error) {
 	if err != nil {
 		return out, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	// Drafts may shadow live prices and visibility. Return both sets in the same
 	// snapshot as the editable rows so a reload never loses pending changes.
 	if err = tx.QueryRowContext(ctx, `SELECT version,
@@ -133,7 +133,7 @@ func (s *Store) Models(ctx context.Context) (out ModelList, err error) {
 	if err != nil {
 		return out, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		var m Model
 		var raw []byte
@@ -272,7 +272,7 @@ func (s *Store) PublishModels(ctx context.Context, operator int64, in ModelPubli
 		if err != nil {
 			return err
 		}
-		defer rows.Close()
+		defer func() { _ = rows.Close() }()
 		var models []Model
 		for rows.Next() {
 			var raw []byte

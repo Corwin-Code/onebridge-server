@@ -11,29 +11,26 @@ import (
 
 	"github.com/Wei-Shaw/sub2api/internal/clientbridge"
 	"github.com/Wei-Shaw/sub2api/internal/service"
-	"github.com/redis/go-redis/v9"
 	"github.com/tidwall/gjson"
 )
 
-const catalogTopic = "onebridge:catalog:published"
 const affinityTTL = 15 * time.Minute
 
 type modelRouter struct {
-	redis     *redis.Client
-	cache     service.GatewayCache
+	cache     service.ModelCatalogCache
 	acquire   func(context.Context, int64, int) (*service.AcquireResult, error)
 	threshold int
 	cooldown  time.Duration
 }
 
-func newModelRouter(r *redis.Client, cache service.GatewayCache, acquire func(context.Context, int64, int) (*service.AcquireResult, error), threshold, seconds int) *modelRouter {
+func newModelRouter(cache service.ModelCatalogCache, acquire func(context.Context, int64, int) (*service.AcquireResult, error), threshold, seconds int) *modelRouter {
 	if threshold < 1 {
 		threshold = 3
 	}
 	if seconds < 1 {
 		seconds = 60
 	}
-	return &modelRouter{r, cache, acquire, threshold, time.Duration(seconds) * time.Second}
+	return &modelRouter{cache, acquire, threshold, time.Duration(seconds) * time.Second}
 }
 
 func modelSession(user int64, n clientbridge.NativeRequest, header string) string {
@@ -48,28 +45,8 @@ func modelSession(user int64, n clientbridge.NativeRequest, header string) strin
 	return hex.EncodeToString(sum[:])
 }
 
-func circuitKey(group int64) string { return "onebridge:group:{" + strconv.FormatInt(group, 10) + "}" }
-
-// All instances share the streak. A late success cannot reopen a cooling group.
-// No inferences are issued to probe recovery.
-var updateBreaker = redis.NewScript(`
- if redis.call("EXISTS",KEYS[1])==1 then return 1 end
- if ARGV[1]=="ok" then redis.call("DEL",KEYS[2]);return 0 end
- if redis.call("INCR",KEYS[2])>=tonumber(ARGV[2]) then
-   redis.call("SET",KEYS[1],"1","PX",ARGV[3])
-   redis.call("DEL",KEYS[2])
-   return 1
- end
- return 0`)
-
 func (r *modelRouter) observe(ctx context.Context, group int64, failed bool) (bool, error) {
-	key := circuitKey(group)
-	result := "ok"
-	if failed {
-		result = "fail"
-	}
-	n, err := updateBreaker.Run(ctx, r.redis, []string{key + ":open", key + ":streak"}, result, r.threshold, r.cooldown.Milliseconds()).Int()
-	return n == 1, err
+	return r.cache.ObserveGroup(ctx, group, failed, r.threshold, r.cooldown)
 }
 
 func (r *modelRouter) binding(ctx context.Context, g int64, k string) (int64, error) {
@@ -83,11 +60,7 @@ func (r *modelRouter) binding(ctx context.Context, g int64, k string) (int64, er
 func (r *modelRouter) bind(ctx context.Context, g int64, k string, id, previous int64) error {
 	// Use the scheduler's atomic compare-and-bind so a delayed request cannot
 	// silently overwrite a new binding installed by another instance.
-	cas, ok := r.cache.(service.GatewayStickySessionCompareCache)
-	if !ok {
-		return errors.New("atomic affinity unavailable")
-	}
-	ok, err := cas.CompareAndBindSessionAccountID(ctx, g, k, id, []int64{previous}, affinityTTL)
+	ok, err := r.cache.CompareAndBindSessionAccountID(ctx, g, k, id, []int64{previous}, affinityTTL)
 	if err != nil {
 		return err
 	}
@@ -123,11 +96,11 @@ func (r *modelRouter) choose(ctx context.Context, session string, targets []clie
 		groups = slices.Concat(groups[i:], groups[:i])
 	}
 	for _, g := range groups {
-		open, err := r.redis.Exists(ctx, circuitKey(g)+":open").Result()
+		open, err := r.cache.CircuitOpen(ctx, g)
 		if err != nil {
 			return empty, err
 		}
-		if open != 0 {
+		if open {
 			continue
 		}
 		last, err := r.binding(ctx, g, accountKey)
