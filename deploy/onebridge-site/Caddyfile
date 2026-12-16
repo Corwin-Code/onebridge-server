@@ -93,7 +93,7 @@ http://www.onebridge.site, https://www.onebridge.site {
 onebridge.site {
 	@catalog {
 		method GET HEAD
-		path /api/public/pricing
+		path /api/public/pricing /api/v1/public/models
 	}
 	handle @catalog {
 		reverse_proxy app:8080

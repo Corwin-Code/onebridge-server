@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+	"sync/atomic"
 )
 
 const UnitsPerYuan int64 = 100_000_000
@@ -27,9 +28,11 @@ func (e *Fault) Error() string              { return e.Reason }
 func fault(status int, reason string) error { return &Fault{Status: status, Reason: reason} }
 
 type Store struct {
-	db     *sql.DB
-	seal   cipher.AEAD
-	origin string
+	prices      atomic.Pointer[priceCache]
+	priceNotify func(context.Context, int64)
+	db          *sql.DB
+	seal        cipher.AEAD
+	origin      string
 }
 
 // The independently provisioned key protects only the short-lived binding replay material.

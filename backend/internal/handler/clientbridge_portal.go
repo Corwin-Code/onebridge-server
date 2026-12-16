@@ -99,11 +99,6 @@ func (h *ClientBridgeHandler) SupportReopen(c *gin.Context) {
 }
 
 func (h *ClientBridgeHandler) Catalog(c *gin.Context) {
-	if c.Query("view") == "website" {
-		page, e := h.store.WebsiteCatalog(c.Request.Context())
-		portalReply(c, page, e)
-		return
-	}
 	page, e := h.store.PublicCatalog(c.Request.Context())
 	portalReply(c, page, e)
 }

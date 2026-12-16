@@ -77,7 +77,7 @@ func (p PrivateRoute) valid() bool {
 		r.AccountID > 0 && len(r.Origin) <= 261 && routeOrigin.MatchString(r.Origin) &&
 		r.InputOverhead != nil && *r.InputOverhead >= 0 && r.InputPerByte > 0 && r.InputPerByte <= 64 &&
 		r.MaxInput > 0 && r.MaxInput <= 1<<30 && r.OpaqueAllowance >= 0 && r.OpaqueAllowance <= r.MaxInput &&
-		!r.Bearer && !r.NoCache && len(r.AllowedBetas) == 0 && r.PilotBinding == "" &&
+		r.CatalogVersion == 0 && !r.Bearer && !r.NoCache && len(r.AllowedBetas) == 0 && r.PilotBinding == "" &&
 		(r.Maximum == 4096 || r.Maximum == 2048 && r.Supports2048) &&
 		(r.MinimumToolCap == 4096 || r.MinimumToolCap == 2048 && r.Supports2048) && r.MinimumToolCap <= r.Maximum &&
 		privateDigest.MatchString(q.Evidence) && (q.Unit == "CNY" && q.Exchange == "1" || q.Unit == "USD" && positiveQuote(q.Exchange)) &&

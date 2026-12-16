@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/testutil/onebridgefixture"
 	"github.com/Wei-Shaw/sub2api/migrations"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
@@ -33,12 +34,9 @@ func TestUnifiedPublishedPrices(t *testing.T) {
 	require.True(t, ok)
 	_, err = s.db.Exec("WITH latest" + step)
 	require.NoError(t, err)
-	page, err := s.WebsiteCatalog(ctx)
+	page, err := s.PublicCatalog(ctx)
 	require.NoError(t, err)
-	require.Len(t, page.Reference.Items, 50)
 	require.Empty(t, page.Items)
-	require.Equal(t, "2.10", page.Reference.Items[0].Input)
-	require.Equal(t, page.Version, page.Reference.Version)
 	var snapshots int
 	require.NoError(t, s.db.QueryRow("SELECT count(*) FROM ob_catalog_tariffs").Scan(&snapshots))
 	require.Zero(t, snapshots)
@@ -47,11 +45,9 @@ func TestUnifiedPublishedPrices(t *testing.T) {
 	require.NoError(t, err)
 	_, err = s.PublishCatalog(ctx, 1, change)
 	wantFault(t, err, "price_version_changed")
-	page, err = s.WebsiteCatalog(ctx)
+	page, err = s.PublicCatalog(ctx)
 	require.NoError(t, err)
-	require.Len(t, page.Reference.Items, 49)
 	require.Empty(t, page.Items)
-	require.Equal(t, "3.25", page.Reference.Items[0].Input)
 	seedPublicAccounts(t, s)
 	_, err = s.db.Exec(`INSERT INTO ob_tariff_versions SELECT 'ref-route', group_id, 'codex_cli', 'responses', 'm1', 'CNY',
         '{"input_per_million":1,"cache_read_per_million":0.1,"output_per_million":4}',
@@ -64,9 +60,8 @@ func TestUnifiedPublishedPrices(t *testing.T) {
 	change.Expected = v
 	_, err = s.PublishCatalog(ctx, 1, change)
 	require.NoError(t, err)
-	page, err = s.WebsiteCatalog(ctx)
+	page, err = s.PublicCatalog(ctx)
 	require.NoError(t, err)
-	require.Len(t, page.Reference.Items, 48)
 	require.Len(t, page.Items, 1)
 	require.Equal(t, "m1", page.Items[0].Model)
 }
@@ -147,6 +142,7 @@ func TestOperatorRevenue(t *testing.T) {
         2,2,retail_bands,rules,now() FROM ob_tariff_versions WHERE version='c1';
         INSERT INTO ob_routes(tariff_version,enabled,trial_available) VALUES ('rev',true,true)`)
 	require.NoError(t, err)
+	onebridgefixture.PublishFixture(t, s.db, "model-a")
 	seedFunds(t, s, 1, 10*UnitsPerYuan, UnitsPerYuan)
 	device := testDevice(t, s, 1, "codex_cli")
 	payload := digest("model-report")
@@ -167,4 +163,40 @@ func TestOperatorRevenue(t *testing.T) {
 	res = report()
 	require.Nil(t, res["cost_units"])
 	require.Nil(t, res["gross_profit_units"])
+}
+
+func TestModelCatalogRetiresHistoricalImport(t *testing.T) {
+	s := integrationStore(t)
+	ctx := context.Background()
+	_, err := s.db.Exec(`INSERT INTO ob_reference_price_publications(version,published_by,items)
+ SELECT 1,1,jsonb_agg(jsonb_build_object('model_id','retired-'||n,'input_price_cny','1.00','cache_read_price_cny','0.10',
+ 'output_price_cny','2.00')) FROM generate_series(1,50) n`)
+	require.NoError(t, err)
+	legacy, err := migrations.FS.ReadFile("266_onebridge_admin_v3.sql")
+	require.NoError(t, err)
+	_, step, ok := strings.Cut(string(legacy), "WITH latest")
+	require.True(t, ok)
+	_, err = s.db.Exec("WITH latest" + step)
+	require.NoError(t, err)
+	var count int
+	require.NoError(t, s.db.QueryRow("SELECT count(*) FROM public_pricing_catalog WHERE is_public").Scan(&count))
+	require.Equal(t, 50, count)
+	upgrade, err := migrations.FS.ReadFile("269_onebridge_model_catalog.sql")
+	require.NoError(t, err)
+	_, step, ok = strings.Cut(string(upgrade), "UPDATE public_pricing_catalog")
+	require.True(t, ok)
+	step, _, ok = strings.Cut(step, ";")
+	require.True(t, ok)
+	_, err = s.db.Exec("UPDATE public_pricing_catalog" + step)
+	require.NoError(t, err)
+	require.NoError(t, s.db.QueryRow("SELECT count(*) FROM public_pricing_catalog WHERE deleted_at IS NOT NULL AND NOT is_public").Scan(&count))
+	require.Equal(t, 50, count)
+	list, err := s.Models(ctx)
+	require.NoError(t, err)
+	require.Empty(t, list.Items)
+	prices, err := s.PublicCatalog(ctx)
+	require.NoError(t, err)
+	require.Empty(t, prices.Items)
+	require.NoError(t, s.db.QueryRow("SELECT count(*) FROM ob_catalog_publications").Scan(&count))
+	require.Equal(t, 1, count)
 }

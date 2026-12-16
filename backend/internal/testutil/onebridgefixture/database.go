@@ -62,7 +62,7 @@ CREATE TABLE groups(id BIGINT PRIMARY KEY,platform text DEFAULT 'openai',fallbac
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, file := range []string{"033_add_promo_codes.sql", "045_add_announcements.sql", "068_add_announcement_notify_mode.sql", "253_onebridge_wallet.sql", "254_onebridge_devices.sql", "255_onebridge_import.sql", "256_onebridge_native_evidence.sql", "257_onebridge_payments.sql", "258_onebridge_new_user_trial.sql", "259_onebridge_workbuddy.sql", "260_onebridge_account_services.sql", "261_onebridge_support_catalog.sql", "262_onebridge_account_preferences.sql", "263_onebridge_reference_prices.sql", "264_onebridge_console_operations.sql", "265_onebridge_console_v3.sql", "266_onebridge_admin_v3.sql", "267_onebridge_private_routes.sql", "268_onebridge_pilot_ledger.sql"} {
+	for _, file := range []string{"033_add_promo_codes.sql", "045_add_announcements.sql", "068_add_announcement_notify_mode.sql", "253_onebridge_wallet.sql", "254_onebridge_devices.sql", "255_onebridge_import.sql", "256_onebridge_native_evidence.sql", "257_onebridge_payments.sql", "258_onebridge_new_user_trial.sql", "259_onebridge_workbuddy.sql", "260_onebridge_account_services.sql", "261_onebridge_support_catalog.sql", "262_onebridge_account_preferences.sql", "263_onebridge_reference_prices.sql", "264_onebridge_console_operations.sql", "265_onebridge_console_v3.sql", "266_onebridge_admin_v3.sql", "267_onebridge_private_routes.sql", "268_onebridge_pilot_ledger.sql", "269_onebridge_model_catalog.sql"} {
 		raw, e := migrations.FS.ReadFile(file)
 		if e != nil {
 			t.Fatal(e)
@@ -79,4 +79,35 @@ CREATE TABLE groups(id BIGINT PRIMARY KEY,platform text DEFAULT 'openai',fallbac
 		t.Fatal(err)
 	}
 	return db
+}
+
+// PublishFixture explicitly maps old test tariffs. A bare physical route no
+// longer makes a model public. Production publication uses the operator API.
+func PublishFixture(t *testing.T, db *sql.DB, model string) {
+	t.Helper()
+	_, err := db.Exec(`INSERT INTO groups(id,platform) VALUES (801,'anthropic'),(802,'openai');
+ INSERT INTO accounts(id,platform,credentials) VALUES
+ (801,'anthropic','{"base_url":"https://fixture.invalid","api_key":"fixture"}'),
+ (802,'openai','{"base_url":"https://fixture.invalid","api_key":"fixture"}');
+ INSERT INTO account_groups VALUES(801,801),(802,802);
+ UPDATE ob_catalog_revision SET version=1;
+ INSERT INTO ob_catalog_publications(version,published_by,entries) VALUES (1,1,'[]')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec(`INSERT INTO public_pricing_catalog(model_id,protocol,tools,input_price_cny,cache_read_price_cny,output_price_cny,is_public,pricing_version)
+ VALUES ($1,'responses','{}',0.01,0,0.02,true,1)`, model)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec(`WITH base AS (
+ INSERT INTO ob_tariff_versions SELECT 'test/'||version,CASE WHEN protocol='messages' THEN 801 ELSE 802 END,tool,protocol,model,purchase_unit,
+ source_quote,exchange_rate,multiplier,retail_bands,jsonb_build_object('verified_account_id',CASE WHEN protocol='messages' THEN 801 ELSE 802 END,
+ 'verified_origin','https://fixture.invalid'),now() FROM ob_tariff_versions WHERE model=$1 RETURNING version
+ ), live AS (INSERT INTO ob_routes(tariff_version,enabled,trial_available)
+ SELECT version,true,true FROM base RETURNING tariff_version)
+ INSERT INTO ob_catalog_tariffs SELECT tariff_version,1,substr(tariff_version,6) FROM live`, model)
+	if err != nil {
+		t.Fatal(err)
+	}
 }

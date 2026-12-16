@@ -11,13 +11,14 @@ WITH clock AS (
         -(w.held_paid_delta::numeric+w.available_paid_delta) AS paid,
         r.input_tokens::numeric-r.cache_read_tokens-coalesce(r.cache_creation_tokens,0) AS fresh,
         r.cache_read_tokens AS reads,
-        CASE WHEN t.protocol='responses' THEN 0 ELSE r.cache_creation_tokens END AS writes,
+        coalesce(r.cache_creation_tokens,0) AS writes,
         r.output_tokens AS outputs,
         CASE t.purchase_unit WHEN 'USD' THEN t.exchange_rate WHEN 'CNY' THEN 1 END AS fx,
         t.source_quote AS q,t.rules ? 'pilot_binding' AS pilot,m.cost_units AS matched_cost
     FROM ob_reservations r
     JOIN ob_wallet_entries w ON w.reservation_id=r.id AND w.kind='settle'
-    JOIN ob_tariff_versions t ON t.version=r.tariff_version
+    LEFT JOIN ob_route_attempts a ON a.reservation_id=r.id AND a.outcome='completed'
+    JOIN ob_tariff_versions t ON t.version=coalesce(a.tariff_version,r.tariff_version)
     LEFT JOIN ob_pilot_matches m ON m.attempt_id=r.attempt_id
     CROSS JOIN bounds
     WHERE r.state='settled' AND r.settled_at >= ((first_day-interval '1 month') AT TIME ZONE 'Asia/Shanghai')

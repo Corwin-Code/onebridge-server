@@ -15,10 +15,12 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/tidwall/sjson"
 )
 
 type NativeRules struct {
-	PilotBinding string `json:"pilot_binding,omitempty"`
+	CatalogVersion int64  `json:"catalog_version,omitempty"`
+	PilotBinding   string `json:"pilot_binding,omitempty"`
 	OutputPolicy
 	AllowedBetas    []string `json:"allowed_anthropic_betas"`
 	Bearer          bool     `json:"messages_bearer"`
@@ -31,13 +33,13 @@ type NativeRules struct {
 	NoCache         bool     `json:"cache_disabled"`
 }
 type NativeRequest struct {
-	ID, RequestID, Model, Protocol, Version string
-	GroupID                                 int64
-	Rules                                   NativeRules
-	Body                                    []byte
-	Cap                                     int64
-	Stream                                  bool
-	Tariff                                  Tariff
+	ID, RequestID, Model, PublicModel, Protocol, Version string
+	GroupID                                              int64
+	Rules                                                NativeRules
+	Body                                                 []byte
+	Cap                                                  int64
+	Stream                                               bool
+	Tariff                                               Tariff
 }
 
 // Walk every object before re-encoding the top-level request. Conflicting nested
@@ -130,9 +132,9 @@ func inspectValue(value any, opaque *int64) error {
 func validateInputs(protocol string, obj map[string]json.RawMessage) (tools bool, thinking, opaque int64, err error) {
 	allowed := " model stream tools tool_choice temperature top_p metadata "
 	if protocol == "messages" {
-		allowed += " messages system max_tokens thinking stop_sequences top_k stream_options output_config cache_control "
+		allowed += " messages system max_tokens thinking stop_sequences top_k stream_options output_config cache_control prompt_cache_key prompt_cache_retention "
 	} else {
-		allowed += " input instructions max_output_tokens reasoning include store parallel_tool_calls text truncation prompt_cache_key prompt_cache_retention stream_options "
+		allowed += " input instructions max_output_tokens reasoning include store parallel_tool_calls text truncation prompt_cache_key prompt_cache_retention cache_control stream_options "
 	}
 	for k, v := range obj {
 		if !slices.Contains(strings.Fields(allowed), k) {
@@ -210,7 +212,8 @@ func (s *Store) PrepareNative(ctx context.Context, d DeviceIdentity, protocol st
       AND t.purchase_unit IN ('USD','CNY') AND g.status='active' AND g.deleted_at IS NULL AND g.subscription_type='standard'
       AND (NOT g.is_exclusive OR EXISTS(SELECT 1 FROM user_allowed_groups a WHERE a.user_id=$1 AND a.group_id=g.id))
       AND (NOT (t.rules ? 'pilot_binding') OR t.rules->>'pilot_binding'=$5)
-      ORDER BY t.effective_at DESC,t.version LIMIT 1`, d.User, protocol, out.Model, d.Tool, d.ID).Scan(&out.Version, &out.GroupID, &rules, &bands, &trialRoute, &available, &paid, &low)
+      ORDER BY (t.rules ? 'pilot_binding') DESC, (SELECT priority FROM ob_model_routes m WHERE m.model_id=t.model
+        AND m.pricing_version::text=t.rules->>'catalog_version' AND m.group_id=t.group_id), t.effective_at DESC,t.version LIMIT 1`, d.User, protocol, out.Model, d.Tool, d.ID).Scan(&out.Version, &out.GroupID, &rules, &bands, &trialRoute, &available, &paid, &low)
 	if errors.Is(e, sql.ErrNoRows) {
 		return out, fault(503, "route_budget_unverified")
 	}
@@ -228,7 +231,7 @@ func (s *Store) PrepareNative(ctx context.Context, d DeviceIdentity, protocol st
 		}
 	}
 	u, e := url.Parse(r.Origin)
-	if e != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Path != "" || r.AccountID <= 0 || r.InputOverhead == nil || *r.InputOverhead < 0 || r.InputPerByte <= 0 || r.InputPerByte > 64 || r.MaxInput <= 0 || r.OpaqueAllowance < 0 {
+	if (r.CatalogVersion == 0 && (e != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Path != "" || r.AccountID <= 0)) || r.InputOverhead == nil || *r.InputOverhead < 0 || r.InputPerByte <= 0 || r.InputPerByte > 64 || r.MaxInput <= 0 || r.OpaqueAllowance < 0 {
 		return out, fault(503, "route_budget_unverified")
 	}
 	if opaque > 0 && (r.OpaqueAllowance == 0 || r.OpaqueAllowance > math.MaxInt64/opaque) {
@@ -236,6 +239,9 @@ func (s *Store) PrepareNative(ctx context.Context, d DeviceIdentity, protocol st
 	}
 	// The cap rewrite can add decimal digits or a previously omitted field.
 	wireBound := int64(len(raw)) + 64
+	if r.CatalogVersion > 0 {
+		wireBound += 200
+	}
 	if *r.InputOverhead > math.MaxInt64-wireBound*r.InputPerByte || opaque*r.OpaqueAllowance > math.MaxInt64-*r.InputOverhead-wireBound*r.InputPerByte {
 		return out, fault(422, "unsupported_budget_profile")
 	}
@@ -243,7 +249,7 @@ func (s *Store) PrepareNative(ctx context.Context, d DeviceIdentity, protocol st
 	if input > r.MaxInput {
 		return out, fault(422, "unsupported_budget_profile")
 	}
-	out.Tariff, e = ParseTariff(bands)
+	out.Tariff, e = s.price(out.Version, bands)
 	if e != nil {
 		return out, fault(503, "route_budget_unverified")
 	}
@@ -278,21 +284,23 @@ func (s *Store) PrepareNative(ctx context.Context, d DeviceIdentity, protocol st
 	if !trialRoute {
 		available = paid
 	}
+	if r.CatalogVersion > 0 {
+		// Private trial output limits are not a commercial admission policy.
+		low, hasTools = false, false
+		if requested > 0 {
+			r.Maximum = requested
+		}
+	}
 	cap, hold, e := out.Tariff.Choose(input, requested, thinking, available, r.OutputPolicy, low, hasTools)
 	if e != nil {
 		return out, e
 	}
 	out.Cap = cap
-	obj[field] = json.RawMessage(unitsText(cap))
-	// Keep all original JSON values as RawMessage and avoid JSON HTML escaping
-	// increasing the supplied upper bound. Verify the actual final length below.
-	var buf bytes.Buffer
-	encoder := json.NewEncoder(&buf)
-	encoder.SetEscapeHTML(false)
-	if e = encoder.Encode(obj); e != nil {
+	// Preserve the original prompt, cache annotations and tool order byte-for-byte.
+	out.Body, e = sjson.SetBytes(raw, field, cap)
+	if e != nil {
 		return out, e
 	}
-	out.Body = buf.Bytes()
 	if int64(len(out.Body)) > wireBound {
 		return out, fault(503, "route_budget_unverified")
 	}

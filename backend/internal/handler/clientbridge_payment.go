@@ -311,6 +311,24 @@ func (h *ClientBridgeHandler) StartRecovery() {
 	h.done = make(chan struct{})
 	go func() {
 		defer close(h.done)
+		if h.router != nil {
+			sub := h.router.redis.Subscribe(ctx, catalogTopic)
+			defer sub.Close()
+			go func() {
+				ch := sub.Channel()
+				for {
+					select {
+					case <-ctx.Done():
+						return
+					case _, ok := <-ch:
+						if !ok {
+							return
+						}
+						h.store.ResetPrices()
+					}
+				}
+			}()
+		}
 		ticker := time.NewTicker(2 * time.Second)
 		defer ticker.Stop()
 		for {

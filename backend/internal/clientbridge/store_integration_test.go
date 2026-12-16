@@ -7,12 +7,11 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-
-	"github.com/Wei-Shaw/sub2api/internal/testutil/onebridgefixture"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/testutil/onebridgefixture"
 	"github.com/google/uuid"
 )
 
@@ -49,6 +48,7 @@ func testDevice(t *testing.T, s *Store, user int64, tool string) BoundDevice {
 }
 func TestPostgresReservationConcurrencyAndRecovery(t *testing.T) {
 	s := integrationStore(t)
+	onebridgefixture.PublishFixture(t, s.db, "fixture")
 	ctx := context.Background()
 	seedFunds(t, s, 1, 10*UnitsPerYuan, 0)
 	device := testDevice(t, s, 1, "claude_code")
@@ -122,6 +122,7 @@ func TestPostgresReservationConcurrencyAndRecovery(t *testing.T) {
 }
 func TestPostgresBindingRotationAndCrossToolTrial(t *testing.T) {
 	s := integrationStore(t)
+	onebridgefixture.PublishFixture(t, s.db, "fixture")
 	ctx := context.Background()
 	op := uuid.NewString()
 	in := DeviceBind{Installation: uuid.NewString(), Tool: "claude_code"}
@@ -167,8 +168,13 @@ func TestPostgresBindingRotationAndCrossToolTrial(t *testing.T) {
 	a.RequestID = "two"
 	a.BindingID = other.ID
 	a.TariffVersion = "c1"
-	_, err = s.Reserve(ctx, a)
-	wantFault(t, err, "concurrency_limited")
+	second, err := s.Reserve(ctx, a)
+	if err != nil {
+		t.Fatal("commercial grant with enough available funds must allow independent holds", err)
+	}
+	if err = s.Settle(ctx, second, nil); err != nil {
+		t.Fatal(err)
+	}
 	if err = s.Dispatch(ctx, id, a.BodyHash, a.OutputCap); err != nil {
 		t.Fatal(err)
 	}

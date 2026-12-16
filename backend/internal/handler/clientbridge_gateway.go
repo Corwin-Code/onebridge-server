@@ -20,10 +20,14 @@ import (
 )
 
 func bridgeNativeError(c *gin.Context, err error) {
-	status, reason := 503, "route_budget_unverified"
+	status, reason := 503, "service_unavailable"
 	var f *clientbridge.Fault
 	if errors.As(err, &f) {
 		status, reason = f.Status, f.Reason
+	}
+	switch reason {
+	case "upstream_unavailable", "route_unavailable", "route_budget_unverified":
+		reason = "service_unavailable"
 	}
 	label := "api_error"
 	switch status {
@@ -50,7 +54,10 @@ func bridgeNativeError(c *gin.Context, err error) {
 }
 func readBounded(r io.Reader, limit int64) ([]byte, error) {
 	raw, e := io.ReadAll(io.LimitReader(r, limit+1))
-	if e != nil || int64(len(raw)) > limit {
+	if e != nil {
+		return nil, e
+	}
+	if int64(len(raw)) > limit {
 		return nil, errors.New("body exceeds limit or read failed")
 	}
 	return raw, nil
@@ -158,6 +165,10 @@ func (h *ClientBridgeHandler) ManagedGateway(c *gin.Context) {
 	sessionSeed := c.GetHeader("session_id")
 	if sessionSeed == "" {
 		sessionSeed = c.GetHeader("x-session-id")
+	}
+	if prepared.Rules.CatalogVersion > 0 {
+		h.sendCommercial(c, prepared, modelSession(identity.User, prepared, sessionSeed), sessionSeed != "", stream, start, &dispatched, &settled)
+		return
 	}
 	sum := sha256.Sum256([]byte(identity.ID + "/" + sessionSeed))
 	session := hex.EncodeToString(sum[:])
@@ -306,12 +317,22 @@ func (h *ClientBridgeHandler) ManagedGateway(c *gin.Context) {
 		bridgeNativeError(c, &clientbridge.Fault{Status: status, Reason: "upstream_unavailable"})
 		return
 	}
+	err = h.deliverNative(c, prepared, reply, stream, start)
+	settled = err == nil
+	if err != nil && !c.Writer.Written() {
+		bridgeNativeError(c, err)
+	}
+}
+
+func (h *ClientBridgeHandler) deliverNative(c *gin.Context, prepared clientbridge.NativeRequest, reply *http.Response, stream *apicompat.ResponsesEventToChatState, start time.Time) error {
+	ctx := c.Request.Context()
+	var err error
+	chat := stream != nil
 	media := strings.ToLower(strings.TrimSpace(strings.Split(reply.Header.Get("Content-Type"), ";")[0]))
 	meter := clientbridge.NewMeter(prepared, start)
 	if prepared.Stream {
 		if media != "text/event-stream" {
-			bridgeNativeError(c, errors.New("wrong media"))
-			return
+			return errors.New("wrong media")
 		}
 		c.Header("Content-Type", "text/event-stream")
 		c.Header("X-Accel-Buffering", "no")
@@ -319,13 +340,15 @@ func (h *ClientBridgeHandler) ManagedGateway(c *gin.Context) {
 		err = copyNativeEvents(c.Writer, reply.Body, meter, stream)
 	} else {
 		if media != "application/json" {
-			bridgeNativeError(c, errors.New("wrong media"))
-			return
+			return errors.New("wrong media")
 		}
 		var body []byte
 		body, err = readBounded(reply.Body, 8<<20)
 		if err == nil {
 			err = meter.JSON(body)
+		}
+		if err == nil {
+			body, err = meter.PublicPayload(body)
 		}
 		if err == nil && chat {
 			var response apicompat.ResponsesResponse
@@ -333,7 +356,7 @@ func (h *ClientBridgeHandler) ManagedGateway(c *gin.Context) {
 				err = json.Unmarshal(body, &response)
 			}
 			if err == nil {
-				body, err = json.Marshal(apicompat.ResponsesToChatCompletions(&response, prepared.Model))
+				body, err = json.Marshal(apicompat.ResponsesToChatCompletions(&response, response.Model))
 			}
 		}
 		if err == nil {
@@ -341,18 +364,15 @@ func (h *ClientBridgeHandler) ManagedGateway(c *gin.Context) {
 		}
 	}
 	if err != nil {
-		if !c.Writer.Written() {
-			bridgeNativeError(c, err)
-		}
-		return
+		return err
 	}
 	receipt, err := meter.Receipt()
 	if err != nil {
-		return
+		return err
 	}
 	job, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	settled = h.store.Settle(job, prepared.ID, receipt) == nil
+	return h.store.Settle(job, prepared.ID, receipt)
 }
 func copyNativeEvents(w gin.ResponseWriter, body io.Reader, meter *clientbridge.Meter, chat *apicompat.ResponsesEventToChatState) error {
 	scanner := bufio.NewScanner(body)
@@ -373,8 +393,23 @@ func copyNativeEvents(w gin.ResponseWriter, body io.Reader, meter *clientbridge.
 			continue
 		}
 		if len(data) > 0 {
-			if err := meter.Event([]byte(strings.Join(data, "\n"))); err != nil {
+			payload := []byte(strings.Join(data, "\n"))
+			if err := meter.Event(payload); err != nil {
 				return err
+			}
+			public, err := meter.PublicPayload(payload)
+			if err != nil {
+				return err
+			}
+			if !bytes.Equal(public, payload) {
+				data = []string{string(public)}
+				next := lines[:0]
+				for _, l := range lines {
+					if !strings.HasPrefix(l, "data:") {
+						next = append(next, l)
+					}
+				}
+				lines = append(next, "data: "+string(public))
 			}
 		}
 		if chat != nil && len(data) > 0 && strings.Join(data, "\n") != "[DONE]" {

@@ -88,13 +88,13 @@ func TestSavedCatalogDraftRequiresOperatorPublication(t *testing.T) {
         INSERT INTO ob_routes(tariff_version, enabled) VALUES ('review-route', true)`)
 	require.NoError(t, err)
 
-	// Exercise both the public read and a bootstrap that was already waiting for the lock.
+	// Neither a public read nor an empty publication may bootstrap prices.
 	public, err := s.PublicCatalog(ctx)
 	require.NoError(t, err)
 	require.Empty(t, public.Items)
 	require.Zero(t, public.Version)
-	version, err := s.publishCatalog(ctx, nil, PricePublication{})
-	require.NoError(t, err)
+	version, err := s.PublishCatalog(ctx, 1, PricePublication{})
+	require.Error(t, err)
 	require.Zero(t, version)
 	var events int
 	require.NoError(t, s.db.QueryRow("SELECT count(*) FROM ob_catalog_publications").Scan(&events))
@@ -138,15 +138,15 @@ func TestPortalCatalogPublication(t *testing.T) {
 	require.Equal(t, "16.00", *row.SuggestedOutput)
 	before, e := s.PublicCatalog(ctx)
 	require.NoError(t, e)
-	require.Len(t, before.Items, 1)
-	require.EqualValues(t, 1, before.Version)
-	var system bool
-	require.NoError(t, db.QueryRow("SELECT published_by IS NULL FROM ob_catalog_publications WHERE version=1").Scan(&system))
-	require.True(t, system)
+	require.Empty(t, before.Items)
+	require.Zero(t, before.Version)
+	var publications int
+	require.NoError(t, db.QueryRow("SELECT count(*) FROM ob_catalog_publications").Scan(&publications))
+	require.Zero(t, publications)
 	in := PricePublication{Expected: before.Version, Changes: []PriceChange{{"quoted", true, "4.01", "0.10", "16.00"}}}
 	v, e := s.PublishCatalog(ctx, 1, in)
 	require.NoError(t, e)
-	require.EqualValues(t, 2, v)
+	require.EqualValues(t, 1, v)
 	_, e = s.PublishCatalog(ctx, 1, in)
 	require.Error(t, e)
 	first, e := s.PublicCatalog(ctx)
