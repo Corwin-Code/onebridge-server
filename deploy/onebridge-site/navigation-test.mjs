@@ -10,7 +10,7 @@ import { chromium } from 'playwright-core';
 const { values } = parseArgs({options:{dir:{type:'string'},target:{type:'string'},browser:{type:'string'},screenshots:{type:'string'}}});
 if (Boolean(values.dir) === Boolean(values.target)) throw new Error('Supply either --dir or --target');
 const origin = values.target ? new URL(values.target).origin : 'https://onebridge.site';
-const browser = await chromium.launch({executablePath:values.browser,headless:true});
+const browser = await chromium.launch({executablePath:values.browser,headless:true,args:values.dir?['--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']:[]});
 const widths = [320,360,375,389,390,414,640,767,768,800,853,900,960,1023,1024,1025,1080,1152,1180,1260,1279,1280,1440];
 const mime={'.html':'text/html','.css':'text/css','.js':'application/javascript','.woff2':'font/woff2','.svg':'image/svg+xml','.png':'image/png'};
 let checked=0;
@@ -19,13 +19,15 @@ try {
   async function configure(context) {
     if (values.dir) {
       const dir=resolve(values.dir);
+      await context.route('**/*',r=>new URL(r.request().url()).hostname==='127.0.0.1'?r.continue():r.abort());
       await context.route(origin+'/**',async route=>{
         const url=new URL(route.request().url());
-        if(url.pathname==='/api/public/pricing'){
+        if(url.pathname==='/api/v1/public/models/events')
+          return route.fulfill({contentType:'text/event-stream',body:'data: 1\\n\\n'});
+        if(url.pathname==='/api/v1/public/models'){
           assert.equal(url.search,'');
-          const data={pricing_version:1,items:publicModels,reference_prices:{reference_version:1,
-            items:[{model_id:'grok-preview',input_price_cny:'1.00',cache_read_price_cny:'0.00',output_price_cny:'2.00'}]}};
-          return route.fulfill({json:{code:0,data}});
+          return route.fulfill({headers:{'cache-control':'no-cache',etag:'"models-1"'},json:{code:0,
+            data:{currency:'CNY',per_tokens:1000000,catalog_version:1,items:publicModels}}});
         }
         if (url.pathname==='/installers/manifest.json') return route.fulfill({contentType:'application/json',body:'{}'});
         const name=url.pathname.slice(1);
@@ -220,6 +222,7 @@ try {
       await writeFile(resolve(values.screenshots,name+'.png'),Buffer.from(shot.data,'base64'));
     } finally { await client.detach(); }
   };
+  publicModels=[{model_id:'code-example',display_name:'Code Example',family:'Example',tools:['codex_cli'],input_price_cny:'3.20',cache_read_price_cny:'0.16',output_price_cny:'16.00'}];
   for (const [width,height] of [[1024,768],[1080,800],[1180,800],[1280,800],[1440,900],[390,844]]) {
     await page.setViewportSize({width,height});
     for (member of [false,true]) {
@@ -334,8 +337,8 @@ try {
     });
     assert.ok(renderedInPlace,'Both scenes render synchronously in the same document at '+width);
     const row=frame.locator('[data-request]');
-    assert.match(await row.innerText(),/GPT-5\.3 Codex/);
-    assert.doesNotMatch(await frame.locator('body').innerText(),/GPT-6\.2 Astra|待结算|冻结|¥\d+\.\d{5}/);
+    assert.match(await row.innerText(),/Code Example/);
+    assert.doesNotMatch(await frame.locator('body').innerText(),/待结算|冻结|¥\d+\.\d{5}/);
     for(const amount of ['¥0.0085','¥0.0026','¥0.0004','¥0.0056']) await row.getByText(amount,{exact:true}).waitFor();
     assert.equal(await frame.locator('[data-example-label]').innerText(),'示例数据');
     for(const label of ['¥128.40','本月缓存省费','¥24.10']) await frame.locator('main').getByText(label,{exact:true}).waitFor();
@@ -404,6 +407,7 @@ try {
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   }
   await page.setViewportSize({width:1280,height:800});
+  publicModels=[];
   await page.goto(origin+'/?lang=zh',{waitUntil:'networkidle'});
   await page.evaluate(()=>document.fonts.ready);
   assert.equal(await page.locator('#top').evaluate(el=>el===document.body),true);
@@ -483,10 +487,10 @@ try {
         await page.setViewportSize(viewport);
       }
       if(path==='/pricing'&&values.dir){
-        await page.getByText(lang==='en'?'No models available yet':'暂无已开放模型',{exact:true}).waitFor();
+        await page.getByText(lang==='en'?'Selected models coming soon':'精选模型接入中',{exact:true}).waitFor();
         assert.equal(await page.locator('#pricing-tbody tr,[data-filter]').count(),0);
         assert.equal(await page.locator('#rules article').count(),3);
-        publicModels=[{model_id:'deepseek-example',tools:['workbuddy'],input_price_cny:'1.00',cache_read_price_cny:'0.00',output_price_cny:'2.00'}];
+        publicModels=[{model_id:'deepseek-example',display_name:'deepseek-example',family:'DeepSeek',tools:['workbuddy'],input_price_cny:'1.00',cache_read_price_cny:'0.00',output_price_cny:'2.00'}];
         await page.reload();
         await page.locator('[data-filter="DeepSeek"]').waitFor();
         assert.deepEqual(await page.locator('#pricing-tbody tr td:first-child').allInnerTexts(),['deepseek-example']);

@@ -2,7 +2,7 @@
   "openapi": "3.1.1",
   "info": {
     "title": "OneBridge model catalog",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "description": "Published CNY prices per million tokens. Operator operations require an active administrator with catalog privileges."
   },
   "security": [
@@ -527,6 +527,26 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/Publication"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/public/models/events": {
+      "get": {
+        "operationId": "watchPublishedModels",
+        "security": [],
+        "description": "Sends the current catalog_version as decimal SSE data on connect and after each publication, including withdrawal and soft deletion. Revalidate GET /api/v1/public/models with If-None-Match on changes.",
+        "responses": {
+          "200": {
+            "description": "Version events only",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                },
+                "example": "data: 17\n\n"
               }
             }
           }

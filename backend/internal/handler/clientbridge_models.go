@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/clientbridge"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
@@ -39,6 +40,53 @@ func (h *ClientBridgeHandler) PublicModels(c *gin.Context) {
 		}
 	}
 	response.Success(c, data)
+}
+
+// PublicModelEvents carries only version numbers. Fetch prices through
+// PublicModels with If-None-Match. Subscribe before the initial SELECT to
+// close the gap between the first read and a concurrent publication.
+func (h *ClientBridgeHandler) PublicModelEvents(c *gin.Context) {
+	ctx := c.Request.Context()
+	_, changed := h.store.WatchCatalog()
+	v, err := h.store.CatalogVersion(ctx)
+	if err != nil {
+		bridgeFailure(c, err)
+		return
+	}
+	c.Header("Content-Type", "text/event-stream")
+	c.Header("Cache-Control", "no-cache, no-transform")
+	c.Header("X-Accel-Buffering", "no")
+	ping := time.NewTicker(45 * time.Second)
+	defer ping.Stop()
+	send := func(s string) bool {
+		if _, err := c.Writer.WriteString(s + "\n\n"); err != nil {
+			return false
+		}
+		c.Writer.Flush()
+		return true
+	}
+	if !send("data: " + strconv.FormatInt(v, 10)) {
+		return
+	}
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ping.C:
+			if !send(": keepalive") {
+				return
+			}
+		case <-changed:
+			var latest int64
+			latest, changed = h.store.WatchCatalog()
+			if latest > v {
+				v = latest
+				if !send("data: " + strconv.FormatInt(v, 10)) {
+					return
+				}
+			}
+		}
+	}
 }
 
 // The caller mounts this group behind JWT, AdminOnly and OperatorOnly.

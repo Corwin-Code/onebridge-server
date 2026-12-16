@@ -93,7 +93,7 @@
     const status=document.createElement('span');status.id='chat-feedback';status.setAttribute('role','status');status.className='text-xs text-clay-600 px-4';chatBox.before(status);
     chatBox.addEventListener('submit',e=>{e.preventDefault();void send(by('chat-input').value);});
     document.addEventListener('click',event=>{
-      const opener=event.target.closest('#chat-fab,#footer-open-chat,#btn-cta-support,#guide-open-chat,#u-open-chat');
+      const opener=event.target.closest('#chat-fab,#footer-open-chat,#btn-cta-support,#guide-open-chat,#u-open-chat,[data-catalog-chat]');
       if(opener)toggleChat(opener===fab?!open:true,opener);
     });
     document.addEventListener('onebridge-console-mode',event=>{
@@ -113,22 +113,22 @@
     if(!all.length){
       filter='all';
       filters.replaceChildren();
-      empty.textContent=priceError?t('价目暂时无法加载，请刷新重试。','Prices could not be loaded. Refresh to retry.'):
-        prices?t('暂无已开放模型','No models available yet'):t('正在加载价目…','Loading prices…');
+      const text=document.createElement('span');
+      text.textContent=priceError?t('价目暂时无法加载，请刷新重试。','Prices could not be loaded. Refresh to retry.'):
+        prices?t('精选模型接入中','Selected models coming soon'):t('正在加载价目…','Loading prices…');
+      empty.replaceChildren(text);
+      if(prices || priceError){
+        const link=document.createElement('button');
+        link.type='button';link.dataset.catalogChat='';
+        link.textContent=t('在线咨询','Live chat');
+        link.className='ml-3 text-tealcta-700 font-semibold';
+        empty.append(link);
+      }
       return;
     }
-    const family=id=>{
-      const model=id.toLowerCase().split('/').pop();
-      if(model.startsWith('claude'))return 'Claude';
-      if(/^(gpt|codex|chatgpt|o[1-9](?:-|$))/.test(model))return 'OpenAI / Codex';
-      if(model.startsWith('deepseek'))return 'DeepSeek';
-      if(model.startsWith('gemini'))return 'Gemini';
-      if(model.startsWith('grok'))return 'Grok';
-      return 'other';
-    };
-    const families=[...new Set(all.map(p=>family(p.model_id)))].sort();
+    const families=[...new Set(all.map(p=>p.family))];
     if(filter!=='all'&&!families.includes(filter))filter='all';
-    const items=all.filter(p=>filter==='all'||family(p.model_id)===filter);
+    const items=all.filter(p=>filter==='all'||p.family===filter);
     const name=f=>f==='all'?t('全部模型','All models'):f==='other'?t('其他','Other'):f;
     filters.replaceChildren(...['all',...families].map(f=>{
       const b=document.createElement('button'),selected=f===filter;
@@ -138,9 +138,10 @@
     }));
     for(const p of items){
       const row=body.insertRow();row.className='hover:bg-cream-50/80 transition';
-      function cell(text,classes){const td=row.insertCell();td.className=classes;td.textContent=text;return td;}
-      cell(p.model_id,'py-4 pl-7 pr-4 font-mono font-bold text-charcoal-950 break-words');
-      cell(name(family(p.model_id)),'py-4 px-4 text-sm text-charcoal-700');
+      function cell(text,classes){const td=row.insertCell();td.className=classes;td.textContent=text;
+        td.dataset.label=by('pricing-table').querySelectorAll('th')[td.cellIndex].textContent;return td;}
+      cell(p.display_name||p.model_id,'py-4 pl-7 pr-4 font-mono font-bold text-charcoal-950 break-words');
+      cell(p.family,'py-4 px-4 text-sm text-charcoal-700');
       cell('¥'+p.input_price_cny,'py-4 px-4 text-right font-mono font-semibold text-charcoal-950 tabular-nums whitespace-nowrap');
       cell('¥'+p.cache_read_price_cny,'py-4 px-4 text-right font-mono font-bold text-clay-600 tabular-nums whitespace-nowrap');
       cell('¥'+p.output_price_cny,'py-4 px-4 text-right font-mono text-charcoal-700 tabular-nums whitespace-nowrap');
@@ -148,15 +149,69 @@
       cell(label,'py-4 pl-4 pr-7 text-right text-xs text-charcoal-500');
     }
   }
+  // The site and the console iframe share one public reader. Changes are
+  // version-only signals. The conditional GET remains the sole price source.
+  const endpoint='/api/v1/public/models';
+  let etag='',lastRead=0,reading=false,again=false,watch,pollPrices,retry;
+  let active=false;
   async function loadPrices(){
-    if(!by('pricing-tbody')&&!by('estimate-models'))return;
+    if(!active)return;
+    if(reading){again=true;return;}
+    reading=true;lastRead=Date.now();
+    const abort=new AbortController(),timeout=setTimeout(()=>abort.abort(),15000);
     try{
-      const res=await fetch('/api/public/pricing',{cache:'no-store',credentials:'omit'});
+      const res=await fetch(endpoint,{cache:'no-cache',credentials:'omit',signal:abort.signal,
+        headers:etag?{'If-None-Match':etag}:{}});
+      if(res.status===304 && prices){lastRead=Date.now();return;}
       if(!res.ok)throw Error();
-      const json=await res.json();if(json.code!==0||!Array.isArray(json.data?.items))throw Error();
-      prices=json.data;priceError=false;window.dispatchEvent(new CustomEvent('onebridge-pricing',{detail:prices}));
-    }catch{prices=undefined;priceError=true;}drawPrices();
+      const {code,data}=await res.json();
+      if(code!==0 || !Number.isSafeInteger(data?.catalog_version) || data.currency!=='CNY' ||
+        data.per_tokens!==1000000 || !Array.isArray(data.items))throw Error();
+      prices=data;etag=res.headers.get('ETag')||'';priceError=false;lastRead=Date.now();
+    }catch{
+      if(prices)return;
+      priceError=true;
+    }finally{
+      clearTimeout(timeout);reading=false;
+      if(again){again=false;void loadPrices();}
+    }
+    window.dispatchEvent(new CustomEvent('onebridge-pricing',{detail:prices||null}));
+    drawPrices();
   }
+  function subscribe(){
+    if(!active || !window.EventSource)return;
+    watch=new EventSource(endpoint+'/events');
+    watch.onmessage=e=>{
+      if(!prices || Number(e.data)!==prices.catalog_version)void loadPrices();
+    };
+    watch.onerror=()=>{
+      watch.close();
+      // Back off if a previous gateway does not support notifications.
+      if(active)retry=setTimeout(subscribe,60000);
+    };
+  }
+  function startPrices(){
+    if(active)return;
+    active=true;
+    if(prices)window.dispatchEvent(new CustomEvent('onebridge-pricing',{detail:prices}));
+    void loadPrices().then(()=>{if(active&&!watch)subscribe();});
+    pollPrices=setInterval(loadPrices,10*60_000);
+  }
+  function stopPrices(){
+    active=false;clearInterval(pollPrices);clearTimeout(retry);
+    watch?.close();watch=undefined;
+  }
+  function reactivate(){
+    if(!document.hidden && Date.now()-lastRead>=5*60_000)void loadPrices();
+  }
+  const sitePrices=!!(by('pricing-tbody')||by('estimate-models'));
+  const consolePrices=()=>document.documentElement.dataset.liveCatalog==='true';
+  window.addEventListener('focus',reactivate);
+  document.addEventListener('visibilitychange',reactivate);
+  window.addEventListener('pagehide',stopPrices);
+  window.addEventListener('pageshow',e=>{if(e.persisted&&(sitePrices||consolePrices()))startPrices();});
+  document.addEventListener('onebridge-console-mode',()=>consolePrices()?startPrices():stopPrices());
+  document.addEventListener('click',e=>{if(e.target.closest('[data-refresh-catalog]'))void loadPrices();});
   by('proto-filters')?.addEventListener('click',e=>{const b=e.target.closest('[data-filter]');if(b){filter=b.dataset.filter;drawPrices();}});
   const footerLabels={
     tagline:['面向开发者的透明 AI 算力网关与桌面配置中枢。','Transparent AI inference and desktop configuration for developers.'],
@@ -204,6 +259,11 @@
     }
   });
   new MutationObserver(translate).observe(document.documentElement,{attributes:true,attributeFilter:['lang']});
-  translate();void loadPrices();
-  window.addEventListener('pageshow',e=>{if(e.persisted)void loadPrices();});
+  translate();
+  if(sitePrices||consolePrices())startPrices();
+  if(chatBox && here.searchParams.get('chat')==='1'){
+    here.searchParams.delete('chat');
+    history.replaceState(null,'',here);
+    toggleChat(true,by('chat-fab'));
+  }
 })();

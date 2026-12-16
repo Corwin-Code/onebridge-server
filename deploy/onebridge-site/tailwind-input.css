@@ -19,3 +19,16 @@ input:focus, textarea:focus, select:focus {
   border-color: #0F766E !important;
   box-shadow: 0 0 0 3px rgba(15,118,110,.14) !important;
 }
+
+/* Reflow price fields as labelled rows instead of a horizontal scroller. */
+:is(#price-table,#pricing-table) td {overflow-wrap:anywhere}
+:is(#price-table,#pricing-table) :is(td,th) {white-space:normal}
+:is(#price-empty,#price-table,#pricing-table,#price-families,#pricing-empty)[hidden] {display:none}
+#estimate-models button, #price-filters button,#proto-filters button {max-width:100%;overflow-wrap:anywhere;white-space:normal}
+@media(max-width:860px) {
+  :is(#price-table,#pricing-table) :is(table,tbody,tr) {display:block;min-width:0}
+  :is(#price-table,#pricing-table) :is(thead,colgroup) {display:none}
+  :is(#price-table,#pricing-table) tr {padding:12px}
+  :is(#price-table,#pricing-table) td:nth-child(n) {display:flex;gap:14px;justify-content:space-between;text-align:right;padding:6px 0;font-size:13px}
+  :is(#price-table,#pricing-table) td::before {content:attr(data-label);flex-shrink:0;color:#6e6d68;font:12px/1.6 system-ui}
+}

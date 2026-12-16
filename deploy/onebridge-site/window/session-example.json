@@ -1,9 +1,5 @@
 {
-  "source": "illustration",
-  "tool": "codex_cli",
-  "model": "GPT-5.3 Codex",
   "input_tokens": 3200,
   "cache_read_tokens": 2400,
-  "output_tokens": 350,
-  "charged_units": "854400"
+  "output_tokens": 350
 }

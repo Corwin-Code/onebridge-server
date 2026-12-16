@@ -39,6 +39,25 @@
       #role-switch:not([hidden]) + div #btn-topup-header { padding-inline: 8px }
       #role-switch:not([hidden]) + div #btn-topup-header svg { display: none }
     }
+    @media (max-width:639px) {
+      body > header {height:auto}
+      body > header > div {padding:10px 14px;flex-wrap:wrap;gap:8px}
+      body > header > div > div:first-child > span {display:none}
+      #role-switch:not([hidden]) {display:flex;order:3;width:100%;justify-content:center}
+      #role-switch + div {gap:4px}
+      #btn-lang-toggle,#btn-account-menu {padding:0;width:34px;justify-content:center}
+      :is(#btn-lang-toggle,#btn-account-menu)>svg:last-child,#btn-topup-header svg {display:none}
+      #btn-topup-header {padding-inline:9px}
+      #current-lang-label,#header-nickname {position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden}
+      #notice-panel {position:fixed;top:54px;right:12px;width:min(320px,calc(100vw - 24px))}
+      :is(#sidebar-user,#sidebar-admin)>div {padding:10px}
+      :is(#sidebar-user,#sidebar-admin) nav {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px}
+      :is(#sidebar-user,#sidebar-admin) nav button {margin:0;padding:8px 7px;gap:6px;font-size:12px}
+      #sidebar-user nav+div {margin-top:8px;padding-top:8px}
+      #sidebar-user nav+div>div:first-child {display:none}
+      #sidebar-user nav+div>div.grid {grid-template-columns:repeat(2,minmax(0,1fr));margin-top:0}
+      #view-pricing>div {padding:16px;min-height:360px}
+    }
     .font-mono-num {
       font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
       font-variant-numeric: tabular-nums;
@@ -590,10 +609,13 @@
               <h2 class="text-lg font-semibold text-[#141413]">官方公开价目表</h2>
               <p class="text-xs text-[#6E6D68] mt-1">按实际 Token 用量透明计费，单一人民币单价，无月费门槛、余额永久有效。</p>
             </div>
-            <span class="px-3 py-1 rounded-full bg-[#F0FDFA] border border-[#CCFBF1] text-[#0F766E] text-xs font-medium">单位：元 / 百万 Token</span>
+            <div class="flex flex-wrap items-center gap-3">
+              <span class="px-3 py-1 rounded-full bg-[#F0FDFA] border border-[#CCFBF1] text-[#0F766E] text-xs font-medium">单位：元 / 百万 Token</span>
+              <button type="button" data-refresh-catalog class="text-xs font-medium text-[#0F766E]">刷新价目</button>
+            </div>
           </div>
 
-          <p id="price-empty" role="status" class="flex flex-1 items-center justify-center py-12 text-sm text-[#6E6D68]"></p>
+          <p id="price-empty" role="status" class="flex flex-col gap-3 flex-1 items-center justify-center py-12 text-sm text-[#6E6D68]"></p>
           <div id="price-filters" hidden class="flex flex-wrap items-center gap-2 mt-5 mb-4"></div>
           <div id="price-table" hidden class="overflow-x-auto">
             <table class="w-full table-fixed text-left border-collapse min-w-[680px]">

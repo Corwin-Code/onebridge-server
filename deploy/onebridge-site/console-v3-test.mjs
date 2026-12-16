@@ -21,7 +21,7 @@ export async function consoleRegression(browser,configure,origin) {
     await pg.evaluate(()=>{
       const ch=new MessageChannel();
       window.consoleActions=[];
-      window.setCatalog=items=>ch.port1.postMessage({catalog:{items,reference_prices:{items:[{model_id:'claude-example'}]}}});
+      window.setCatalog=items=>ch.port1.postMessage({catalog:{items}});
       window.operatorSnapshot=(managementView,role='admin')=>ch.port1.postMessage({snapshot:{
         role,isAdmin:true,managementView,person:{email:'operator@example.invalid'},
         ops:{revenue_units:'0',cost_units:'0',gross_profit_units:'0',models:[],active_users:0,
@@ -50,7 +50,7 @@ export async function consoleRegression(browser,configure,origin) {
             profile:{topup_products:[]},summary:{available_units:'0',recent_usage:[]},
             denominations:['5000','10000','50000','100000'],commission:{available_units:'999999999'},
             referral:{aff_code:'EXAMPLE123',aff_count:0},
-            catalog:{items:[],reference_prices:{items:[{model_id:'claude-example',input_price_cny:'1.00',cache_read_price_cny:'0.10',output_price_cny:'2.00'}]}}
+            catalog:{items:[]}
           }});
           ch.port1.postMessage({announcements:[{id:1,read:false,title:'Notice',category:'service',published_at:new Date().toISOString()}]});
         }
@@ -91,9 +91,9 @@ export async function consoleRegression(browser,configure,origin) {
       await f.locator('#menu-go-ledger').click();
       assert.deepEqual(await f.locator('#view-billing th').allInnerTexts(),['调用时间','工具与模型','输入 / 缓存读取 / 输出','实付费用','结算状态']);
       await f.locator('[data-user-tab=pricing]').click();
-      await f.getByText('暂无已开放模型',{exact:true}).waitFor();
+      await f.getByText('精选模型接入中',{exact:true}).waitFor();
       assert.equal(await f.locator('#console-pricing-body tr,[data-price-filter]').count(),0);
-      await pg.evaluate(()=>window.setCatalog([{model_id:'deepseek-example',tools:['workbuddy'],
+      await pg.evaluate(()=>window.setCatalog([{model_id:'deepseek-example',display_name:'deepseek-example',family:'DeepSeek',tools:['workbuddy'],
         input_price_cny:'1.00',cache_read_price_cny:'0.10',output_price_cny:'2.00'}]));
       await f.locator('[data-price-filter="DeepSeek"]').click();
       assert.deepEqual(await f.locator('[data-price-filter]').allInnerTexts(),['全部模型','DeepSeek']);
@@ -102,7 +102,7 @@ export async function consoleRegression(browser,configure,origin) {
       assert.equal(await f.locator('#view-pricing>div').evaluate(el=>el.getBoundingClientRect().bottom),height-24);
       assert.deepEqual(await f.locator('#view-pricing th').allInnerTexts(),['模型名称','所属系列','输入 (¥/1M)','缓存读取 (¥/1M)','输出 (¥/1M)','适用工具']);
       await pg.evaluate(()=>window.setCatalog([]));
-      await f.getByText('暂无已开放模型',{exact:true}).waitFor();
+      await f.getByText('精选模型接入中',{exact:true}).waitFor();
       await f.locator('[data-user-tab=referral]').click();
       assert.equal(await f.locator('#referral-url-text').textContent(),'https://onebridge.site/?ref=EXAMPLE123');
       assert.ok(await f.locator('#transfer-commission').isDisabled());
@@ -116,7 +116,7 @@ export async function consoleRegression(browser,configure,origin) {
       await pg.keyboard.press('Escape');
       await f.locator('#redeem-modal').waitFor({state:'hidden'});
     }
-    assert.deepEqual(await pg.evaluate(()=>[...new Set(window.consoleActions)].sort()),['ready','refreshPrices']);
+    assert.deepEqual(await pg.evaluate(()=>[...new Set(window.consoleActions)].sort()),['ready']);
     // The admin panel must be a sibling of the six user views. Nesting it
     // inside the hidden account view leaves a functional but invisible form.
     assert.equal(await f.locator('main > section.user-view').count(),6);

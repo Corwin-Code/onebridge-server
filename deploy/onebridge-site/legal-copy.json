@@ -152,16 +152,8 @@
     "OneBridge official pricing"
   ],
   "pricingIntro": [
-    "人民币元 / 百万 Token。按输入、输出、缓存读取和写入分别列价。",
-    "CNY per million tokens. Input, output, cache reads and writes are priced separately."
-  ],
-  "pricingNote": [
-    "以下为每百万 Token 的人民币单价。可估算的型号已核对模型目录与单价。标有「规划参考」的型号尚未开放。",
-    "Prices are in CNY per million tokens. The estimator includes models with verified listings and rates. Models marked Planned are not available."
-  ],
-  "pricingLimits": [
-    "账号可用型号与实际生效价格请在控制台查看。缓存读取按实际用量计费。没有单独报价的项目显示为「—」。",
-    "See your console for the models and rates enabled on your account. Cache reads are priced on reported usage. A dash means no separate price is listed."
+    "查看已开放模型的输入、缓存读取与输出单价，单位为人民币元 / 百万 Token。",
+    "View input, cache read and output rates in CNY per million tokens for available models."
   ],
   "guideAccount": [
     "注册与登录",
@@ -287,34 +279,6 @@
     "已安装 Node.js 的用户也可通过 npm 安装 Codex CLI。",
     "With Node.js installed, you can also install Codex CLI from npm."
   ],
-  "pricingModel": [
-    "模型",
-    "Model"
-  ],
-  "pricingContext": [
-    "上下文档位",
-    "Context tier"
-  ],
-  "pricingIn": [
-    "输入",
-    "Input"
-  ],
-  "pricingOut": [
-    "输出",
-    "Output"
-  ],
-  "pricingRead": [
-    "缓存读",
-    "Cache read"
-  ],
-  "pricing5m": [
-    "缓存写 5 分钟",
-    "5-minute write"
-  ],
-  "pricing1h": [
-    "缓存写 1 小时",
-    "1-hour write"
-  ],
   "guideTitle": [
     "用户手册 · OneBridge",
     "User guide · OneBridge"
@@ -336,8 +300,8 @@
     "OneBridge official pricing"
   ],
   "pricingDesc": [
-    "人民币元 / 百万 Token。按输入、输出、缓存读取和写入分别列价。",
-    "CNY per million tokens. Input, output, cache reads and writes are priced separately."
+    "查看已开放模型的输入、缓存读取与输出单价，单位为人民币元 / 百万 Token。",
+    "View input, cache read and output rates in CNY per million tokens for available models."
   ],
   "contents": [
     "章节目录",
@@ -450,10 +414,6 @@
   "buddyWin": [
     "在「设置 → 系统 → 系统信息」确认系统类型，再选择匹配的 Windows 安装包。",
     "Open Settings → System → About, check System type and choose the matching Windows installer."
-  ],
-  "plannedRate": [
-    "规划参考",
-    "Planned"
   ],
   "standardHours": [
     "标准时段",

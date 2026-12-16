@@ -28,6 +28,7 @@ func (e *Fault) Error() string              { return e.Reason }
 func fault(status int, reason string) error { return &Fault{Status: status, Reason: reason} }
 
 type Store struct {
+	feed        catalogFeed
 	prices      atomic.Pointer[priceCache]
 	priceNotify func(context.Context, int64)
 	db          *sql.DB

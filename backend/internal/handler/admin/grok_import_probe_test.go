@@ -274,8 +274,10 @@ func TestGrokImportProbeFailureLogDoesNotIncludeErrorMessage(t *testing.T) {
 	awaitGrokProbeSignal(t, prober.done)
 
 	require.Eventually(t, func() bool {
-		return bytes.Contains(logs.Bytes(), []byte("grok_import_active_probe_failed"))
+		// The probe signals completion before its worker finishes writing the log.
+		return snapshotGrokImportProbeScheduler(scheduler).workers == 0
 	}, time.Second, 10*time.Millisecond)
+	require.Contains(t, logs.String(), "grok_import_active_probe_failed")
 	require.Contains(t, logs.String(), "GROK_TEST_PROBE_FAILED")
 	require.NotContains(t, logs.String(), "refresh-token-secret")
 }

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
+import { openSurfaces } from './catalog-sync-test.mjs';
 import { chromium } from 'playwright-core';
 
 // Called by TestOperatorModelsBrowser with a loopback-only server and a
@@ -25,7 +26,7 @@ const browser = await chromium.launch({
 });
 const context = await browser.newContext({viewport:{width,height},locale:'zh-CN',serviceWorkers:'block',colorScheme:'light'});
 const page = await context.newPage();
-page.setDefaultTimeout(6000);
+page.setDefaultTimeout(15000);
 const errors=[], requests=[], external=[];
 page.on('pageerror',err=>errors.push(err.message));
 page.on('console',msg=>{if (msg.type()==='error') errors.push(msg.text());});
@@ -116,8 +117,11 @@ async function publish(n) {
   await expectText('#catalog-version','v'+n);
   await expectText('#catalog-pending','0');
 }
+let surfaces;
 try {
+  if(process.env.ONEBRIDGE_E2E_DESKTOP) surfaces=await openSurfaces(browser,origin,width,height,output);
   await openCatalog();
+  await surfaces?.check(0);
   await check('empty');
   await expectText('#catalog-version','v0');
   assert.equal((await api()).items.length,0);
@@ -177,6 +181,7 @@ try {
   assert.match(await at(model).innerText(),/备用 #2/);
   assert.match(await at(model).innerText(),/¥17\.50/);
   await check('published');
+  await surfaces?.check(1,'5.00','0.20','17.50');
   const publicModel=(await api()).items[0];
   assert.equal(publicModel.output_price_cny,'17.50');
   assert.equal(publicModel.cache_read_price_cny,'0.20');
@@ -191,12 +196,14 @@ try {
   await expectText('#catalog-pending','1');
   assert.equal((await api()).items[0].input_price_cny,'5.00');
   await publish(2);
+  await surfaces?.check(2,'5.75','0.20','17.50');
   assert.equal((await api()).items[0].input_price_cny,'5.75');
   await click(model+' [data-op=toggle]');
   await expectText('#catalog-version','v3');
   assert.deepEqual((await api()).items,[]);
   await click('[data-pfilter=draft]');
   await check('unlisted');
+  await surfaces?.check(3);
   await click(model+' [data-op=delete]');
   await check('confirm');
   assert.match(await at('#delete-impact').textContent(),/四端立即隐藏.*历史账单/);
@@ -223,13 +230,21 @@ try {
   await publish(5);
   assert.equal((await api()).items[0].display_name,'Example Rebuilt');
   await check('rebuilt');
+  await surfaces?.check(5,'4.25','0.50','12.00');
   assert.ok(requests.includes('GET /api/admin/model-route-options'));
   assert.equal(requests.filter(v=>v.startsWith('DELETE ')).length,1);
   assert.equal(requests.filter(v=>v==='POST /api/admin/models/publish').length,3);
   assert.equal(requests.filter(v=>v.includes('/api/admin/pricing')).length,0);
+  if(surfaces){
+    await click(model+' [data-op=delete]');
+    await click('#model-delete-confirm');
+    await expectText('#catalog-version','v6');
+    await surfaces.check(6);
+    await surfaces.verify();
+  }
   assert.deepEqual(errors,[]);
   assert.deepEqual(external,[]);
-  console.log(JSON.stringify({width,height,revision:5,errors:errors.length,external:external.length,overflow:0}));
+  console.log(JSON.stringify({width,height,revision:surfaces?6:5,errors:errors.length,external:external.length,overflow:0}));
 } catch (err) {
   if (output) await page.screenshot({path:join(output,width+'-failure.png')}).catch(()=>{});
   console.error({errors,external,requests:requests.slice(-12),url:page.url()});

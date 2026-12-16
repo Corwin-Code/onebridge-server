@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -470,4 +471,63 @@ func TestModelCatalogBusyPoolAndInvalidPublication(t *testing.T) {
 	require.NotEqual(t, modelSession(1, n, "a"), modelSession(2, n, "a"))
 	n.Body = nil
 	require.NotEqual(t, modelSession(1, n, "a"), modelSession(1, n, "b"))
+}
+
+func TestModelCatalogThreeRoundsWithCircuit(t *testing.T) {
+	f := newCatalogFixture(t)
+	f.publish()
+	f.busy[11] = true
+	var hosts []string
+	f.h.http = nativeRoundTrip{send: func(r *http.Request) (*http.Response, error) {
+		body, e := io.ReadAll(r.Body)
+		require.NoError(t, e)
+		key := gjson.GetBytes(body, "prompt_cache_key").String()
+		if strings.HasPrefix(key, "peer-") {
+			require.Equal(t, "first.invalid", r.URL.Host)
+			return nativeReply("application/json", "{}", 500), nil
+		}
+		require.Equal(t, "shared", key)
+		hosts = append(hosts, r.URL.Host)
+		if len(hosts) == 2 {
+			return nativeReply("application/json", "{}", 500), nil
+		}
+		return modelReply(r, 6), nil
+	}}
+	f.request("POST", "/v1/responses", modelInput, 200)
+	// The shared conversation's second turn sees the third consecutive 500.
+	for i := 0; i < 2; i++ {
+		peer := strings.Replace(modelInput, "shared", fmt.Sprintf("peer-%d", i), 1)
+		f.request("POST", "/v1/responses", peer, 502)
+		require.False(t, f.cache.Exists(circuitKey(1)+":open"))
+	}
+	f.request("POST", "/v1/responses", modelInput, 200)
+	require.Equal(t, time.Minute, f.cache.TTL(circuitKey(1)+":open"))
+	f.cache.FastForward(61 * time.Second)
+	f.request("POST", "/v1/responses", modelInput, 200)
+	require.Equal(t, []string{"first.invalid", "first.invalid", "backup.invalid", "backup.invalid"}, hosts)
+	require.EqualValues(t, 3, f.scalar("SELECT count(*) FROM ob_reservations WHERE state='settled' AND captured_units=4400"))
+	require.EqualValues(t, 3, f.scalar("SELECT count(*) FROM ob_wallet_entries WHERE kind='settle'"))
+	require.EqualValues(t, 2, f.scalar("SELECT count(*) FROM ob_wallet_entries WHERE kind='release'"))
+}
+
+func TestModelCatalogConcurrentCalls(t *testing.T) {
+	f := newCatalogFixture(t)
+	f.publish()
+	f.h.http = nativeRoundTrip{send: func(r *http.Request) (*http.Response, error) { return modelReply(r, 2), nil }}
+	const n = 6
+	var group sync.WaitGroup
+	start := make(chan struct{})
+	for i := 0; i < n; i++ {
+		group.Add(1)
+		go func() {
+			defer group.Done()
+			<-start
+			f.request("POST", "/v1/responses", modelInput, 200)
+		}()
+	}
+	close(start)
+	group.Wait()
+	require.EqualValues(t, n, f.scalar("SELECT count(DISTINCT reservation_id) FROM ob_wallet_entries WHERE kind='settle'"))
+	require.EqualValues(t, n, f.scalar("SELECT count(*) FROM ob_reservations WHERE state='settled' AND captured_units=2400"))
+	require.EqualValues(t, 0, f.scalar("SELECT held_grant+held_paid FROM ob_wallets WHERE user_id=1"))
 }

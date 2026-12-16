@@ -320,11 +320,13 @@ func (h *ClientBridgeHandler) StartRecovery() {
 					select {
 					case <-ctx.Done():
 						return
-					case _, ok := <-ch:
+					case msg, ok := <-ch:
 						if !ok {
 							return
 						}
-						h.store.ResetPrices()
+						if v, err := strconv.ParseInt(msg.Payload, 10, 64); err == nil {
+							h.store.CatalogPublished(v)
+						}
 					}
 				}
 			}()

@@ -8,13 +8,16 @@
 
 [目录接口契约](../../contracts/onebridge/model-catalog.openapi.json)使用人民币元／百万 Token，金额为十进制字符串。输入、缓存读取和输出分别计价，缓存写入默认 ¥0。旧版 `GET /api/public/pricing` 和 `GET /api/v1/onebridge/prices` 继续从同一目录生成。`?view=website` 也只返回可调用项。
 
-- `GET /api/v1/public/models` 返回 `data.catalog_version` 与 `data.items`，响应带 `Cache-Control: no-cache` 和 `ETag`。复用缓存时发送 `If-None-Match`，未变化返回空体 304。可用账号变化也会改变 ETag。客户端接入时启动拉取，默认每 10 分钟刷新，窗口重新激活间隔至少 5 分钟，另支持手动刷新和版本变化刷新。
+- `GET /api/v1/public/models` 返回 `data.catalog_version` 与 `data.items`，响应带 `Cache-Control: no-cache` 和 `ETag`。复用缓存时发送 `If-None-Match`，未变化返回空体 304。可用账号变化也会改变 ETag。官网、用户控制台和桌面端在启动时拉取，默认每 10 分钟刷新，重新激活时距离上次拉取至少 5 分钟才刷新，也可手动刷新。
+- `GET /api/v1/public/models/events` 是匿名事件流，首次连接和发布版本变化时只发送版本号。接收方发现版本变化后立即重新校验价目。连接中断时保留定时刷新并重连。下架或删除后，网关依据当前发布状态拒绝新调用，在途请求沿用已冻结的价格。
 - 运营席位可从 `GET /api/admin/models` 读取版本与草稿，从 `GET /api/admin/model-route-options` 读取可用分组。`POST /api/admin/models` 新增，`PUT /api/admin/models/{id}` 编辑，`PUT /api/admin/models/{id}/routes` 替换绑定。优先级 1 为主力，其他按数字升序备用。每条映射可记录内部成本，仅运营席位可见。
 - `POST /api/admin/models/publish` 提交 `expected_version`，指定 `model_ids` 时上架选中模型，省略时按草稿状态统一发布。发布在单个事务中生成绑定和价格快照、递增版本并在提交后通知各实例清理内存缓存。版本过期返回 409。`POST /api/admin/models/{id}/unpublish` 与 `DELETE /api/admin/models/{id}` 在查询参数中传入 `expected_version`。
 - 商业请求先冻结余额，按发起时的价格与最终 usage 结算。实际输出超出请求上限时，额外费用最多使用尚未冻结的可用资金，差额留痕，线路继续服务。回执缺失的请求单独保留冻结，其他请求可用剩余余额。独享验证线路仍隔离运行。
 - Redis 按用户、模型和会话绑定分组与账号，优先采用 `prompt_cache_key`，其次采用会话标识，缺省按用户与模型区分。两级绑定每次续期 15 分钟。先在组内更换繁忙账号，分组连续 3 次 5xx、429 或超时后冷却 60 秒。对应配置为 `onebridge.breaker_failures` 和 `onebridge.breaker_cooldown_seconds`。未输出且无副作用的请求允许安全重试，多个发送记录共用一次冻结。冷却结束后已有会话保持原绑定。
 
 离线验收使用独立 PostgreSQL 和 Redis。`.github/workflows/onebridge-contract.yml` 包含空库和升级迁移、目录生命周期、粘性与故障切换、在途改价、钱包与营收回归。网关测试使用合成的本地响应，不向真实模型发送请求。
+
+四端浏览器验收使用 `ONEBRIDGE_MODEL_E2E_DIST` 指向 Vue 构建目录，`ONEBRIDGE_E2E_SITE` 指向官网构建目录，`ONEBRIDGE_E2E_DESKTOP` 指向桌面渲染器构建目录。设置上述变量和临时测试库后，在 `backend` 运行 `go test -race -count=1 -tags=integration ./internal/handler -run '^TestOperatorModelsBrowser$' -v`。可指定 `ONEBRIDGE_E2E_EVIDENCE` 保存截图。Playwright 通过回环地址访问真实管理、价目、版本通知和计费接口，模拟登录外壳、桌面原生通信和模型响应。桌面原生 HTTP 读取、条件请求和通知接收另由 Rust 测试覆盖。
 
 ## 会话与权限
 

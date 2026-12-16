@@ -36,6 +36,9 @@ class ContractTests(unittest.TestCase):
         OpenAPIV31SpecValidator(spec).validate()
         public = spec["paths"]["/api/v1/public/models"]["get"]
         self.assertEqual(public["security"], [])
+        stream = spec["paths"]["/api/v1/public/models/events"]["get"]
+        self.assertEqual(stream["security"], [])
+        self.assertIn("text/event-stream", stream["responses"]["200"]["content"])
         for status in ("200", "304"):
             headers = public["responses"][status]["headers"]
             self.assertEqual(headers["Cache-Control"]["schema"]["const"], "no-cache")

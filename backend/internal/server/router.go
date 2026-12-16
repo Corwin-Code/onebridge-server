@@ -136,6 +136,7 @@ func registerRoutes(
 
 	if b := h.ClientBridge; b != nil {
 		v1.GET("/public/models", panelRateLimiter.Global(), b.PublicModels)
+		v1.GET("/public/models/events", panelRateLimiter.Global(), b.PublicModelEvents)
 		v1.GET("/onebridge/prices", panelRateLimiter.Global(), b.PublicPrices)
 		r.GET("/api/public/pricing", panelRateLimiter.Global(), b.Catalog)
 		visitor := r.Group("/api/support", gin.HandlerFunc(optionalJWTAuth))
