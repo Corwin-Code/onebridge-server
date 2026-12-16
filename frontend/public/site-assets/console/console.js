@@ -542,7 +542,7 @@ const english = {
   "返回官网 onebridge.site ↗": "Back to onebridge.site ↗",
   "切换至用户端": "Switch to user view",
   "客户咨询会话": "Customer conversations",
-  "价目表管理与发布": "Pricing & publication",
+  "模型与价目管理": "Models & pricing",
   "公告管理": "Announcements",
   "兑换码与优惠码": "Redemptions & coupons",
   "营收与毛利": "Revenue & margin",

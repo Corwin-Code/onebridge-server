@@ -759,7 +759,9 @@
         "required": [
           "catalog_version",
           "published_count",
-          "items"
+          "items",
+          "pending_model_ids",
+          "published_model_ids"
         ],
         "properties": {
           "catalog_version": {
@@ -774,6 +776,20 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/ManagedModel"
+            }
+          },
+          "pending_model_ids": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "string"
+            }
+          },
+          "published_model_ids": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "string"
             }
           }
         }

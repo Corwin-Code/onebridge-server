@@ -38,46 +38,143 @@
       </section>
 </template>
 <template id="operator-prices">
-      <section data-missing="未配置上游" id="view-admin-pricing" class="admin-view">
-        <div class="bg-white rounded-2xl border border-[#E8E6DF] p-6 min-h-[calc(100vh-112px)] flex flex-col">
-          <div class="flex flex-wrap items-start justify-between gap-4 pb-5 border-b border-[#F0EFE9]">
-            <div>
-              <h2 class="text-lg font-semibold text-[#141413]" data-en="Official pricing">官方价目表管理</h2>
-              <p class="text-xs text-[#6E6D68] mt-1" data-en="The default price is twice the average cost for each model. Only public prices appear on the website and in the user console.">多分组同模型默认按上游均价 × 2 生成单一对外价；仅开启「对外开放」的模型会展示在官网与用户控制台。</p>
-            </div>
-            <div class="flex items-center gap-2.5 shrink-0">
-              <button type="button" id="a-recalc-2x" disabled class="px-3.5 py-2 rounded-xl border border-[#E5E3DC] bg-[#FAF9F5] hover:bg-[#F0EFE9] text-xs font-medium text-[#141413] transition-colors" data-en="Recalculate at 2× average cost">按上游均价 × 2 重算</button>
-              <button type="button" id="a-publish-price" disabled class="px-4 py-2 rounded-xl bg-[#0F766E] hover:bg-[#0D9488] text-white text-xs font-medium shadow-sm transition-colors" data-en="Save and publish">保存并发布至官网</button>
-            </div>
+  <section id="view-admin-pricing" data-needs-route="请先绑定并启用至少一个可用分组，再上架模型。" class="admin-view" aria-labelledby="catalog-title">
+    <div class="bg-white rounded-2xl border border-[#E8E6DF] p-5 xl:p-6 min-h-[calc(100vh-112px)] flex flex-col">
+      <div class="flex flex-wrap items-center justify-between gap-4 pb-5 border-b border-[#ECEAE3]">
+        <div>
+          <div class="flex items-center gap-2.5">
+            <h2 id="catalog-title" class="text-lg font-semibold" data-en="Models & pricing">模型与价目管理</h2>
+            <span id="catalog-version" class="rounded-md px-2 py-0.5 bg-[#F4F3EE] text-[#5A5954] text-xs font-mono-num" title="当前生效版本">v—</span>
           </div>
-          <div class="flex flex-wrap items-center justify-between gap-3 py-4">
-            <div class="flex flex-wrap items-center gap-1.5">
-              <button type="button" data-pfilter="all" class="pfilter-btn px-3 py-1.5 rounded-full text-xs font-medium bg-[#141413] text-white">全部 (0)</button>
-              <button type="button" data-pfilter="open" class="pfilter-btn px-3 py-1.5 rounded-full text-xs font-medium bg-[#F4F3EE] text-[#5A5954] hover:text-[#141413]">已开放 (0)</button>
-              <button type="button" data-pfilter="hidden" class="pfilter-btn px-3 py-1.5 rounded-full text-xs font-medium bg-[#F4F3EE] text-[#5A5954] hover:text-[#141413]">未开放 (0)</button>
-            </div>
-            <div class="w-full sm:w-64">
-              <input id="price-search-input" type="text" placeholder="搜索模型名称或系列…" data-placeholder="Search model or family…" class="ob-input py-1.5 text-xs" />
-            </div>
-          </div>
-          <div class="overflow-x-auto flex-1">
-            <table class="w-full text-left border-collapse min-w-[760px]">
-              <thead>
-                <tr class="border-b border-[#ECEAE3] text-xs text-[#6E6D68]">
-                  <th class="py-3 pr-3 font-medium" data-en="Model name">模型名称</th>
-                  <th class="py-3 px-3 font-medium" data-en="Family">所属系列</th>
-                  <th class="py-3 px-3 font-medium text-right" data-en="Input cost">参考成本 (入)</th>
-                  <th class="py-3 px-3 font-medium text-right" data-en="Input (¥/1M)">对外输入 (¥/1M)</th>
-                  <th class="py-3 px-3 font-medium text-right" data-en="Cache read (¥/1M)">对外缓存读取 (¥/1M)</th>
-                  <th class="py-3 px-3 font-medium text-right" data-en="Output (¥/1M)">对外输出 (¥/1M)</th>
-                  <th class="py-3 pl-3 font-medium text-right" data-en="Public">对外开放</th>
-                </tr>
-              </thead>
-              <tbody id="admin-pricing-tbody" class="divide-y divide-[#F4F3EE] text-sm"></tbody>
-            </table>
+          <div class="mt-1.5 flex items-center gap-2 text-xs text-[#6E6D68]" aria-live="polite">
+            <span class="w-1.5 h-1.5 rounded-full bg-[#0F766E]"></span>
+            <span data-en="Published">已上架</span><strong id="catalog-live" class="text-[#141413] font-semibold">—</strong>
+            <span class="h-3 border-l border-[#DFDDD4] mx-1"></span>
+            <span data-en="Pending changes">待发布变更</span><strong id="catalog-pending" class="font-semibold">—</strong>
           </div>
         </div>
-      </section>
+        <div class="flex items-center flex-wrap gap-2.5">
+          <button id="model-add" type="button" disabled class="mc-button btn-outline">
+            <i data-icon="Plus"></i><span data-en="New model">新增模型</span>
+          </button>
+          <button id="model-publish" type="button" disabled class="mc-button btn-primary shadow-sm">
+            <i data-icon="CloudUpload"></i><span data-en="Save and publish">保存并发布生效</span>
+          </button>
+        </div>
+      </div>
+      <div class="flex flex-wrap items-center justify-between gap-3 py-4">
+        <div class="flex flex-wrap gap-1.5 items-center">
+          <button type="button" class="mc-filter" data-pfilter="all" aria-pressed="true"><span data-en="All">全部</span> <span></span></button>
+          <button type="button" class="mc-filter" data-pfilter="published" aria-pressed="false"><span data-en="Published">已上架</span> <span></span></button>
+          <button type="button" class="mc-filter" data-pfilter="draft" aria-pressed="false"><span data-en="Drafts">草稿</span> <span></span></button>
+        </div>
+        <label class="relative block w-full sm:w-64">
+          <span class="absolute top-1/2 -translate-y-1/2 left-3 text-[#9C9A92]"><i data-icon="Search"></i></span>
+          <input type="text" id="price-search-input" class="ob-input text-xs" placeholder="搜索模型 ID、名称或系列" data-placeholder="Search by ID, name or family" autocomplete="off">
+        </label>
+      </div>
+      <div id="model-feedback" class="mc-message mb-4" role="alert" hidden></div>
+      <div id="catalog-empty" class="flex-1 flex flex-col justify-center items-center text-center gap-2 pb-12 pt-8">
+        <div class="flex items-center justify-center rounded-2xl w-14 h-14 border border-[#E8E6DF] bg-[#FAF9F5] text-[#0F766E] mb-2"><i data-icon="Layers3"></i></div>
+        <h3 class="text-base font-semibold" data-en="Loading models…">正在加载模型…</h3>
+        <p class="text-[13px] text-[#6E6D68]" data-en="Add a model, set its prices and connect a group." hidden>添加模型，设置人民币单价并绑定可用分组。</p>
+        <button type="button" class="mc-button btn-outline mt-3" hidden></button>
+      </div>
+      <div id="catalog-list" hidden>
+        <table class="w-full table-fixed text-left text-xs">
+          <thead class="text-[#6E6D68]">
+            <tr>
+              <th data-en="Model">模型</th><th data-en="Tools">支持工具</th>
+              <th data-en="Input">输入</th><th data-en="Cache read">缓存读取</th><th data-en="Output">输出</th>
+              <th data-en="Routing">主备分组</th><th data-en="Status">状态</th><th data-en="Actions">操作</th>
+            </tr>
+          </thead>
+          <tbody id="admin-pricing-tbody"></tbody>
+        </table>
+        <p class="pt-4 text-xs text-[#6E6D68]" data-en="Prices in CNY (¥) per million tokens. Changes take effect on publication.">单价单位为 ¥ / 百万 Token。修改后的价格在发布时生效。</p>
+      </div>
+    </div>
+
+    <dialog id="model-editor" class="mc-dialog" role="dialog" aria-modal="true" aria-labelledby="model-editor-heading">
+      <form id="model-form" novalidate autocomplete="off" class="h-full flex flex-col min-h-0">
+        <div class="flex items-center justify-between gap-3 border-b border-[#ECEAE3] px-6 py-4">
+          <h3 id="model-editor-heading" class="text-lg font-semibold"></h3>
+          <button class="mc-icon" type="button" data-dismiss aria-label="关闭"><i data-icon="X"></i></button>
+        </div>
+        <div id="model-scroll" class="flex-1 overflow-y-auto overscroll-contain min-h-0 px-6">
+          <fieldset>
+            <legend><span>1</span><b data-en="Basic information">基础信息</b></legend>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label><span data-en="Model ID">模型 ID</span><input class="ob-input" id="model-id" name="model_id" maxlength="200" placeholder="example-pro" spellcheck="false" autofocus></label>
+              <label><span data-en="Display name">展示名称</span><input class="ob-input" id="model-name" name="display_name" maxlength="160" placeholder="Example Pro"></label>
+              <label><span data-en="Family">所属系列</span><input class="ob-input" id="model-family" name="family" maxlength="80" placeholder="Example"></label>
+              <label><span data-en="Sort order · lowest first">排序 · 数字越小越靠前</span><input class="ob-input" id="model-sort" name="sort_order" inputmode="numeric" value="0" maxlength="7"></label>
+            </div>
+            <div class="flex items-center flex-wrap gap-2 mt-3">
+              <span data-en="Supported tools" class="mr-1">支持工具</span>
+              <button type="button" data-tool="claude_code" aria-pressed="false">Claude Code</button>
+              <button type="button" data-tool="codex_cli" aria-pressed="false">Codex</button>
+              <button type="button" data-tool="workbuddy" aria-pressed="false">WorkBuddy</button>
+            </div>
+          </fieldset>
+          <fieldset>
+            <legend><span>2</span><b data-en="Retail prices">人民币零售价</b><small>¥ / <span data-en="1M tokens">百万 Token</span></small></legend>
+            <div id="retail-fields" class="mc-money-grid"></div>
+            <div class="flex items-center justify-between flex-wrap gap-2 mt-3 bg-[#F7F6F2] rounded-xl p-2.5">
+              <div class="inline-flex gap-1">
+                <button type="button" data-basis="primary" aria-pressed="true" data-en="Primary cost">主力成本</button>
+                <button type="button" data-basis="highest" aria-pressed="false" data-en="Highest cost">较高成本</button>
+              </div>
+              <div class="flex items-center gap-1">
+                <button type="button" class="mc-icon" data-step="-1" aria-label="降低倍数"><i data-icon="Minus"></i></button>
+                <output id="model-multiple" class="font-mono-num w-11 text-center text-[#141413]"></output>
+                <button type="button" class="mc-icon" data-step="1" aria-label="提高倍数"><i data-icon="Plus"></i></button>
+              </div>
+              <button type="button" id="model-calculate" class="mc-button btn-outline text-[#0F766E]"><i data-icon="Calculator"></i><span data-en="Calculate prices">一键试算</span></button>
+            </div>
+            <p id="model-calculation" class="mt-2 text-xs text-[#6E6D68]" aria-live="polite"></p>
+          </fieldset>
+          <fieldset>
+            <legend><span>3</span><b data-en="Primary and backup groups">主备上游分组</b></legend>
+            <p class="mb-3 text-[#6E6D68]" data-en="Priority 1 is primary. Backups start at 2. Enter optional costs in ¥ per million tokens.">优先级 1 为主力，2 起依次备用。参考成本选填，单位为 ¥ / 百万 Token。</p>
+            <div id="model-routes" class="space-y-3"></div>
+            <button id="route-add" type="button" class="mc-button w-full border border-dashed border-[#CCCAC2] text-[#0F766E] hover:bg-[#F4F3EE] mt-3"><i data-icon="Plus"></i><span data-en="Add group">绑定分组</span></button>
+            <p id="route-empty" hidden class="mt-2 text-xs text-[#9B482E]" data-en="No groups available. You can save a draft.">暂无可用分组，可以先保存草稿。</p>
+          </fieldset>
+          <fieldset>
+            <legend><span>4</span><b data-en="Availability">上架设置</b></legend>
+            <div class="flex gap-3 items-center justify-between">
+              <div><p id="model-status" class="text-sm font-medium text-[#141413]"></p><p class="mt-1 text-xs text-[#6E6D68]" id="model-status-description"></p></div>
+              <button type="button" role="switch" aria-checked="false" class="ob-switch" id="model-listed" aria-labelledby="model-status"><span class="ob-switch-thumb"></span></button>
+            </div>
+          </fieldset>
+        </div>
+        <div class="px-6 py-4 border-t border-[#E8E6DF]">
+          <div class="mc-message mb-3" id="editor-error" role="alert" hidden></div>
+          <div class="flex items-center justify-end gap-2.5">
+            <button type="button" class="mc-button btn-outline" data-dismiss data-en="Cancel">取消</button>
+            <button type="submit" class="mc-button btn-primary" id="model-save" data-en="Save changes">保存变更</button>
+          </div>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="model-delete" class="mc-dialog" role="alertdialog" aria-modal="true" aria-labelledby="delete-heading" aria-describedby="delete-impact">
+      <div class="p-6">
+        <div class="flex items-center gap-3">
+          <span class="w-9 h-9 rounded-xl flex items-center justify-center bg-[#FDF2ED] text-[#B14D2F]"><i data-icon="Trash2"></i></span>
+          <h3 id="delete-heading" class="text-base font-semibold" data-en="Delete model?">确认删除模型？</h3>
+        </div>
+        <p id="delete-name" class="text-sm font-medium mt-4 break-all"></p>
+        <p id="delete-impact" class="text-[13px] leading-6 mt-2 text-[#6E6D68]" data-en="The model will immediately disappear from all four surfaces. New requests will be rejected. Past bills will be kept.">删除后，模型将在官网、网页控制台、桌面端和网关四端立即隐藏，不再接受新请求。历史账单将保留。</p>
+        <div id="delete-error" class="mc-message mt-3" role="alert" hidden></div>
+        <div class="flex justify-end gap-2.5 mt-6">
+          <button type="button" class="mc-button btn-outline" data-dismiss autofocus data-en="Cancel">取消</button>
+          <button type="button" class="mc-button bg-[#AA432B] text-white hover:bg-[#933A25]" id="model-delete-confirm" data-en="Delete model">确认删除</button>
+        </div>
+      </div>
+    </dialog>
+  </section>
 </template>
 <template id="operator-notices">
       <section id="view-announcements" class="admin-view">

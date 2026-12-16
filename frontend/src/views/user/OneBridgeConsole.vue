@@ -224,6 +224,8 @@ function loaded(){
           const args=data.fields, id=String(args.session||'')
           const endpoint='/admin/'
           const path=endpoint+'support/sessions/'+encodeURIComponent(id)
+          const models=endpoint+'models'
+          const model=models+'/'+encodeURIComponent(String(args.id || ''))
           let value
           try{
             switch(args.action){
@@ -242,12 +244,21 @@ function loaded(){
               case 'copyCodes': value=await portalPost(endpoint+'commerce/codes/copy',args.filter);break
               case 'issueCodes': value=(await api.post(endpoint+'commerce/codes',args.body,{baseURL:'/api',headers:{'Idempotency-Key':args.operation}})).data;break
               case 'voidCode': value=await portalPost(endpoint+'commerce/codes/'+encodeURIComponent(args.kind)+'/'+encodeURIComponent(args.id)+'/void',{});break
-              case 'prices': value=await portalGet(endpoint+'pricing');break
-              case 'publish': value=await portalPost(endpoint+'pricing/publish',args.publication);break
+              case 'models': value=await portalGet(models);break
+              case 'modelOptions': value=await portalGet(endpoint+'model-route-options');break
+              case 'createModel': value=await portalPost(models,args.body);break
+              case 'editModel': value=(await api.put(model,args.body,{baseURL:'/api'})).data;break
+              case 'publishModels': value=await portalPost(models+'/publish',{expected_version:args.version});break
+              case 'withdrawModel': value=await portalPost(model+'/unpublish?expected_version='+Number(args.version),{});break
+              case 'deleteModel': value=(await api.delete(model,{baseURL:'/api',params:{expected_version:args.version}})).data;break
               default:return
             }
-            channel?.postMessage({rpc:args.call,ok:true,value})
-          }catch{channel?.postMessage({rpc:args.call,ok:false})}
+            if(admin && route.name==='AdminDashboard' && account===auth.user?.id)
+              channel?.postMessage({rpc:args.call,ok:true,value})
+          }catch(error){
+            const {reason} = error as {reason?: string}
+            channel?.postMessage({rpc:args.call,ok:false,reason})
+          }
           break
         }
         case 'commerce': {

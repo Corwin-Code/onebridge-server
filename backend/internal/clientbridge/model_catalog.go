@@ -41,9 +41,11 @@ type ModelCost struct {
 	Write  string `json:"cache_write_per_million,omitempty"`
 }
 type ModelList struct {
-	Version   int64   `json:"catalog_version"`
-	Published int     `json:"published_count"`
-	Items     []Model `json:"items"`
+	Version   int64    `json:"catalog_version"`
+	Published int      `json:"published_count"`
+	Pending   []string `json:"pending_model_ids"`
+	Live      []string `json:"published_model_ids"`
+	Items     []Model  `json:"items"`
 }
 type ModelEdit struct {
 	Expected int64 `json:"expected_version"`
@@ -95,6 +97,9 @@ func (m *Model) validate() error {
 	if m.Status == "published" && (len(m.Routes) == 0 || m.Routes[0].Priority != 1) {
 		return fault(422, "primary_required")
 	}
+	if m.Status == "published" && !slices.ContainsFunc(m.Routes, func(r ModelRoute) bool { return r.Enabled }) {
+		return fault(422, "enabled_route_required")
+	}
 	return nil
 }
 
@@ -115,9 +120,15 @@ func (s *Store) Models(ctx context.Context) (out ModelList, err error) {
 		return out, err
 	}
 	defer tx.Rollback()
-	if err = tx.QueryRowContext(ctx, `SELECT version,(SELECT count(*) FROM public_pricing_catalog p WHERE p.status='published' AND `+callablePriceSQL+`) FROM ob_catalog_revision`).Scan(&out.Version, &out.Published); err != nil {
+	// Drafts may shadow live prices and visibility. Return both sets in the same
+	// snapshot as the editable rows so a reload never loses pending changes.
+	if err = tx.QueryRowContext(ctx, `SELECT version,
+   ARRAY(SELECT model_id FROM public_pricing_catalog WHERE deleted_at IS NULL AND draft IS NOT NULL ORDER BY model_id),
+   ARRAY(SELECT model_id FROM public_pricing_catalog p WHERE p.status='published' AND `+callablePriceSQL+` ORDER BY model_id)
+   FROM ob_catalog_revision`).Scan(&out.Version, pq.Array(&out.Pending), pq.Array(&out.Live)); err != nil {
 		return out, err
 	}
+	out.Published = len(out.Live)
 	rows, err := tx.QueryContext(ctx, readModelRows+" ORDER BY p.sort_order,p.model_id")
 	if err != nil {
 		return out, err

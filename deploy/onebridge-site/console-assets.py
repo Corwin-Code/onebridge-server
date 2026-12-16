@@ -13,7 +13,7 @@ def main():
     args = parser.parse_args()
     source = args.site / 'site-assets'
     files = {f.relative_to(source) for folder in ('console','fonts') for f in (source/folder).rglob('*') if f.is_file()}
-    required = {'console/index.html','console/console.js','console/utilities.css','console/chart.js','console/chart-LICENSE.txt','fonts/fonts.css'}
+    required = {'console/index.html','console/console.js','console/operator-models.js','console/utilities.css','console/chart.js','console/chart-LICENSE.txt','fonts/fonts.css'}
     if not required.issubset({p.as_posix() for p in files}):
         raise SystemExit('Incomplete built console')
     files.update(map(Path, ['window/brand.svg','window/lucide.js','window/lucide-LICENSE.txt']))

@@ -41,8 +41,9 @@
 | `GET /api/public/pricing` | 匿名可读。返回 `pricing_version` 和已开放的 `items`，每个模型只有一行。三类单价是两位小数字符串，单位为人民币元／百万 Token。 |
 | `GET/POST /api/support/messages` | 已登录用户绑定服务端邮箱，访客凭浏览器生成的随机凭据找回对话。数据库只存访客凭据摘要。提交消息使用 `operation_id` 幂等，读取使用 `after` 游标。 |
 | `GET /api/admin/support/sessions` | 运营席位按最近活动读取会话，列表包含未读数和最新消息预览。读写消息、已读、关闭、重新打开分别使用 `/:session/messages`、`/:session/read`、`/:session/close`、`/:session/reopen`。 |
-| `GET /api/admin/pricing` | 旧控制台读取候选模型、当前价和建议零售价。缺项保留未知，不能自动重算的字段保留人工输入。 |
-| `POST /api/admin/pricing/publish` | 仅支持旧版绑定，统一目录维护的模型需使用模型管理接口。版本过时返回 `409`。重新载入当前版本后再编辑。 |
+| `GET /api/admin/models` | 运营席位读取可编辑行。`published_model_ids` 来自当前生效快照，`pending_model_ids` 标记有待发布修改的模型。同一模型可能同时出现在两个集合。 |
+| `GET /api/admin/model-route-options` | 返回可绑定分组、协议类型与可用账号数。 |
+| `POST /api/admin/models/publish` | 使用列表的 `catalog_version` 作为 `expected_version`，一次提交所有待发布修改。版本过期返回 `409`，需刷新后重新核对。 |
 
 输入、缓存读取、输出分别按启用分组去重计算。美元采购价按计费版本锁定汇率换算，人民币采购价按面值计算。每项以十进制定点数求均值、乘二，再四舍五入到分。管理员确认价格后，数据库在同一事务写入展示价与发布版本，并为开放且具备可售线路的模型写入实际计费快照，账本继续使用每元一亿单位。冻结、流式结算与历史对账引用各自的不可变计费版本。暂停或隐藏模型保留历史账目。
 
@@ -60,3 +61,17 @@
 2. 用浏览器在 1440×900 与 1280×800 下比较两份已批准原型。以游客、会员和运营席位分别打开双域名页面，核对六列表头、账户菜单、两层页脚和静态状态标签。
 3. 在隔离环境发送一条咨询，确认后台未读、已读、回复、关闭、拒绝向已关闭会话发信和重新打开，记录浏览器实收到达时间。使用至少两条可开通模型，修改一项单价并隐藏另一项，核对公开 API、官网与计费快照。
 4. 生产切换前备份数据库和 Caddyfile，验证候选镜像、HTTPS、OAuth 路由和 `session_id`。对外价目只发布经核价的真实记录。生产验证保留 HTTP 状态、版本、数量和耗时，不保存凭据或会话内容。
+
+## 管理员端验收
+
+「模型与价目管理」在右侧抽屉中编辑。试算使用主力成本，或逐项选取各启用组的最高成本，倍数可在 1.6 至 2.0 间按 0.1 调整，结果按分四舍五入。没有填写的写入成本保留原有写入价。试算后可以手工改价。保存变更后再点击「保存并发布生效」。下架和确认删除立即生效。
+
+`deploy/onebridge-site/console/` 保存源文件。构建后用 `console-assets.py` 核对 `frontend/public/site-assets/` 的离线副本。`portal_operator.html` 由受保护的管理接口提供。控制台内层通过 MessagePort 请求 Vue 宿主调用管理接口。
+
+在隔离的本机测试副本中先构建控制台资产和 Vue 应用。设置 `ONEBRIDGE_TEST_DATABASE_URL` 指向可创建临时 schema 的测试库，`ONEBRIDGE_MODEL_E2E_DIST` 指向 Vue 构建输出的绝对路径。可用 `ONEBRIDGE_E2E_EVIDENCE` 指定临时截图目录。进入 `backend` 运行以下命令。
+
+```sh
+go test -count=1 -race -tags=integration ./internal/handler -run '^TestOperatorModelsBrowser$' -v
+```
+
+两种视口各用独立的 PostgreSQL schema。浏览器使用合成身份和外围页面数据，真实执行 Vue 宿主、控制台、管理员权限检查、模型读写、发布和公开目录查询。验证从空目录到同名重建的五次版本变更，并检查滚动宽度、输入框聚焦、金额间距及控制台错误。

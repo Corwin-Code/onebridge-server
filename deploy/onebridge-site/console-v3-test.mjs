@@ -35,8 +35,11 @@ export async function consoleRegression(browser,configure,origin) {
           const values={
             inbox:{items:[{session_id:'local',unread_admin_count:1,status:'closed',visitor_label:'#001',source_path:'/guide',preview:'Test'}]},
             messages:{messages:[]},codes:{items:[],total:0},announcements:{items:[],total:0},
-            prices:{pricing_version:1,items:[{model_id:'claude-example',is_public:true},
-              {model_id:'gpt-example',is_public:false}]}
+            modelOptions:[],
+            models:{catalog_version:1,published_count:1,published_model_ids:['claude-example'],pending_model_ids:[],
+              items:[{model_id:'claude-example',display_name:'Claude example',family:'Claude',tools:['claude_code'],status:'published'},
+                {model_id:'gpt-example',display_name:'GPT example',family:'GPT',tools:['codex_cli'],status:'draft'}]
+                .map(m=>({...m,input_price_cny:'1.00',cache_read_price_cny:'0.10',output_price_cny:'2.00',sort_order:0,routes:[]}))}
           };
           ch.port1.postMessage({rpc:call,ok:true,value:values[action]});
         }
@@ -153,10 +156,10 @@ export async function consoleRegression(browser,configure,origin) {
       }));
       assert.equal(nav.length,5);
       assert.ok(nav.every(([left,gap])=>left===nav[0][0] && gap===10));
-      await f.locator('[data-pfilter=hidden]').click();
-      await f.locator('#admin-pricing-tbody [role=switch]').waitFor();
+      await f.locator('[data-pfilter=draft]').click();
+      await f.locator('#admin-pricing-tbody [data-op=edit]').waitFor();
       await f.locator('#price-search-input').fill('Codex');
-      assert.equal(await f.locator('#admin-pricing-tbody [role=switch]').count(),1);
+      assert.equal(await f.locator('#admin-pricing-tbody [data-op=edit]').count(),1);
       assert.doesNotMatch(await f.locator('#managed-content').innerText(), /参考价|预告/);
       for(const [tab,field] of [['notices','#ann-title-input'],['codes','#code-qty-input']]){
         await f.locator('[data-a-tab='+tab+']').click();

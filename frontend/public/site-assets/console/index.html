@@ -98,6 +98,80 @@
     #managed-content .ob-switch-thumb { width: 16px; height: 16px }
     #managed-content .ob-switch[aria-checked="true"] .ob-switch-thumb { transform: translateX(21px) }
     #managed-content button:focus-visible { outline:2px solid #0F766E; outline-offset:2px }
+    /* The model editor shares the console's inputs, switches and palette. */
+    #view-admin-pricing .mc-button, #view-admin-pricing .mc-icon {
+      display:inline-flex; align-items:center; justify-content:center; gap:7px;
+      font-size:13px; line-height:20px; font-weight:500; padding:8px 14px;
+      border-radius:12px; transition:background-color .15s, border-color .15s;
+    }
+    #view-admin-pricing .mc-icon { width:30px; height:30px; flex-shrink:0; padding:0; color:var(--ink-muted); border-radius:8px }
+    #view-admin-pricing .mc-icon:hover, #view-admin-pricing .btn-outline:hover { background:var(--bg-well) }
+    #view-admin-pricing svg { width:16px; height:16px; flex-shrink:0; stroke-width:1.8 }
+    #catalog-empty svg { width:28px; height:28px; stroke-width:1.6 }
+    #view-admin-pricing .mc-filter { padding:7px 14px; border-radius:999px; background:var(--bg-well); color:#5A5954; font-size:12px; font-weight:500 }
+    #view-admin-pricing .mc-filter[aria-pressed=true] { background:var(--ink-primary); color:white }
+    #view-admin-pricing .mc-filter span + span { opacity:.78; font-variant-numeric:tabular-nums }
+    #view-admin-pricing #price-search-input { font-size:13px; padding:8px 12px 8px 36px }
+    #view-admin-pricing .mc-message { background:#FDF2ED; color:#91422B; padding:10px 12px; border-radius:10px; font-size:13px }
+    #catalog-list th { font-weight:500; padding:12px 5px; background:var(--bg-canvas) }
+    #catalog-list th:first-child { width:21%; border-radius:10px 0 0 10px }
+    #catalog-list th:nth-child(2) { width:14% }
+    #catalog-list th:nth-child(6) { width:13% }
+    #catalog-list th:nth-child(7) { width:10% }
+    #catalog-list th:last-child { width:15%; border-radius:0 10px 10px 0 }
+    #catalog-list td { padding:16px 5px; border-bottom:1px solid #F0EFE9; overflow-wrap:anywhere; vertical-align:middle }
+    #catalog-list tbody tr:hover { background:#FDFCF9 }
+    #catalog-list :is(th,td):first-child { padding-left:12px }
+    #catalog-list :is(th,td):last-child { text-align:right; padding-right:10px }
+    #catalog-list :is(th,td):is(:nth-child(3),:nth-child(4),:nth-child(5)) { text-align:right; font-variant-numeric:tabular-nums }
+    #catalog-list :is(th,td):nth-child(6) { padding-left:14px }
+    #catalog-list td button { font-size:12px; font-weight:500; padding-block:5px }
+    #catalog-list td button:hover { text-decoration:underline }
+    #catalog-list td button[data-op=delete]:hover { color:#AA432B; background:#FDF2ED }
+    @media (max-width: 860px) {
+      #catalog-list table, #catalog-list tbody, #catalog-list td { display:block }
+      #catalog-list thead { display:none }
+      #catalog-list tr { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); padding:12px 0; border-top:1px solid var(--border-subtle) }
+      #catalog-list tbody tr td:nth-child(n) { padding:6px; border:0; text-align:left }
+      #catalog-list td:first-child, #catalog-list td:last-child { grid-column:span 2 }
+      #catalog-list td:nth-child(6) { grid-column:span 2 }
+      #catalog-list td:last-child { grid-column:1/-1 }
+      #catalog-list td[data-caption]::before { display:block; content:attr(data-caption); color:var(--ink-muted); font-size:11px; margin-bottom:3px }
+    }
+    body:has(.mc-dialog[open]) { overflow:hidden }
+    #view-admin-pricing .mc-dialog { padding:0; border:0; background:white; color:var(--ink-primary); max-width:100vw; box-shadow:0 20px 60px #14141326 }
+    .mc-dialog::backdrop { background:rgba(20,20,19,.32); backdrop-filter:blur(2px) }
+    #model-editor { position:fixed; inset:0 0 0 auto; width:680px; margin:0; height:100dvh; max-height:100dvh; overflow:hidden }
+    #model-delete { width:min(424px,calc(100vw - 32px)); margin:auto; border-radius:20px }
+    #model-form fieldset { min-width:0; margin:0; padding:19px 0 21px; color:#5A5954; font-size:13px; border-bottom:1px solid #ECEAE3 }
+    #model-form fieldset:last-child { border-bottom:none }
+    #model-form legend { float:left; width:100%; margin-bottom:14px; display:flex; align-items:center; font-size:14px; gap:9px; color:#141413 }
+    #model-form legend + * { clear:both }
+    #model-form legend > span { display:grid; place-items:center; width:22px; height:22px; border-radius:7px; background:#F8EDE6; color:#A24B2D; font:600 12px Inter,sans-serif }
+    #model-form legend b { font-weight:600 }
+    #model-form legend small { color:var(--ink-muted); font-size:12px }
+    #model-form label { display:block; min-width:0; font-size:12px; font-weight:500 }
+    #model-form .ob-input { min-width:0; padding:8px 11px; border-radius:10px; font-size:13px; line-height:20px; font-weight:400; margin-top:6px }
+    #model-form .ob-input[readonly] { background:#F4F3EE; color:var(--ink-muted) }
+    #model-form .ob-input[aria-invalid=true] { border-color:#D97757 }
+    #model-form [data-tool], #model-form [data-basis] { padding:6px 11px; border-radius:9px; background:white; border:1px solid #E5E3DC; font-size:12px; font-weight:500 }
+    #model-form [data-basis] { background:transparent; border-color:transparent }
+    #model-form :is([data-tool],[data-basis])[aria-pressed=true] { background:#EAF5F2; border-color:#93C9C1; color:var(--accent-teal) }
+    #model-form [data-tool][aria-pressed=true]::before { content:"✓"; margin-right:5px }
+    #model-form #model-calculate { color:#0F766E; font-size:12px; padding:6px 11px; border-radius:10px }
+    .mc-money-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px }
+    #managed-content #model-form .mc-money-grid .ob-input { padding-left:26px; font-variant-numeric:tabular-nums }
+    .mc-money-grid label { position:relative }
+    .mc-money-grid label::after { content:"¥"; position:absolute; bottom:10px; left:11px; color:#8B8982; font-size:13px; pointer-events:none }
+    .mc-route-fields { display:grid; grid-template-columns:minmax(0,1fr) 80px minmax(0,1fr); gap:10px }
+    #model-form [role=listbox] { position:absolute; z-index:5; left:0; top:calc(100% + 4px); min-width:100%; max-height:164px; overflow:auto; padding:4px; background:white; border-radius:12px; border:1px solid #E8E6DF; box-shadow:0 8px 24px #14141314 }
+    #model-form [role=option] { display:block; width:100%; text-align:left; padding:8px; font-size:12px; border-radius:7px; overflow-wrap:anywhere }
+    #model-form [role=option]:is(:hover,:focus,[aria-selected=true]) { background:#EAF5F2; color:var(--accent-teal); outline-offset:-2px }
+    @media (max-width:600px) {
+      .mc-money-grid { grid-template-columns:repeat(2,minmax(0,1fr)) }
+      .mc-route-fields { grid-template-columns:minmax(0,1fr) 80px }
+      .mc-route-fields > :last-child { grid-column:1/-1 }
+    }
     .kpi-dark {
       background: radial-gradient(circle at 86% 18%, rgba(217, 119, 87, 0.22), transparent 48%),
                   linear-gradient(135deg, #1A1918 0%, #111110 100%);
@@ -280,7 +354,7 @@
           <button type="button" data-admin-tab="pricing" data-a-tab="prices" class="admin-nav-btn w-full flex items-center px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors text-[#5A5954] hover:bg-[#FAF9F5] hover:text-[#141413]">
             <span class="flex items-center gap-2.5">
               <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>
-              价目表管理与发布
+              模型与价目管理
             </span>
           </button>
           <button type="button" data-admin-tab="announcements" data-a-tab="notices" class="admin-nav-btn w-full flex items-center px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors text-[#5A5954] hover:bg-[#FAF9F5] hover:text-[#141413]">
@@ -821,6 +895,7 @@
   </div>
   <script src="./commerce.js" defer></script>
   <script src="./operator-commerce.js" defer></script>
+  <script src="./operator-models.js" defer></script>
   <script src="./management.js" defer></script>
   <script src="./console.js" defer></script>
 <script src="./portal-session.js"></script><script src="./portal.js" defer></script></body>

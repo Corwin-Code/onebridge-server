@@ -129,6 +129,13 @@ func modelReply(req *http.Request, out int) *http.Response {
 func TestModelCatalogLifecycle(t *testing.T) {
 	f := newCatalogFixture(t)
 	get := func(tag string) *httptest.ResponseRecorder { return f.request("GET", publicModels, "", 200, tag) }
+	checkState := func(pending, live string) {
+		t.Helper()
+		body := f.request("GET", adminModels, "", 200).Body.String()
+		require.JSONEq(t, pending, gjson.Get(body, "data.pending_model_ids").Raw)
+		require.JSONEq(t, live, gjson.Get(body, "data.published_model_ids").Raw)
+	}
+	checkState("[]", "[]")
 	initial := get("")
 	require.Equal(t, "no-cache", initial.Header().Get("Cache-Control"))
 	tag := initial.Header().Get("ETag")
@@ -139,6 +146,7 @@ func TestModelCatalogLifecycle(t *testing.T) {
 	m.Routes = nil
 	m.Status = "draft"
 	f.request("POST", adminModels, clientbridge.ModelEdit{Model: m}, 200)
+	checkState(`["demo"]`, "[]")
 	f.request("POST", adminModels, clientbridge.ModelEdit{Model: m}, 409)
 	f.request("GET", "/api/admin/model-route-options", "", 200)
 	f.request("GET", adminModels+"/demo", "", 200)
@@ -147,6 +155,7 @@ func TestModelCatalogLifecycle(t *testing.T) {
 	require.Empty(t, f.request("GET", publicModels, "", 304, "W/"+tag).Body.String())
 	f.request("POST", adminModels+"/publish", clientbridge.ModelPublish{IDs: []string{"demo"}}, 200)
 	f.request("POST", adminModels+"/publish", clientbridge.ModelPublish{IDs: []string{"demo"}}, 409)
+	checkState("[]", `["demo"]`)
 	live := get(tag)
 	tag = live.Header().Get("ETag")
 	require.Equal(t, "0.00", gjson.Get(live.Body.String(), "data.items.0.cache_write_price_cny").String())
@@ -165,6 +174,7 @@ func TestModelCatalogLifecycle(t *testing.T) {
 	m.Input = "4.00"
 	m.Name = "Demo Plus"
 	f.request("PUT", adminModels+"/demo", clientbridge.ModelEdit{Expected: 1, Model: m}, 200)
+	checkState(`["demo"]`, `["demo"]`)
 	f.request("GET", publicModels, "", 304, tag)
 	f.request("POST", adminModels+"/publish", clientbridge.ModelPublish{Expected: 1}, 200)
 	require.Equal(t, "4.00", gjson.Get(get(tag).Body.String(), "data.items.0.input_price_cny").String())
@@ -435,6 +445,10 @@ func TestModelCatalogBreaker(t *testing.T) {
 func TestModelCatalogBusyPoolAndInvalidPublication(t *testing.T) {
 	f := newCatalogFixture(t)
 	m := sampleModel()
+	m.Routes[0].Enabled = false
+	m.Routes[1].Enabled = false
+	f.request("POST", adminModels, clientbridge.ModelEdit{Model: m}, 422)
+	m = sampleModel()
 	m.Routes[1].Priority = 1
 	f.request("POST", adminModels, clientbridge.ModelEdit{Model: m}, 422)
 	m = sampleModel()
