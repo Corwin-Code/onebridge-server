@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/tidwall/gjson"
 	"github.com/tidwall/sjson"
 )
 
@@ -96,6 +97,31 @@ func decodeObject(raw []byte) (map[string]json.RawMessage, error) {
 		return nil, fault(422, "invalid_request")
 	}
 	return obj, nil
+}
+
+// Codex sends a string map of client diagnostics. Consume it locally so
+// client identifiers never become supplier input or affect the token budget.
+// decodeObject has already checked all keys (including nested duplicates).
+func consumeClientMetadata(protocol string, obj map[string]json.RawMessage, raw []byte) ([]byte, error) {
+	v, ok := obj["client_metadata"]
+	if !ok {
+		return raw, nil
+	}
+	var fields map[string]any
+	if protocol != "responses" || json.Unmarshal(v, &fields) != nil || fields == nil {
+		return nil, fault(422, "unsupported_budget_profile")
+	}
+	for _, value := range fields {
+		if _, ok := value.(string); !ok {
+			return nil, fault(422, "unsupported_budget_profile")
+		}
+	}
+	clean, err := sjson.DeleteBytes(raw, "client_metadata")
+	if err != nil || gjson.GetBytes(clean, "client_metadata").Exists() {
+		return nil, fault(422, "invalid_request")
+	}
+	delete(obj, "client_metadata")
+	return clean, nil
 }
 
 // Native tool traffic may include function definitions and explicit history.
@@ -197,6 +223,10 @@ func (s *Store) PrepareNative(ctx context.Context, d DeviceIdentity, protocol st
 	}
 	if v := obj["stream"]; v != nil && json.Unmarshal(v, &out.Stream) != nil {
 		return out, fault(422, "invalid_request")
+	}
+	raw, e = consumeClientMetadata(protocol, obj, raw)
+	if e != nil {
+		return out, e
 	}
 	hasTools, thinking, opaque, e := validateInputs(protocol, obj)
 	if e != nil {

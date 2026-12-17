@@ -144,6 +144,7 @@ func (h *ClientBridgeHandler) callModel(c *gin.Context, n clientbridge.NativeReq
 	if err != nil {
 		return nil, err
 	}
+	req.URL.RawQuery = c.Request.URL.RawQuery // already validated by ManagedGateway
 	req.GetBody = nil
 	req.Header.Set("X-Client-Request-Id", a.Request)
 	req.Header.Set("Content-Type", "application/json")

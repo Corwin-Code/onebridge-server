@@ -3,7 +3,7 @@
   "info": {
     "title": "OneBridge V1 桌面控制面与原生模型网关",
     "version": "0.1.0-draft.4",
-    "description": "PR 1 修订草案。existing 为当前服务投影，PR2/PR3 为计划实现。控制面使用用户会话。V1 诊断只访问 OneBridge 边缘，服务端脱敏诊断码上报安排在 V1.5。客户钱包统一用 CNY 元面值，每元 10^8 单位。零售价按不可变 tariff_version 发布。 draft.3 增补桌面无密码登录及系统浏览器 OAuth。登录能力在部署启用后由匿名 discovery 公布。UI 外观及批量接管属于客户端。 登录扩展按 methods.auth_contract_version 协商，设备与钱包 profile.contract_version 保持 draft.2。",
+    "description": "PR 1 修订草案。existing 为当前服务投影，PR2/PR3 为计划实现。控制面使用用户会话。V1 诊断只访问 OneBridge 边缘，服务端脱敏诊断码上报安排在 V1.5。客户钱包统一用 CNY 元面值，每元 10^8 单位。零售价按不可变 tariff_version 发布。 draft.3 增补桌面无密码登录及系统浏览器 OAuth。登录能力在部署启用后由匿名 discovery 公布。UI 外观及批量接管属于客户端。 登录按 methods.auth_contract_version 独立协商。设备与钱包使用 OneBridge-Contract 请求头协商 draft.4，未选择该版本的旧客户端仍使用 draft.2。",
     "x-prepaid-policy": {
       "mode": "strict",
       "epsilon_units": "0",
@@ -504,7 +504,7 @@
                 }
               },
               "Vary": {
-                "description": "Authorization",
+                "description": "Authorization, OneBridge-Contract",
                 "schema": {
                   "type": "string"
                 }
@@ -2461,7 +2461,8 @@
         "properties": {
           "contract_version": {
             "type": "string",
-            "minLength": 1
+            "enum": ["0.1.0-draft.4", "0.1.0-draft.2"],
+            "description": "Echo 0.1.0-draft.4 for the matching OneBridge-Contract header. Otherwise return 0.1.0-draft.2 with the legacy tool set."
           },
           "capabilities": {
             "type": "array",

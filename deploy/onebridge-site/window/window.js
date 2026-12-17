@@ -14,7 +14,7 @@ import sample from './session-example.js';
         simple: '简洁版',
         pro: '专业版',
         avail: '可用',
-        frozen: '待结算',
+        login: '登录',
         savings: '本月缓存省费',
         navTools: '我的 CLI 工具',
         navProviders: '多供应商管理',
@@ -52,7 +52,7 @@ import sample from './session-example.js';
         simple: 'Simple Mode',
         pro: 'Pro Mode',
         avail: 'Avail',
-        frozen: 'On hold',
+        login: 'Sign in',
         savings: 'Cache savings this month',
         navTools: 'My CLI Tools',
         navProviders: 'Providers',
@@ -150,6 +150,8 @@ import sample from './session-example.js';
     }
     const params = new URLSearchParams(location.search);
     const preview = params.has('preview');
+    const platform = /^Mac/.test(navigator.platform) ? 'mac' : /^Win/.test(navigator.platform) ? 'windows' : 'other';
+    if (!preview) document.documentElement.dataset.native = platform;
     if (preview) {
       document.documentElement.dataset.preview = 'true';
       state.lang = params.get('lang') === 'en' ? 'en' : 'zh';
@@ -211,10 +213,14 @@ import sample from './session-example.js';
       const d = I18N[state.lang], connected = isManaged(tool);
       const badge = `<span class="shrink-0 whitespace-nowrap rounded-full text-[11px] font-semibold ${preview ? 'px-2 py-0.5' : 'px-2.5 py-1'} ${connected ? 'bg-teal-50 text-tealcta-700 border border-teal-200/70' : 'bg-cream-100 text-charcoal-500'}">${connected ? d.connected : d.ready}</span>`;
       const subtitle = `<p class="text-xs text-charcoal-500 mt-1">${description}</p>`;
-      if (!preview) return `<div class="flex flex-col-reverse items-start justify-end gap-2">
-        <div><h3 class="font-heading font-bold text-base text-charcoal-950">${toolNames[tool]}</h3>${subtitle}</div>
-        ${badge}
-      </div>`;
+      if (!preview) {
+        const icon = {claude_code:'terminal',codex_cli:'square-code',workbuddy:'panels-top-left'}[tool];
+        return `<div class="tool-title">
+          <span class="tool-icon"><i data-lucide="${icon}"></i></span>
+          <div><h3>${toolNames[tool]}</h3>${subtitle}</div>
+          ${badge}
+        </div>`;
+      }
       const title = tool === 'codex_cli' ? `Codex <span class="sr-only ${state.lang === 'zh' ? 'lg:not-sr-only' : ''} text-[11px] font-medium text-charcoal-500">(CLI / Desktop)</span>` : toolNames[tool];
       return `<div>
         <div class="flex items-center justify-between gap-1">
@@ -249,7 +255,7 @@ import sample from './session-example.js';
       if (state.tab === 'tools') {
         main = `
           <div class="space-y-6 ${preview ? '' : 'fade-in'}">
-            <div class="rounded-2xl bg-clay-50/75 border border-clay-200/80 p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div class="connect-banner rounded-2xl bg-clay-50/75 border border-clay-200/80 p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div class="space-y-1">
                 <div class="font-heading font-bold text-base text-charcoal-950">${d.bannerTitle}</div>
                 <div class="text-sm text-charcoal-500">${d.bannerSub}</div>
@@ -257,7 +263,7 @@ import sample from './session-example.js';
               <button id="d-enable-all" type="button" class="shrink-0 px-5 py-2.5 rounded-xl btn-primary text-xs font-semibold">${Object.keys(toolNames).every(isManaged) ? d.enabledAll : d.enableAll}</button>
             </div>
             ${preview?'':catalogView()}
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-2 sm:gap-4">
+            <div class="tool-cards grid grid-cols-1 md:grid-cols-3 gap-2 sm:gap-4">
               <article class="claude-card lift-card min-w-0 rounded-2xl p-3 ${preview ? 'lg:p-4' : 'sm:p-5'} flex flex-col justify-between gap-4 md:grid md:grid-rows-subgrid md:row-span-3 md:justify-stretch">
                 <div>${toolHeader('claude_code', d.claudeSub)}${picker('claude_code')}</div>
                 <div data-config-path class="claude-well rounded-xl px-2 py-2 min-w-0 font-mono text-[11px] text-charcoal-700 whitespace-nowrap overflow-x-auto">~/.claude/settings.json</div>
@@ -313,9 +319,9 @@ import sample from './session-example.js';
                 ${preview ? '<span data-example-label class="text-xs text-charcoal-500">'+(state.lang==='zh'?'示例数据':'Example data')+'</span>' : ''}
                 <button id="d-btn-topup" type="button" class="px-4 py-2.5 rounded-xl btn-primary text-xs font-semibold">${d.topupBtn}</button></div>
             </div>
-            <div class="grid grid-cols-2 gap-4">
+            <div class="${preview ? 'grid grid-cols-2 gap-4' : 'window-wallet'}">
               <div class="claude-well rounded-2xl p-5"><div class="text-xs text-charcoal-500">${d.avail}</div><div class="text-2xl font-extrabold font-mono text-charcoal-950 mt-1 tabular-nums">${money(state.snapshot.available)}</div></div>
-              <div class="claude-well rounded-2xl p-5"><div class="text-xs text-charcoal-500">${preview ? d.savings : d.frozen}</div><div class="text-2xl font-extrabold font-mono text-charcoal-950 mt-1 tabular-nums">${money(preview ? state.snapshot.savings : state.snapshot.held)}</div></div>
+              ${preview ? `<div class="claude-well rounded-2xl p-5"><div class="text-xs text-charcoal-500">${d.savings}</div><div class="text-2xl font-extrabold font-mono text-charcoal-950 mt-1 tabular-nums">${money(state.snapshot.savings)}</div></div>` : ''}
             </div>
             ${preview?'':catalogView()}
             <div class="space-y-2.5">
@@ -333,16 +339,19 @@ import sample from './session-example.js';
       }
 
       const win = document.getElementById('desktop-window');
+      const before = win.querySelector('main');
+      const scrollTop = before?.dataset.view === state.tab ? before.scrollTop : 0;
+      const hasBalance = /^\d+$/.test(state.snapshot.available ?? '');
       win.innerHTML = `
-        <!-- Window Titlebar -->
-        <div class="px-5 py-3.5 bg-cream-100/95 border-b border-cream-200 flex flex-wrap items-center justify-between gap-3 select-none">
+        <!-- Window toolbar -->
+        <div class="window-toolbar px-5 py-3.5 bg-cream-100/95 border-b border-cream-200 flex flex-wrap items-center justify-between gap-3 select-none">
           <div class="flex items-center gap-3">
-            <div class="flex items-center gap-1.5">
+            ${preview ? `<div aria-hidden="true" class="preview-lights flex items-center gap-1.5">
               <span class="w-3 h-3 rounded-full bg-[#FF5F57]"></span>
               <span class="w-3 h-3 rounded-full bg-[#FEBC2E]"></span>
               <span class="w-3 h-3 rounded-full bg-[#28C840]"></span>
-            </div>
-            <div class="flex items-center gap-2 pl-2 border-l border-cream-300">
+            </div>` : ''}
+            <div class="window-brand flex items-center gap-2 pl-2 border-l border-cream-300">
               ${buildLogoSvg(22)}
               <span class="font-heading text-sm font-bold text-charcoal-950">OneBridge</span>
             </div>
@@ -360,16 +369,21 @@ import sample from './session-example.js';
                 ${languages.map(l => `<button data-set-lang="${l.code}" type="button" class="no-scale w-full text-left px-3 py-2 rounded-xl text-xs flex items-center justify-between ${state.lang===l.code?'bg-cream-100 font-semibold text-charcoal-950':'text-charcoal-600 hover:bg-cream-50'}"><span>${l.label}</span>${state.lang===l.code?'<span class="w-1.5 h-1.5 rounded-full bg-tealcta-600"></span>':''}</button>`).join('')}
               </div>
             </div>
-            ${preview ? '' : `<button id="d-topup-pill" type="button" class="px-3 py-1 rounded-full bg-white text-charcoal-700 border border-cream-200 text-xs font-mono font-semibold tabular-nums">${d.avail} ${money(state.snapshot.available)} · ${d.frozen} ${money(state.snapshot.held)}</button>`}
+            ${preview ? '' : hasBalance
+              ? `<button id="d-topup-pill" class="window-balance" type="button">${d.avail} ${money(state.snapshot.available)}</button>`
+              : `<button id="d-login" type="button" class="window-login"><i data-lucide="user-round"></i>${d.login}</button>`}
+            ${!preview && platform === 'windows' ? `<div class="window-controls">
+              ${['minimize','maximize','close'].map((name,i)=>`<button type="button" data-control="${name}" aria-label="${state.lang==='zh'?['最小化','最大化或还原','关闭'][i]:name}"><i data-lucide="${['minus','square','x'][i]}"></i></button>`).join('')}
+            </div>` : ''}
           </div>
         </div>
 
         <!-- Body -->
-        <div class="flex-1 grid grid-cols-1 md:grid-cols-12 bg-white">
+        <div class="window-body flex-1 grid grid-cols-1 md:grid-cols-12 bg-white">
           <aside class="md:col-span-3 border-b md:border-b-0 md:border-r border-cream-200/80 p-4 flex flex-col justify-between gap-4 bg-cream-50/75">
             <nav class="space-y-1.5">
               ${nav.map(item => `
-                <button data-tab="${item.id}" aria-pressed="${state.tab === item.id}" type="button" class="no-scale w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-[13.5px] font-semibold transition ${state.tab === item.id ? 'bg-cream-200/75 text-charcoal-950' : 'text-charcoal-500 hover:bg-cream-100 hover:text-charcoal-950'}">
+                <button data-tab="${item.id}" title="${item.label}" aria-label="${item.label}" aria-pressed="${state.tab === item.id}" type="button" class="no-scale w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-[13.5px] font-semibold transition ${state.tab === item.id ? 'bg-cream-200/75 text-charcoal-950' : 'text-charcoal-500 hover:bg-cream-100 hover:text-charcoal-950'}">
                   <i data-lucide="${item.icon}" class="w-4 h-4 ${state.tab === item.id ? 'text-tealcta-600' : ''}"></i><span>${item.label}</span>
                 </button>
               `).join('')}
@@ -394,14 +408,22 @@ import sample from './session-example.js';
               </div>` : ''}
             <div class="window-account space-y-2.5 pt-4 border-t border-cream-200">
               <div class="flex items-center gap-1.5 text-[11px] text-charcoal-500 px-1"><i data-lucide="shield-check" class="w-3.5 h-3.5 text-tealcta-600 shrink-0"></i><span>${d.vaultBadge}</span></div>
-              <button id="d-open-web" type="button" class="w-full py-2 px-3 rounded-xl btn-outline text-xs font-semibold flex items-center justify-center gap-1.5"><i data-lucide="external-link" class="w-3.5 h-3.5"></i>${d.openConsole}</button>
-              <button id="d-open-auth" type="button" class="w-full py-1.5 text-xs font-medium text-charcoal-500 hover:text-charcoal-950">${d.switchAccount}</button>
+              <button id="d-open-web" aria-label="${d.openConsole}" title="${d.openConsole}" type="button" class="w-full py-2 px-3 rounded-xl btn-outline text-xs font-semibold flex items-center justify-center gap-1.5"><i data-lucide="external-link" class="w-3.5 h-3.5"></i>${d.openConsole}</button>
+              <button id="d-open-auth" aria-label="${d.switchAccount}" title="${d.switchAccount}" type="button" class="w-full py-1.5 text-xs font-medium text-charcoal-500 hover:text-charcoal-950"><i data-lucide="user-round" class="mx-auto hidden max-md:block"></i>${d.switchAccount}</button>
             </div>
           </aside>
-          <main class="md:col-span-9 p-6 sm:p-8">${main}</main>
+          <main data-view="${state.tab}" class="md:col-span-9 p-6 sm:p-8">${main}</main>
         </div>`;
 
       if (window.lucide) lucide.createIcons();
+      if (!preview) {
+        win.querySelector('main').scrollTop = scrollTop;
+        const toolbar = win.querySelector('.window-toolbar');
+        toolbar.onmousedown = e => {
+          if (e.button === 0 && !e.target.closest('button')) action(e.detail === 2 ? 'maximize' : 'drag');
+        };
+        for (const button of toolbar.querySelectorAll('[data-control]')) button.onclick = () => action(button.dataset.control);
+      }
 
       const on = (id, fn) => document.getElementById(id)?.addEventListener('click',fn);
       on('d-mode-simple',()=>prefer('mode','simple')); on('d-mode-pro',()=>prefer('mode','pro'));
@@ -422,10 +444,9 @@ import sample from './session-example.js';
         for(const item of b.parentElement.querySelectorAll('button'))item.setAttribute('aria-pressed',String(item===b));
       };
       win.querySelectorAll('[data-manage-device]').forEach(b=>b.onclick=()=>action('devices'));
-      for (const [id,name] of Object.entries({'d-open-auth':'auth','d-open-web':'web','d-topup-pill':'billing','d-btn-topup':'billing','d-pro-sw':'providers','d-extensions':'extensions','d-manage-devices':'devices'})) on(id,()=>action(name));
+      for (const [id,name] of Object.entries({'d-login':'auth','d-open-auth':'auth','d-open-web':'web','d-topup-pill':'billing','d-btn-topup':'billing','d-pro-sw':'providers','d-extensions':'extensions','d-manage-devices':'devices'})) on(id,()=>action(name));
       for(const [id,tool] of Object.entries({'d-cfg-claude':'claude_code','d-cfg-codex':'codex_cli','d-cfg-wb':'workbuddy'})) on(id,()=>config(tool));
       document.documentElement.lang=state.lang==='zh'?'zh-CN':'en';
-      reportSize();
     }
     function config(tool) {
       const model=(preview?state.previewModel:selected(tool))?.model_id || (state.lang==='zh'?'待选模型':'Selected model');
@@ -446,7 +467,6 @@ import sample from './session-example.js';
     function closeMenu(){document.getElementById('d-lang-menu')?.classList.add('hidden');}
     document.addEventListener('click',closeMenu);
     document.addEventListener('keydown',e=>{if(e.key==='Escape'){closeMenu();closeModal();}});
-    function reportSize(){port?.postMessage({name:'height',height:document.getElementById('desktop-window').offsetHeight+48});}
     window.addEventListener('message', e=>{
       if(preview || e.source!==window.parent || e.origin!==location.origin || e.data!=='onebridge-window' || !e.ports[0])return;
       port?.close();port=e.ports[0];
@@ -457,12 +477,11 @@ import sample from './session-example.js';
         if(['simple','pro'].includes(data.mode))state.mode=data.mode;
         if(data.notice)showToast(data.notice);
         render();
-      };port.start();port.postMessage({name:'ready'}); reportSize();
+      };port.start();port.postMessage({name:'ready'});
     });
     if(!preview)try{
       const lang=localStorage.getItem('onebridge.window.lang'),mode=localStorage.getItem('onebridge.window.mode');
       if(languages.some(l=>l.code===lang))state.lang=lang;
       if(['simple','pro'].includes(mode))state.mode=mode;
     }catch{}
-    new ResizeObserver(reportSize).observe(document.getElementById('desktop-window'));
     render();

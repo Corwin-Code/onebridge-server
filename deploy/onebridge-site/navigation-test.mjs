@@ -48,6 +48,48 @@ try {
   await configure(context);
   const page=await context.newPage(), errors=[];
   page.on('pageerror',error=>errors.push(error.message));
+  if (values.dir) {
+    // Load the same native window bytes checked by the desktop lock. The
+    // website preview below exercises the separate framed presentation.
+    const native = await context.newPage();
+    native.on('pageerror', error => errors.push(error.message));
+    await native.setViewportSize({width:1280,height:800});
+    await native.goto(origin+'/site-assets/window/index.html');
+    await native.locator('#d-login').waitFor();
+    assert.equal(await native.locator('.preview-lights,#d-topup-pill').count(), 0);
+    await native.evaluate(() => {
+      const {port1,port2}=new MessageChannel();
+      const items=Array.from({length:8},(_,i)=>({
+        model_id:'fixture-'+i,display_name:'Fixture '+i,tools:['codex_cli'],
+        input_price_cny:'1.00',cache_read_price_cny:'0.10',output_price_cny:'5.00'
+      }));
+      window.postMessage('onebridge-window',location.origin,[port2]);
+      port1.postMessage({snapshot:{local:{},available:'125000000'},catalog:{items}});
+    });
+    await native.locator('#d-topup-pill').waitFor();
+    assert.equal((await native.locator('#d-topup-pill').innerText()).trim(),'可用 ¥1.25');
+    assert.doesNotMatch(await native.locator('body').innerText(),/待结算/);
+    for (const width of [1280,375]) {
+      await native.setViewportSize({width,height:800});
+      const geometry=await native.evaluate(async()=>{
+        await document.fonts.ready;
+        const main=document.querySelector('main');
+        const fixed=()=>['.window-toolbar','aside','aside nav','.window-account'].map(selector=>{
+          const {x,y,width,height}=document.querySelector(selector).getBoundingClientRect();
+          return [x,y,width,height];
+        });
+        main.scrollTop=0;
+        const before=fixed();
+        main.scrollTop=main.scrollHeight;
+        return {before,after:fixed(),moved:main.scrollTop,outer:[document.documentElement.scrollWidth,document.documentElement.scrollHeight],overflow:main.scrollWidth-main.clientWidth};
+      });
+      assert.deepEqual(geometry.outer,[width,800]);
+      assert.deepEqual(geometry.before,geometry.after);
+      assert.ok(geometry.moved>0);
+      assert.ok(geometry.overflow<=1,'native content overflow at '+width);
+    }
+    await native.close();
+  }
   const menu=page.locator('#btn-site-nav'), panel=page.locator('#site-nav-menu');
   const destinations=page.locator('#site-nav-inline a:visible, #site-nav-destinations a:visible');
   for (const lang of ['zh','en']) {

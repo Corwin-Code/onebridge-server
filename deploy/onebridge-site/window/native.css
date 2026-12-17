@@ -1,0 +1,170 @@
+/* Tauri owns the outer window. Website previews keep their intrinsic height. */
+html[data-native], [data-native] body, [data-native] #desktop-window {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  overflow: hidden;
+  overscroll-behavior: none;
+  background: #faf9f5;
+}
+[data-native] body { display: block; }
+[data-native] #desktop-window { display: flex; flex-direction: column; }
+[data-native] .window-toolbar {
+  flex: none;
+  position: relative;
+  z-index: 2;
+  min-height: 64px;
+  padding: 10px 24px;
+  background: #faf9f5;
+  cursor: default;
+  -webkit-user-select: none;
+}
+[data-native="mac"] .window-toolbar { padding-left: 92px; }
+[data-native] .window-brand { border: 0; padding: 0; }
+[data-native] .window-brand span { font-size: 16px; letter-spacing: -.035em; }
+[data-native] .window-modes { padding: 4px; }
+[data-native] .window-modes button { min-height: 28px; }
+[data-native] .window-toolbar > div:last-child { margin-left: auto; }
+[data-native] button:focus-visible { outline: 2px solid #0f766e; outline-offset: 2px; }
+[data-native] button { cursor: pointer; }
+[data-native] .window-login, [data-native] .window-balance {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border: 1px solid #e3e1d9;
+  border-radius: 18px;
+  background: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+[data-native] .window-login svg { width: 15px; height: 15px; color: #0f766e; }
+[data-native] .window-balance { color: #0f766e; }
+[data-native] .window-controls { display: flex; }
+[data-native] .window-controls button { padding: 10px 13px; border-radius: 8px; }
+[data-native] .window-controls svg { width: 14px; height: 14px; }
+[data-native] .window-controls button:hover { background: #eceae3; }
+[data-native] [data-control="close"]:hover { background: #bc4434; color: white; }
+
+[data-native] .window-body {
+  display: grid;
+  grid-template-columns: clamp(208px, 19vw, 244px) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+}
+[data-native] .window-body > aside, [data-native] .window-body > main {
+  grid-column: auto;
+  min-width: 0;
+  min-height: 0;
+}
+[data-native] .window-body > aside {
+  padding: 24px 16px 16px;
+  background: #faf9f5;
+  border-right: 1px solid #e8e6df;
+  border-bottom: 0;
+}
+[data-native] nav button { min-height: 44px; text-align: left; }
+[data-native] nav [aria-pressed="true"] { background: #ebe9e1; }
+[data-native] .window-account { margin-top: auto; }
+[data-native] .window-body > main {
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  padding: 28px 32px 36px;
+  background: white;
+}
+[data-native] .window-body > main::-webkit-scrollbar { width: 7px; }
+[data-native] .window-body > main::-webkit-scrollbar-thumb {
+  background: #d5d3ca;
+  border-radius: 8px;
+}
+[data-native] .window-body > main::-webkit-scrollbar-track { background: transparent; }
+[data-native] main > div { max-width: 1160px; margin-inline: auto; }
+[data-native] .connect-banner { padding: 22px 24px; }
+[data-native] .connect-banner .font-heading { font-size: 18px; line-height: 1.45; }
+[data-native] #d-enable-all { font-size: 13px; min-height: 40px; }
+[data-native] .public-models { padding: 19px 22px; }
+[data-native] .public-models h3 { font-size: 15px; }
+[data-native] .public-models small { font-size: 12px; }
+[data-native] .public-rates { font-size: 15px; }
+[data-native] .tool-cards { display: flex; flex-direction: column; gap: 16px; }
+[data-native] .tool-cards article {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto auto;
+  align-items: center;
+  gap: 15px 24px;
+  padding: 20px 22px;
+  transform: none;
+  box-shadow: none;
+}
+[data-native] .tool-cards article > div:first-child {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+[data-native] .tool-title {
+  display: flex;
+  align-items: center;
+  flex: none;
+  width: min(100%, 330px);
+  gap: 12px;
+}
+[data-native] .tool-title > span:last-child { margin-left: auto; }
+[data-native] .tool-title h3 { font-size: 16px; font-weight: 650; }
+[data-native] .tool-title p { margin-top: 2px; }
+[data-native] .tool-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: #f1f0eb;
+  color: #55544f;
+}
+[data-native] .tool-icon svg { width: 21px; height: 21px; }
+[data-native] .tool-cards article:first-child .tool-icon { color: #b75838; background: #fdf0ea; }
+[data-native] .tool-cards article:last-child .tool-icon { color: #0f766e; background: #e7f4f1; }
+[data-native] .tool-cards article > div:last-child { gap: 18px; padding: 0; border: none; }
+[data-native] .tool-cards article > div:last-child button { color: #0f766e; font-weight: 600; }
+[data-native] .model-pills { margin: 0; justify-content: flex-end; }
+[data-native] .tool-cards [data-config-path] { padding: 8px 12px; font-size: 12px; }
+@media (min-width: 960px) {
+  [data-native] .window-modes { position: absolute; left: 50%; transform: translateX(-50%); }
+}
+@media (max-width: 1000px) {
+  [data-native] .tool-cards article > div:first-child { flex-direction: column; align-items: start; }
+  [data-native] .tool-cards article > div:last-child span { display: none; }
+  [data-native] .model-pills { justify-content: flex-start; }
+  [data-native] .window-body > main { padding: 18px; }
+}
+@media (max-width: 800px) {
+  [data-native] .window-body { grid-template-columns: 66px minmax(0, 1fr); }
+  [data-native] .window-body > aside { padding: 16px 8px; }
+  [data-native] nav button { padding: 10px 0; justify-content: center; }
+  [data-native] nav button span, [data-native] .window-account span, [data-native] #d-lang span { display: none; }
+  [data-native] .window-account > * { justify-content: center; }
+  [data-native] .window-account button { padding: 10px 0; font-size: 0; gap: 0; }
+  [data-native] .window-account svg, [data-native] nav button svg { display: block; width: 19px; height: 19px; }
+  [data-native] .tool-title { flex-wrap: wrap; }
+}
+@media (max-width: 660px) {
+  [data-native] .window-toolbar { gap: 6px; padding-right: 10px; }
+  [data-native] .window-modes { order: 3; width: 100%; justify-content: center; }
+  [data-native] .window-brand span { display: none; }
+  [data-native] .tool-cards article { display: flex; align-items: stretch; padding: 14px; }
+  [data-native] .connect-banner { padding: 16px; }
+  [data-native] .public-rate-list > div { grid-template-columns: minmax(0, 1fr); }
+  [data-native] .public-models { padding: 14px; }
+  [data-native] .public-rates { font-size: 13px; }
+}
