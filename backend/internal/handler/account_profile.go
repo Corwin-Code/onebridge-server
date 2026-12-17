@@ -45,7 +45,7 @@ func (h *UserHandler) AccountProfile(c *gin.Context) {
 
 // Match the desktop's 32 UTF-16 code unit input limit. Reject controls,
 // markup and direction overrides even when surrounded by whitespace.
-var accountName = regexp.MustCompile("^[\\pL\\pN][\\pL\\pN\\pM ._·-]*$")
+var accountName = regexp.MustCompile(`^[\pL\pN][\pL\pN\pM ._·-]*$`)
 
 func validAccountAvatar(value string) bool {
 	if value == "" {
