@@ -6,9 +6,9 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"github.com/Wei-Shaw/sub2api/internal/service"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/google/uuid"
 )
 
@@ -44,19 +44,19 @@ func (s *Store) Reserve(ctx context.Context, a Admission) (id string, err error)
 		if !errors.Is(e, sql.ErrNoRows) {
 			return e
 		}
-		var trialRoute bool
-		e = tx.QueryRowContext(ctx, `SELECT r.trial_available FROM ob_effective_routes r JOIN ob_tariff_versions t ON t.version=r.tariff_version
+		var trialRoute, pilot bool
+		e = tx.QueryRowContext(ctx, `SELECT r.trial_available,t.rules ? 'pilot_binding' FROM ob_effective_routes r JOIN ob_tariff_versions t ON t.version=r.tariff_version
             JOIN groups g ON g.id=t.group_id JOIN ob_device_bindings b ON (b.tool=t.tool OR b.tool='universal') WHERE r.enabled AND t.effective_at<=now() AND t.version=$1
             AND (NOT (t.rules ? 'pilot_binding') OR (b.tool=t.tool AND b.id::text=t.rules->>'pilot_binding'))
             AND b.user_id=$2 AND b.id=$3 AND b.state='active' AND (b.expires_at IS NULL OR b.expires_at>now()) AND g.status='active' AND g.deleted_at IS NULL
-            AND (NOT g.is_exclusive OR EXISTS (SELECT 1 FROM user_allowed_groups a WHERE a.user_id=$2 AND a.group_id=g.id))`, a.TariffVersion, a.UserID, a.BindingID).Scan(&trialRoute)
+            AND (NOT g.is_exclusive OR EXISTS (SELECT 1 FROM user_allowed_groups a WHERE a.user_id=$2 AND a.group_id=g.id))`, a.TariffVersion, a.UserID, a.BindingID).Scan(&trialRoute, &pilot)
 		if errors.Is(e, sql.ErrNoRows) {
 			return fault(503, "route_budget_unverified")
 		}
 		if e != nil {
 			return e
 		}
-		if b.grant+b.heldGrant > 0 || b.paid+b.grant+b.heldPaid+b.heldGrant <= 5*UnitsPerYuan {
+		if pilot && (b.grant+b.heldGrant > 0 || b.paid+b.grant+b.heldPaid+b.heldGrant <= 5*UnitsPerYuan) {
 			if a.OutputCap > 4096 {
 				return fault(422, "unsupported_budget_profile")
 			}
@@ -90,14 +90,15 @@ func (s *Store) Reserve(ctx context.Context, a Admission) (id string, err error)
 	return
 }
 
-// Dispatch consumes the single physical send permission, rechecking the binding
+// Dispatch consumes the single logical dispatch permission, rechecking the binding
 // under a row lock shared with revocation. Network I/O starts after commit.
 func (s *Store) Dispatch(ctx context.Context, id string, finalHash []byte, finalCap int64) error {
 	return s.transaction(ctx, func(tx *sql.Tx) error {
 		var model string
 		var allow []byte
 		var pilot bool
-		err := tx.QueryRowContext(ctx, `SELECT t.model,g.model_allowlist,t.rules ? 'pilot_binding' FROM ob_reservations r
+		err := tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT m.upstream_model FROM ob_model_routes m WHERE m.model_id=t.model
+       AND m.pricing_version::text=t.rules->>'catalog_version' AND m.group_id=t.group_id),t.model),g.model_allowlist,t.rules ? 'pilot_binding' FROM ob_reservations r
         JOIN ob_device_bindings b ON (r.user_id,r.binding_id)=(b.user_id,b.id)
         JOIN users u ON u.id=b.user_id JOIN ob_tariff_versions t ON t.version=r.tariff_version
         JOIN groups g ON g.id=t.group_id LEFT JOIN ob_catalog_tariffs ct ON ct.tariff_version=t.version
@@ -162,23 +163,27 @@ func (s *Store) Settle(ctx context.Context, id string, receipt *Receipt) error {
 		var version, state string
 		var oldRef sql.NullString
 		var oldCost, inputBound sql.NullInt64
-		var expired bool
+		var expired, pilot, trial bool
 		err := tx.QueryRowContext(ctx, "SELECT user_id FROM ob_reservations WHERE id=$1", id).Scan(&user)
 		if err != nil {
 			return queryError(err)
 		}
-		if _, err = lockWallet(ctx, tx, user); err != nil {
+		available, err := lockWallet(ctx, tx, user)
+		if err != nil {
 			return err
 		}
-		err = tx.QueryRowContext(ctx, `SELECT held_paid,held_grant,tariff_version,state,receipt_ref,COALESCE(reported_units,captured_units),deadline<=now(),output_cap,input_bound
-            FROM ob_reservations WHERE id=$1 FOR UPDATE`, id).Scan(&p, &g, &version, &state, &oldRef, &oldCost, &expired, &cap, &inputBound)
+		err = tx.QueryRowContext(ctx, `SELECT held_paid,held_grant,tariff_version,state,receipt_ref,COALESCE(reported_units,captured_units),deadline<=now(),output_cap,input_bound,
+              (SELECT t.rules ? 'pilot_binding' FROM ob_tariff_versions t WHERE t.version=r.tariff_version),
+              coalesce((SELECT a.trial_available FROM ob_routes a LEFT JOIN ob_catalog_tariffs ct ON ct.base_version=a.tariff_version
+                WHERE ct.tariff_version=r.tariff_version LIMIT 1),false)
+            FROM ob_reservations r WHERE id=$1 FOR UPDATE OF r`, id).Scan(&p, &g, &version, &state, &oldRef, &oldCost, &expired, &cap, &inputBound, &pilot, &trial)
 		if err != nil {
 			return err
 		}
 		if receipt != nil && (receipt.Reference == "" || receipt.RetailUnits < 0) {
 			return fault(422, "invalid_receipt")
 		}
-		breach := receipt != nil && state != "reserved" && receipt.violation(p+g, cap, inputBound)
+		breach := pilot && receipt != nil && state != "reserved" && receipt.violation(p+g, cap, inputBound)
 		if state == "settled" && receipt != nil && oldRef.String == receipt.Reference && oldCost.Int64 == receipt.RetailUnits {
 			return nil
 		}
@@ -213,7 +218,15 @@ func (s *Store) Settle(ctx context.Context, id string, receipt *Receipt) error {
 		}
 		if receipt == nil {
 			if state != "reserved" && !expired {
-				return fault(409, "awaiting_evidence")
+				var rejected bool
+				if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM ob_reservations r JOIN ob_tariff_versions t ON t.version=r.tariff_version
+                WHERE r.id=$1 AND t.rules ? 'catalog_version' AND NOT EXISTS(
+                SELECT FROM ob_route_attempts a WHERE a.reservation_id=r.id AND a.outcome NOT IN ('failed','retryable')))`, id).Scan(&rejected); err != nil {
+					return err
+				}
+				if !rejected {
+					return fault(409, "awaiting_evidence")
+				}
 			}
 		} else {
 			if state == "reserved" {
@@ -243,14 +256,37 @@ func (s *Store) Settle(ctx context.Context, id string, receipt *Receipt) error {
 				m.Savings = saved
 			}
 		}
+		// A commercial receipt is priced from all observed usage, even when
+		// output exceeded the requested cap. Never debit another open hold.
+		var extraPaid, extraGrant int64
+		if !pilot && next == "settled" && receipt.RetailUnits > amount {
+			shortage := receipt.RetailUnits - amount
+			if trial {
+				extraGrant = min(shortage, available.grant)
+			}
+			extraPaid = min(shortage-extraGrant, available.paid)
+			if extraGrant+extraPaid < shortage {
+				anomaly = "insufficient_available_balance"
+				if err = logDiscrepancy(ctx, tx, id, "insufficient_available_balance", receipt); err != nil {
+					return err
+				}
+			}
+		}
+		if next == "settled" && !pilot {
+			_, err = tx.ExecContext(ctx, `UPDATE ob_route_attempts SET outcome='completed',http_status=200
+             WHERE reservation_id=$1 AND outcome IN ('sending','uncertain')`, id)
+			if err != nil {
+				return err
+			}
+		}
 		fromGrant := min(amount, g)
-		_, err = record(ctx, tx, user, "terminal/"+id, kind, id, delta{p - (amount - fromGrant), g - fromGrant, -p, -g})
+		_, err = record(ctx, tx, user, "terminal/"+id, kind, id, delta{p - (amount - fromGrant) - extraPaid, g - fromGrant - extraGrant, -p, -g})
 		if err != nil {
 			return err
 		}
 		_, err = tx.ExecContext(ctx, `UPDATE ob_reservations SET state=$2,captured_units=$3,receipt_ref=$4,settled_at=now(),
-          input_tokens=$5,output_tokens=$6,cache_read_tokens=$7,cache_creation_tokens=$8,ttft_ms=$9,cache_difference_units=$10,reported_units=$11,evidence_anomaly=COALESCE($12,evidence_anomaly) WHERE id=$1`,
-			id, next, amount, ref, m.Input, m.Output, m.CacheRead, m.CacheCreation, m.TTFT, m.Savings, reported, anomaly)
+          input_tokens=$5,output_tokens=$6,cache_read_tokens=$7,cache_creation_tokens=$8,ttft_ms=$9,cache_difference_units=$10,reported_units=$11,evidence_anomaly=COALESCE($12,evidence_anomaly), additional_units=$13 WHERE id=$1`,
+			id, next, amount+extraPaid+extraGrant, ref, m.Input, m.Output, m.CacheRead, m.CacheCreation, m.TTFT, m.Savings, reported, anomaly, extraPaid+extraGrant)
 		return err
 	})
 	if err == nil && terminalConflict {

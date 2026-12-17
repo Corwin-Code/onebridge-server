@@ -6,6 +6,9 @@ import (
 	"math"
 	"strings"
 	"time"
+
+	"github.com/tidwall/gjson"
+	"github.com/tidwall/sjson"
 )
 
 type wireUsage struct {
@@ -56,6 +59,25 @@ type Meter struct {
 }
 
 func NewMeter(r NativeRequest, start time.Time) *Meter { return &Meter{request: r, start: start} }
+
+// Validate the actual model first. Rewrite only protocol metadata, never
+// text, tool arguments, or other user-generated strings in the payload.
+func (m *Meter) PublicPayload(raw []byte) ([]byte, error) {
+	if m.request.PublicModel == "" || m.request.PublicModel == m.request.Model {
+		return raw, nil
+	}
+	for _, path := range []string{"model", "message.model", "response.model"} {
+		if gjson.GetBytes(raw, path).String() != m.request.Model {
+			continue
+		}
+		var err error
+		raw, err = sjson.SetBytes(raw, path, m.request.PublicModel)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return raw, nil
+}
 func (m *Meter) object(o *meterObject) bool {
 	if o == nil || o.Model != m.request.Model || o.ID == "" || len(o.ID) > 256 || strings.ContainsAny(o.ID, "\r\n") {
 		return false
@@ -160,7 +182,30 @@ func (m *Meter) Receipt() (*Receipt, error) {
 	observed := Metering{Output: u.Output, TTFT: m.ttft}
 	n := Tokens{Uncached: *u.Input, Output: *u.Output, Writes: map[string]int64{}}
 	zero := int64(0)
-	if m.request.Protocol == "responses" {
+	if m.request.Rules.CatalogVersion > 0 {
+		read, write, err := u.cacheUsage()
+		if err != nil {
+			return nil, err
+		}
+		observed.CacheRead, observed.CacheCreation = &read, &write
+		n.Read = read
+		if write > 0 {
+			n.Writes["5m"] = write
+		} // Same published write price for both TTLs.
+		if m.request.Protocol == "responses" {
+			if read > n.Uncached || write > n.Uncached-read {
+				return nil, missing
+			}
+			n.Uncached -= read + write
+			observed.Input = u.Input
+		} else {
+			if n.Uncached > math.MaxInt64-read || n.Uncached+read > math.MaxInt64-write {
+				return nil, missing
+			}
+			total := n.Uncached + read + write
+			observed.Input = &total
+		}
+	} else if m.request.Protocol == "responses" {
 		// The private Responses contract has no independent cache-write
 		// tariff. Never silently count an explicit write as a zero.
 		nonzero := func(n *int64) bool { return n != nil && *n != 0 }
@@ -291,4 +336,44 @@ func queueMetadata(event map[string]json.RawMessage) bool {
 		}
 	}
 	return true
+}
+
+// Accept optional cache counters. Several providers echo the same quantity
+// under multiple names. Conflicting aliases cannot produce a reliable debit.
+func (u wireUsage) cacheUsage() (int64, int64, error) {
+	var read, write *int64
+	valid := func(dst **int64, x *int64) bool {
+		if x == nil {
+			return true
+		}
+		if *x < 0 || (*dst != nil && **dst != *x) {
+			return false
+		}
+		*dst = x
+		return true
+	}
+	invalid := errors.New("invalid cache usage")
+	if !valid(&read, u.Read) || !valid(&write, u.Creation) || !valid(&write, u.CacheWrite) || !valid(&write, u.WriteInput) || !valid(&write, u.Created) {
+		return 0, 0, invalid
+	}
+	if d := u.Details; d != nil && (!valid(&read, d.Cached) || !valid(&write, d.Written) || !valid(&write, d.Created)) {
+		return 0, 0, invalid
+	}
+	value := func(x *int64) int64 {
+		if x == nil {
+			return 0
+		}
+		return *x
+	}
+	if d := u.Writes; d != nil && (d.Short != nil || d.Long != nil) {
+		a, b := value(d.Short), value(d.Long)
+		if a < 0 || b < 0 || a > math.MaxInt64-b {
+			return 0, 0, invalid
+		}
+		total := a + b
+		if !valid(&write, &total) {
+			return 0, 0, invalid
+		}
+	}
+	return value(read), value(write), nil
 }

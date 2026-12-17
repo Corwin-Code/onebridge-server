@@ -271,15 +271,10 @@ function renderKeys() {
 let page = 0,
   family = 'all';
 
-function modelFamily(id) {
-  const name = id.toLowerCase().split('/').pop();
-  if (name.startsWith('claude')) return 'Claude';
-  if (/^(gpt|codex|chatgpt|o[1-9](?:-|$))/.test(name)) return 'OpenAI / Codex';
-  if (name.startsWith('deepseek')) return 'DeepSeek';
-  if (name.startsWith('gemini')) return 'Gemini';
-  if (name.startsWith('grok')) return 'Grok';
-  return label('其他', 'Other');
-}
+window.addEventListener('onebridge-pricing',({detail})=>{
+  state.catalog=detail;
+  if(state.userTab==='pricing')pricing();
+});
 
 function pricing() {
   const catalog = state.catalog;
@@ -294,16 +289,24 @@ function pricing() {
     $('console-pricing-body').replaceChildren();
     $('price-pages').hidden = true;
     empty.textContent = catalog === null ? label('价目暂时无法加载，请刷新重试。', 'Prices could not be loaded. Refresh to retry.') :
-      catalog ? label('暂无已开放模型', 'No models available yet') : label('正在获取价目…', 'Loading prices…');
+      catalog ? label('精选模型接入中', 'Selected models coming soon') : label('正在获取价目…', 'Loading prices…');
+    if(catalog!==undefined){
+      const title=document.createElement('span'),link=document.createElement('button');
+      title.textContent=empty.textContent;
+      link.type='button';link.dataset.catalogChat='';
+      link.className='text-[#0F766E] font-semibold';
+      link.textContent=label('在线咨询','Live chat');
+      empty.replaceChildren(title,link);
+    }
     return;
   }
-  const series = new Set(rows.map(m => modelFamily(m.model_id)));
+  const series = new Set(rows.map(m => m.family));
   if (!series.has(family)) family = 'all';
-  const options = ['all', 'Claude', 'OpenAI / Codex', 'DeepSeek', ...series];
+  const options = ['all', ...series];
   $('price-filters').innerHTML = [...new Set(options)].filter(x => x === 'all' || series.has(x)).map(x =>
-    `<button type="button" data-price-filter="${x}" class="price-filter-btn px-3.5 py-1.5 rounded-xl border text-xs font-medium ${x===family?'bg-[#141413] text-white border-[#141413]':'bg-white border-[#E5E3DC] text-[#5A5954] hover:bg-[#FAF9F5]'}">${x==='all'?label('全部模型','All models'):x}</button>`
+    `<button type="button" data-price-filter="${esc(x)}" class="price-filter-btn px-3.5 py-1.5 rounded-xl border text-xs font-medium ${x===family?'bg-[#141413] text-white border-[#141413]':'bg-white border-[#E5E3DC] text-[#5A5954] hover:bg-[#FAF9F5]'}">${x==='all'?label('全部模型','All models'):esc(x)}</button>`
     ).join('');
-  const visible = rows.filter(m => family === 'all' || modelFamily(m.model_id) === family),
+  const visible = rows.filter(m => family === 'all' || m.family === family),
     size = 6;
   const total = Math.ceil(visible.length / size);
   page = Math.max(0, Math.min(page, total - 1));
@@ -313,11 +316,13 @@ function pricing() {
   }
   $('console-pricing-body').innerHTML = visible.slice(page * size, (page + 1) * size).map(m => `
   <tr class="hover:bg-[#FAF9F5]/80">
-    <td class="py-3.5 pr-3 font-medium text-[#141413] break-words">${esc(m.model_id)}</td>
-    <td class="py-3.5 px-3 text-xs text-[#6E6D68]">${modelFamily(m.model_id)}</td>
+    <td class="py-3.5 pr-3 font-medium text-[#141413] break-words">${esc(m.display_name||m.model_id)}</td>
+    <td class="py-3.5 px-3 text-xs text-[#6E6D68]">${esc(m.family)}</td>
     ${price(m.input_price_cny)}${price(m.cache_read_price_cny,true)}${price(m.output_price_cny)}
     <td class="py-3.5 pl-3 text-right text-xs text-[#6E6D68]">${(m.tools||[]).map(k=>tools[k]||esc(k)).join(' · ')}</td>
   </tr>`).join('');
+  const headings=all('#price-table th');
+  for(const td of all('#console-pricing-body td')) td.dataset.label=headings[td.cellIndex].textContent;
   $('price-pages').hidden = total < 2;
   $('price-pages').innerHTML =
     `<button data-page="-1" ${page===0?'disabled':''}>${label('上一页','Previous')}</button>${page+1} / ${total}<button data-page="1" ${page+1>=total?'disabled':''}>${label('下一页','Next')}</button>`;
@@ -423,7 +428,6 @@ function navigate(tab) {
     return;
   }
   renderTab();
-  if (tab === 'pricing') act('refreshPrices');
   window.scrollTo(0, 0);
 }
 
@@ -490,6 +494,7 @@ function render() {
 }
 
 function ingest(data) {
+  document.documentElement.dataset.liveCatalog=String(data.liveCatalog===true && data.role==='user');
   const aliases = {
     ledger: 'billing',
     tariffs: 'pricing',
@@ -507,7 +512,7 @@ function ingest(data) {
     summary: data.summary || {},
     activity: data.activity || {},
     ops: data.ops || {},
-    catalog: data.catalog,
+    catalog: data.liveCatalog ? state.catalog : data.catalog,
     referral: data.referral,
     commission: data.commission,
     redemptions: data.redemptions || [],
@@ -534,6 +539,7 @@ const english = {
   "账户总览": "Overview",
   "设备与密钥": "Devices & keys",
   "公开价目": "Pricing",
+  "刷新价目": "Refresh prices",
   "邀请返佣": "Referrals",
   "服务运行正常": "Service operational",
   "在线": "Online",
@@ -542,7 +548,7 @@ const english = {
   "返回官网 onebridge.site ↗": "Back to onebridge.site ↗",
   "切换至用户端": "Switch to user view",
   "客户咨询会话": "Customer conversations",
-  "价目表管理与发布": "Pricing & publication",
+  "模型与价目管理": "Models & pricing",
   "公告管理": "Announcements",
   "兑换码与优惠码": "Redemptions & coupons",
   "营收与毛利": "Revenue & margin",

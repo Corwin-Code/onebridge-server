@@ -31,6 +31,29 @@ class ContractTests(unittest.TestCase):
                                          format_checker=Draft202012Validator.FORMAT_CHECKER)
         self.assertEqual(validator.is_valid(obj), valid, name)
 
+    def test_model_catalog_contract(self):
+        spec = json.loads((OAS.parents[1] / "model-catalog.openapi.json").read_text(), object_pairs_hook=unique_fields)
+        OpenAPIV31SpecValidator(spec).validate()
+        public = spec["paths"]["/api/v1/public/models"]["get"]
+        self.assertEqual(public["security"], [])
+        stream = spec["paths"]["/api/v1/public/models/events"]["get"]
+        self.assertEqual(stream["security"], [])
+        self.assertIn("text/event-stream", stream["responses"]["200"]["content"])
+        for status in ("200", "304"):
+            headers = public["responses"][status]["headers"]
+            self.assertEqual(headers["Cache-Control"]["schema"]["const"], "no-cache")
+            self.assertTrue(headers["ETag"]["required"])
+        self.assertNotIn("content", public["responses"]["304"])
+        validator = Draft202012Validator({"components": spec["components"], "$ref": "#/components/schemas/PublicCatalog"})
+        model = dict(model_id="demo", display_name="Demo", family="Examples", sort_order=1,
+                     protocol="responses", tools=["codex_cli"], input_price_cny="1.00",
+                     cache_read_price_cny="0.10", output_price_cny="2.00", cache_write_price_cny="0.00")
+        page = dict(catalog_version=1, currency="CNY", per_tokens=1000000, items=[model])
+        validator.validate(page)
+        validator.validate({**page, "items": []})
+        for field in ("routes", "cost_cny", "upstream_model", "account_id", "group_id"):
+            self.assertFalse(validator.is_valid({**page, "items": [{**model, field: "private"}]}))
+
     def test_commercial_console_contract(self):
         spec = json.loads((OAS.parents[1] / "console-operations.openapi.json").read_text(), object_pairs_hook=unique_fields)
         OpenAPIV31SpecValidator(spec).validate()

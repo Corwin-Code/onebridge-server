@@ -91,10 +91,9 @@ func TestPrivateAuthorizedOutput(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, "999969800", summary.Available)
 			require.Equal(t, "0", summary.Held)
-			public, err := s.WebsiteCatalog(ctx)
+			public, err := s.PublicCatalog(ctx)
 			require.NoError(t, err)
 			require.Empty(t, public.Items)
-			require.Len(t, public.Reference.Items, 50)
 		})
 	}
 }

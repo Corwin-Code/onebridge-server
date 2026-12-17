@@ -91,10 +91,16 @@ try {
   const showPreview=()=>page.locator('#desktop').evaluate(el=>el.scrollIntoView({block:'start',behavior:'instant'}));
   await showPreview();
   await windowView.locator('[data-tab=billing]').click();
-  await windowView.locator('[data-request]').getByText('¥0.0085',{exact:true}).waitFor();
+  const published=await page.evaluate(async()=>{const r=await fetch('/api/v1/public/models',{cache:'no-cache'});return (await r.json()).data.items;});
+  if(published.length){
+    const p=published[0];
+    const fee=(800*Number(p.input_price_cny)+2400*Number(p.cache_read_price_cny)+350*Number(p.output_price_cny))/1e6;
+    const charge=windowView.locator('[data-request] strong');
+    await charge.waitFor();
+    assert.equal(await charge.innerText(),'¥'+fee.toFixed(4));
+  }else await windowView.getByText('Selected models coming soon',{exact:true}).waitFor();
   await windowView.locator('[data-tab=tools]').click();
   await windowView.getByRole('heading',{name:'WorkBuddy'}).waitFor();
-  const published=await page.evaluate(async()=>{const r=await fetch('/api/public/pricing',{cache:'no-store'});return (await r.json()).data.items;});
   const estimates=published.map(p=>[p.model_id,Number(p.input_price_cny),Number(p.cache_read_price_cny)]);
   if(!estimates.length)await eqText('#res-ours','—');
   assert.deepEqual(await page.locator('[data-model]').evaluateAll(nodes=>nodes.map(n=>n.dataset.model)),estimates.map(row=>row[0]));
@@ -106,7 +112,7 @@ try {
       const [v,ratio] = await page.evaluate(()=>["calc-m-slider","calc-c-slider"].map(s=>Number(document.getElementById(s).value)));
       const base=v*rate, cost=v*((1-ratio/100)*rate+ratio/100*read);
       await eqText("#res-official","¥"+base.toFixed(1));await eqText("#res-ours","¥"+cost.toFixed(1));
-      await eqText("#res-saved","¥"+(base-cost).toFixed(1));
+      await eqText("#res-saved","¥"+Math.max(0,base-cost).toFixed(1));
     }
   }
   await press('[data-faq-idx="1"]');
@@ -150,7 +156,8 @@ try {
   await press("#btn-lang-toggle");await press('[data-land-lang="en"]');await eqText("#lang-toggle-label","English");
   await showPreview();
   await windowView.locator('[data-tab=billing]').click();
-  await windowView.locator('[data-request]').waitFor();
+  if(estimates.length)await windowView.locator('[data-request]').waitFor();
+  else await windowView.getByText('Selected models coming soon',{exact:true}).waitFor();
   if(estimates.length)await page.locator('[data-model]').first().click();await press('[data-faq-idx="1"]');
   checked.push("independent bilingual policy routes, original mobile breakpoints and interactions");
   assert.deepEqual(errors,[]);

@@ -17,6 +17,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -311,6 +312,11 @@ func (h *ClientBridgeHandler) StartRecovery() {
 	h.done = make(chan struct{})
 	go func() {
 		defer close(h.done)
+		if h.router != nil {
+			var watcher sync.WaitGroup
+			watcher.Go(func() { h.router.cache.WatchCatalog(ctx, h.store.CatalogPublished) })
+			defer watcher.Wait()
+		}
 		ticker := time.NewTicker(2 * time.Second)
 		defer ticker.Stop()
 		for {

@@ -13,7 +13,7 @@ const operatorUI = (() => {
       }, 15000);
       pending.set(call, response => {
         clearTimeout(timeout);
-        response.ok ? done(response.value) : fail(Error('Operation failed'));
+        response.ok ? done(response.value) : fail(Object.assign(Error('Operation failed'), {reason:response.reason}));
       });
       send('manage', {action, call, ...fields});
     });
@@ -79,7 +79,7 @@ const operatorUI = (() => {
     }
     const ctx = {root, signal, q, t, api, notify, failure, alive, pills};
     if (tab === 'chats') conversations(ctx);
-    else if (tab === 'prices') prices(ctx);
+    else if (tab === 'prices') operatorModels(ctx);
     else if (tab === 'profit') revenue(ctx,state.ops);
     else operatorCommerce(ctx,tab);
   }
@@ -243,106 +243,6 @@ const operatorUI = (() => {
       void submit('reply',operation);
     };
     void sync();
-  }
-
-  function prices({root,q,t,api,notify,alive,failure,pills}) {
-    const table = q('#admin-pricing-tbody'), search = q('#price-search-input');
-    const recalc = q('#a-recalc-2x'), publish = q('#a-publish-price');
-    const fields = ['input_price_cny','cache_read_price_cny','output_price_cny'];
-    const labels = [t('输入','Input'),t('缓存读取','Cache read'),t('输出','Output')];
-    const changes = new Map();
-    let draft, filter = 'all', busy = false;
-    function edit(row) {
-      if (!changes.has(row.model_id)) changes.set(row.model_id, {
-        model_id: row.model_id, is_public:row.is_public, ...Object.fromEntries(fields.map(k => [k,row[k] ?? '']))
-      });
-      publish.disabled = busy;
-      return changes.get(row.model_id);
-    }
-    function draw() {
-      if (!draft || !alive()) return;
-      const keyword = search.value.trim().toLowerCase();
-      const open = draft.items.filter(row => (changes.get(row.model_id) || row).is_public).length;
-      const counts = {all:draft.items.length,open,hidden:draft.items.length-open};
-      for (const b of root.querySelectorAll('[data-pfilter]')) {
-        const k = b.dataset.pfilter;
-        b.textContent = ({all:t('全部','All'),open:t('已开放','Public'),hidden:t('未开放','Hidden')})[k] + ' (' + counts[k] + ')';
-      }
-      const rows = draft.items.filter(row => {
-        const value = changes.get(row.model_id) || row;
-        return (filter === 'all' || (filter === 'open') === value.is_public) &&
-          [row.model_id,modelFamily(row.model_id)].some(x => x.toLowerCase().includes(keyword));
-      });
-      table.innerHTML = rows.map((row,i) => {
-        const v = changes.get(row.model_id) || row;
-        const missing = t(q('#view-admin-pricing').dataset.missing,'Not configured');
-        return `<tr data-row="${i}" class="hover:bg-[#FAF9F5]/80">
-          <td class="py-3 pr-3 font-medium text-[#141413] break-words">${esc(row.model_id)}</td>
-          <td class="py-3 px-3 text-xs text-[#6E6D68]">${esc(modelFamily(row.model_id))}</td>
-          <td class="py-3 px-3 text-right font-mono-num text-xs text-[#8A8882]">${row.mean_input_cny == null ? missing : '¥'+Number(row.mean_input_cny).toFixed(2)}</td>
-          ${fields.map((k,j) => `<td class="py-3 px-3 text-right"><input aria-label="${esc(row.model_id)} ${labels[j]}" data-field="${k}" type="number" step="0.01" min="0" required value="${esc(v[k] ?? '')}" class="w-24 text-right font-mono-num text-xs border border-[#DFDDD4] rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-[#0F766E]"></td>`).join('')}
-          <td class="py-3 pl-3 text-right"><div class="inline-flex items-center gap-2 whitespace-nowrap">
-            <span class="text-xs ${v.is_public ? 'text-[#0F766E] font-medium' : 'text-[#8A8882]'}">${v.is_public ? t('已开放','Public') : t('未开放','Hidden')}</span>
-            <button type="button" role="switch" aria-checked="${v.is_public}" class="ob-switch" aria-label="${esc(row.model_id)} ${t('切换开放状态','Change visibility')}"><span class="ob-switch-thumb"></span></button>
-          </div></td></tr>`;
-      }).join('') || `<tr><td colspan="7" class="py-10 text-center text-xs text-[#8A8882]">${t('暂无符合条件的记录','No matching models')}</td></tr>`;
-      const rowAt = el => rows[el.closest('tr').dataset.row];
-      table.oninput = e => {
-        const input = e.target;
-        if (input.dataset.field) edit(rowAt(input))[input.dataset.field] = input.value;
-      };
-      table.onclick = e => {
-        const toggle = e.target.closest('[role=switch]');
-        if (!toggle || busy) return;
-        const row = edit(rowAt(toggle));
-        row.is_public = !row.is_public;
-        draw();
-      };
-      for (const c of table.querySelectorAll('input,button')) c.disabled = busy;
-      recalc.disabled = busy;
-      publish.disabled = busy;
-    }
-    search.oninput = draw;
-    pills('data-pfilter',value => {filter=value;draw();});
-    async function update(action) {
-      if (busy) return;
-      busy = true;
-      draw();
-      try {
-        if (action === 'publish') {
-          const edits = [...changes.values()];
-          if (!edits.length) {
-            notify(t('当前价目没有变更。','No changes to publish.'));
-            return;
-          }
-          if (edits.some(v => fields.some(k => !/^(0|[1-9]\d{0,9})(\.\d{1,2})?$/.test(v[k])))) {
-            notify(t('请为修改的模型填写三项单价，最多两位小数。','Enter all three prices with up to two decimals.'));
-            return;
-          }
-          await api('publish',{publication:{expected_version:draft.pricing_version,changes:edits}});
-          changes.clear();
-          notify(t('官网价目已发布。','Prices published.'));
-        }
-        const latest = await api('prices');
-        if (!alive()) return;
-        if (action === 'recalc') {
-          if (latest.pricing_version !== draft.pricing_version) {
-            notify(t('价格已更新，请重新打开价目表核对。','Prices changed. Reopen pricing to review.'));
-            return;
-          }
-          for (const row of latest.items) {
-            const values = [row.suggested_input,row.suggested_cache_read,row.suggested_output];
-            if (values.every(x => x != null)) Object.assign(edit(row),Object.fromEntries(fields.map((k,i) => [k,values[i]])));
-          }
-          notify(t('已重算报价完整的模型。','Recalculated models with complete quotes.'));
-        }
-        draft = latest;
-      } catch { failure(); }
-      finally { busy = false; draw(); }
-    }
-    recalc.onclick = () => update('recalc');
-    publish.onclick = () => update('publish');
-    void update('load');
   }
 
   function revenue({q,signal,t},ops) {

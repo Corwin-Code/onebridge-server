@@ -346,7 +346,11 @@
         <!-- Calculator Card -->
         <div class="claude-card lift-card reveal-on-scroll rounded-3xl p-8 sm:p-11 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
           <div class="lg:col-span-6 space-y-7">
-            <div id="estimate-models" class="flex flex-wrap items-center gap-2.5" role="group" aria-label="Model selector"></div>
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div id="estimate-models" class="flex flex-wrap items-center gap-2.5" role="group" aria-label="Model selector"></div>
+              <button type="button" data-refresh-catalog class="text-xs font-semibold text-tealcta-700" data-zh="刷新价目" data-en="Refresh prices">刷新价目</button>
+            </div>
+            <p id="estimate-prices" class="text-sm text-charcoal-700" hidden></p>
 
             <div class="space-y-3">
               <div class="flex justify-between items-center text-[15px]">
@@ -370,7 +374,7 @@
               </div>
             </div>
 
-            <p class="text-[13.5px] text-charcoal-400 leading-[1.8]" data-i18n="calc.note">按首档或标准时段估算输入和缓存读取。输出、缓存写入和其他档位另计。实际费用以账号生效的价目为准。</p>
+            <p class="text-[13.5px] text-charcoal-400 leading-[1.8]" data-i18n="calc.note">按当前公开价目估算输入和缓存读取费用。输出和缓存写入另计，实际费用以账单为准。</p>
           </div>
 
           <div class="lg:col-span-6 grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -593,7 +597,7 @@
         'pricing.subtitle': "按人民币查看 OneBridge 官方价目表。调整输入量和缓存命中率，可估算相同输入在两种情况下的费用。",
         'calc.tokensLabel': '每月预估输入 Token 量',
         'calc.cacheLabel': '缓存命中率',
-        'calc.note': "按首档或标准时段估算输入和缓存读取。输出、缓存写入和其他档位另计。实际费用以账号生效的价目为准。",
+        'calc.note': "按当前公开价目估算输入和缓存读取费用。输出和缓存写入另计，实际费用以账单为准。",
         'calc.official': "未命中缓存",
         'calc.perMonth': '/ 月（人民币）',
         'calc.ours': "计入缓存读取",
@@ -754,7 +758,7 @@
         'pricing.subtitle': "View the OneBridge price list in CNY. Adjust input volume and cache hits to compare costs.",
         'calc.tokensLabel': 'Estimated Monthly Input Tokens',
         'calc.cacheLabel': 'Cache hit rate',
-        'calc.note': "Estimates use the first tier or standard hours for input and cache reads. Output, cache writes and other tiers are priced separately. Check your console for the rate on your account.",
+        'calc.note': "Estimates use current input and cache read rates. Output and cache writes are billed separately.",
         'calc.official': "Without cache",
         'calc.perMonth': '/ month (CNY equiv.)',
         'calc.ours': "With cache reads",
@@ -945,7 +949,7 @@
         style.textContent = '#desktop-window main{min-height:max(420px,var(--preview-panel-height,0px))}';
         doc.head.append(style);
         let lastWidth, lastLanguage;
-        const show = (tab, lang) => doc.dispatchEvent(new CustomEvent('onebridge-preview-view', {detail:{tab,lang}}));
+        const show = (tab, lang) => doc.dispatchEvent(new CustomEvent('onebridge-preview-view', {detail:{tab,lang,model:modelRates.find(m=>m.model_id===state.activeModel)}}));
         syncDesktopPreview = (remeasure = false) => {
           const {lang} = state;
           const width = frame.clientWidth;
@@ -978,12 +982,20 @@
       frame.src = '/site-assets/window/index.html?preview=tools&lang=' + state.lang;
     }
 
-    let modelRates = [];
+    let modelRates = [], catalogStatus='loading';
     window.addEventListener("onebridge-pricing", ({detail}) => {
       const group=document.getElementById("estimate-models"); if(!group)return;
-      modelRates=detail.items;state.activeModel=modelRates[0]?.model_id||"";
-      group.replaceChildren(...modelRates.map(row=>{const b=document.createElement("button");b.type="button";b.dataset.model=row.model_id;b.textContent=row.model_id;b.onclick=()=>{state.activeModel=row.model_id;updateCalculator()};return b}));
+      catalogStatus=detail?'ready':'error';
+      modelRates=detail?.items||[];
+      if(!modelRates.some(m=>m.model_id===state.activeModel))state.activeModel=modelRates[0]?.model_id||"";
+      group.replaceChildren(...modelRates.map(row=>{
+        const b=document.createElement("button");
+        b.type="button";b.dataset.model=row.model_id;b.textContent=row.display_name||row.model_id;
+        b.onclick=()=>{state.activeModel=row.model_id;updateCalculator();syncDesktopPreview?.(true);};
+        return b;
+      }));
       updateCalculator();
+      syncDesktopPreview?.(true);
     });
     function updateCalculator() {
       const mSlider = document.getElementById('calc-m-slider');
@@ -996,10 +1008,25 @@
 
       const price=modelRates.find(model=>model.model_id===state.activeModel);
       if(!price){
-        document.getElementById('estimate-models').textContent=state.lang==='zh'?'暂无已开放模型':'No models published yet';
+        const group=document.getElementById('estimate-models'),zh=state.lang==='zh';
+        const title=document.createElement('span');
+        title.textContent=catalogStatus==='ready'?(zh?'精选模型接入中':'Selected models coming soon'):
+          catalogStatus==='error'?(zh?'价目暂时无法加载':'Prices unavailable'):(zh?'正在加载价目…':'Loading prices…');
+        const chat=document.createElement('button');
+        chat.type='button';chat.dataset.catalogChat='';chat.className='text-tealcta-700 font-semibold';
+        chat.textContent=zh?'在线咨询':'Live chat';
+        group.replaceChildren(title,chat);
+        document.getElementById('estimate-prices').hidden=true;
+        mSlider.disabled=cSlider.disabled=true;
         for(const id of ['res-official','res-ours','res-saved'])document.getElementById(id).textContent='—';
         return;
       }
+      mSlider.disabled=cSlider.disabled=false;
+      const line=document.getElementById('estimate-prices');
+      line.hidden=false;
+      line.textContent=(state.lang==='zh'?['输入','缓存读取','输出']:['Input','Cache read','Output'])
+        .map((name,i)=>name+' ¥'+[price.input_price_cny,price.cache_read_price_cny,price.output_price_cny][i]).join(' · ')+
+        (state.lang==='zh'?' / 百万 Token':' / 1M tokens');
       const band={input:Number(price.input_price_cny),read:Number(price.cache_read_price_cny)};
       document.querySelectorAll('[data-model]').forEach(btn => {
         const isAct = btn.getAttribute('data-model') === state.activeModel;
@@ -1148,13 +1175,6 @@
         try { localStorage.setItem('ob_landing_lang', state.lang); } catch (_) {}
         setLanguageMenu(false);
         applyTranslations();
-      });
-    });
-
-    document.querySelectorAll('[data-model]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        state.activeModel = btn.getAttribute('data-model');
-        updateCalculator();
       });
     });
 

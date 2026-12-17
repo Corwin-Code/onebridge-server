@@ -35,9 +35,8 @@ func TestPrivateSnapshotIsolation(t *testing.T) {
 	p := pilotFixture(t, s)
 	exec := func(q string) { t.Helper(); _, e := s.db.Exec(q); require.NoError(t, e) }
 	site := func() {
-		page, err := s.WebsiteCatalog(ctx)
+		page, err := s.PublicCatalog(ctx)
 		require.NoError(t, err)
-		require.Len(t, page.Reference.Items, 50)
 		require.Empty(t, page.Items)
 		for _, id := range []int64{0, 1, 2} {
 			routes, err := s.Routes(ctx, id)

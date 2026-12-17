@@ -99,31 +99,9 @@ func (h *ClientBridgeHandler) SupportReopen(c *gin.Context) {
 }
 
 func (h *ClientBridgeHandler) Catalog(c *gin.Context) {
-	if c.Query("view") == "website" {
-		page, e := h.store.WebsiteCatalog(c.Request.Context())
-		portalReply(c, page, e)
-		return
-	}
 	page, e := h.store.PublicCatalog(c.Request.Context())
 	portalReply(c, page, e)
 }
-func (h *ClientBridgeHandler) CatalogDraft(c *gin.Context) {
-	page, e := h.store.AdminCatalog(c.Request.Context())
-	portalReply(c, page, e)
-}
-func (h *ClientBridgeHandler) CatalogPublish(c *gin.Context) {
-	user, ok := bridgeUser(c)
-	if !ok {
-		return
-	}
-	var in clientbridge.PricePublication
-	if !decodePricePublication(c, &in) {
-		return
-	}
-	v, e := h.store.PublishCatalog(c.Request.Context(), user, in)
-	portalReply(c, gin.H{"pricing_version": v}, e)
-}
-
 func decodePricePublication(c *gin.Context, out any) bool {
 	d := json.NewDecoder(http.MaxBytesReader(c.Writer, c.Request.Body, 256<<10))
 	d.DisallowUnknownFields()

@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"testing"
@@ -303,7 +304,18 @@ func TestOpenAIWSHTTPBridgeSharedItemsCountedOnceForLargeFrame(t *testing.T) {
 	}))
 	defer wsServer.Close()
 
-	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	// Race instrumentation scans the 40 MiB frame on both the initial turn
+	// and replay. Allow time for both scans while retaining the same memory bounds.
+	timeout := 30 * time.Second
+	if build, ok := debug.ReadBuildInfo(); ok {
+		for _, setting := range build.Settings {
+			if setting.Key == "-race" && setting.Value == "true" {
+				timeout = 2 * time.Minute
+				break
+			}
+		}
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), timeout)
 	defer cancel()
 	client, _, err := coderws.Dial(ctx, "ws"+strings.TrimPrefix(wsServer.URL, "http"), nil)
 	require.NoError(t, err)

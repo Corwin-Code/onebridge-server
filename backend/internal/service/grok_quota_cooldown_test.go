@@ -45,6 +45,12 @@ func TestGrokQuotaQueryRemainsAvailableWhileSchedulingIsPaused(t *testing.T) {
 				require.Equal(t, http.MethodGet, req.Method)
 				require.Equal(t, "/v1/billing", req.URL.Path)
 			}
+			// The in-memory repository shares account.Extra with the background
+			// catalog writer. Wait for it to finish before reading this account.
+			require.Eventually(t, func() bool {
+				_, syncing := grokObservedModelsFlight.Load(account.ID)
+				return !syncing
+			}, time.Second, time.Millisecond)
 			// Observing quota must not resume model traffic or alter cooldowns.
 			require.False(t, account.IsSchedulable())
 			_, err = provider.GetAccessToken(context.Background(), account)

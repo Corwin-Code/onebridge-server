@@ -1,4 +1,4 @@
-import exampleReceipt from './session-example.js';
+import sample from './session-example.js';
 
     function buildLogoSvg(size) {
       return `
@@ -97,6 +97,57 @@ import exampleReceipt from './session-example.js';
     }
     const state = {lang:'zh',mode:'simple',tab:'tools',snapshot:{local:{},routes:[],bindings:[],recent:[],providers:[],extensions:[]}};
     let port;
+    const choices=new Map();
+    function candidates(tool) {
+      return (state.catalog?.items||[]).filter(m=>m.tools.includes(tool));
+    }
+    function selected(tool) {
+      const rows=candidates(tool);
+      return rows.find(m=>m.model_id===choices.get(tool)) || rows[0];
+    }
+    function catalogView() {
+      const zh=state.lang==='zh',rows=state.catalog?.items||[];
+      const intro=rows.length ? (zh?'模型与单价 · ¥ / 百万 Token':'Models · ¥ / 1M tokens') :
+        state.catalog ? (zh?'精选模型接入中':'Selected models coming soon') :
+        state.catalog===null ? (zh?'价目暂时无法加载':'Prices unavailable') : (zh?'正在加载价目…':'Loading prices…');
+      return `<section class="public-models">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h3 class="font-bold text-sm text-charcoal-950">${intro}</h3>
+          <div class="flex gap-3">
+          ${!rows.length?`<button type="button" id="d-catalog-chat">${zh?'在线咨询':'Live chat'}</button>`:''}
+          <button id="d-refresh-models" type="button">${zh?'刷新价目':'Refresh prices'}</button>
+          </div>
+        </div>
+        ${rows.length?`<div class="public-rate-list">${rows.map(row=>`<div data-model-id="${text(row.model_id)}">
+          <div><strong>${text(row.display_name)}</strong><small>${row.tools.map(tool=>text(toolNames[tool])).join(' · ')}</small></div>
+          <div class="public-rates">${(zh?['输入','缓存读取','输出']:['Input','Cache read','Output']).map((name,i)=>`<span><small>${name}</small>¥${text([row.input_price_cny,row.cache_read_price_cny,row.output_price_cny][i])}</span>`).join('')}</div>
+          </div>`).join('')}</div>`:''}
+      </section>`;
+    }
+    function picker(tool) {
+      if(preview)return '';
+      const rows=candidates(tool);
+      const zh=state.lang==='zh';
+      if(!rows.length)return `<span class="text-xs text-charcoal-500">${zh?'暂无可选模型':'No models yet'}</span>`;
+      return `<div class="model-pills" role="group" aria-label="${text(toolNames[tool])}">
+        ${rows.map(m=>`<button type="button" data-tool-model="${tool}" data-choice="${text(m.model_id)}" aria-pressed="${m===selected(tool)}">${text(m.display_name)}</button>`).join('')}
+        </div>`;
+    }
+    function acceptCatalog(data){
+      state.catalog=data;
+      for(const tool of choices.keys())if(!candidates(tool).some(m=>m.model_id===choices.get(tool)))choices.delete(tool);
+      closeModal();
+    }
+    function previewReceipt(model){
+      if(!model)return [];
+      const counts=[sample.input_tokens-sample.cache_read_tokens,sample.cache_read_tokens,sample.output_tokens];
+      const components=[model.input_price_cny,model.cache_read_price_cny,model.output_price_cny].map((price,i)=>{
+        const [whole,part='']=price.split('.');
+        return BigInt(counts[i])*BigInt(whole+part.padEnd(2,'0'));
+      });
+      return [{...sample,tool:model.tools[0],model:model.display_name,
+        component_units:components.map(String),charged_units:String(components.reduce((a,b)=>a+b,0n))}];
+    }
     const params = new URLSearchParams(location.search);
     const preview = params.has('preview');
     if (preview) {
@@ -105,11 +156,11 @@ import exampleReceipt from './session-example.js';
       state.tab = params.get('preview') === 'billing' ? 'billing' : 'tools';
       state.snapshot.available = '12840000000';
       state.snapshot.savings = '2410000000';
-      state.snapshot.recent = [exampleReceipt];
-      state.receiptSource = exampleReceipt.source;
       document.addEventListener('onebridge-preview-view', ({detail}) => {
         if (!detail || !['tools','billing'].includes(detail.tab) || !['zh','en'].includes(detail.lang)) return;
-        if (state.tab === detail.tab && state.lang === detail.lang) return;
+        if (state.tab === detail.tab && state.lang === detail.lang && state.previewModel===detail.model) return;
+        state.previewModel=detail.model;
+        state.snapshot.recent=previewReceipt(detail.model);
         state.tab = detail.tab;
         state.lang = detail.lang;
         render();
@@ -205,9 +256,10 @@ import exampleReceipt from './session-example.js';
               </div>
               <button id="d-enable-all" type="button" class="shrink-0 px-5 py-2.5 rounded-xl btn-primary text-xs font-semibold">${Object.keys(toolNames).every(isManaged) ? d.enabledAll : d.enableAll}</button>
             </div>
+            ${preview?'':catalogView()}
             <div class="grid grid-cols-1 md:grid-cols-3 gap-2 sm:gap-4">
               <article class="claude-card lift-card min-w-0 rounded-2xl p-3 ${preview ? 'lg:p-4' : 'sm:p-5'} flex flex-col justify-between gap-4 md:grid md:grid-rows-subgrid md:row-span-3 md:justify-stretch">
-                ${toolHeader('claude_code', d.claudeSub)}
+                <div>${toolHeader('claude_code', d.claudeSub)}${picker('claude_code')}</div>
                 <div data-config-path class="claude-well rounded-xl px-2 py-2 min-w-0 font-mono text-[11px] text-charcoal-700 whitespace-nowrap overflow-x-auto">~/.claude/settings.json</div>
                 <div class="flex items-center justify-between pt-2 border-t border-cream-100">
                   <button id="d-cfg-claude" type="button" class="text-xs font-medium text-charcoal-500 hover:text-charcoal-950">${d.cfgBtn}</button>
@@ -215,7 +267,7 @@ import exampleReceipt from './session-example.js';
                 </div>
               </article>
               <article class="claude-card lift-card min-w-0 rounded-2xl p-3 ${preview ? 'lg:p-4' : 'sm:p-5'} flex flex-col justify-between gap-4 md:grid md:grid-rows-subgrid md:row-span-3 md:justify-stretch">
-                ${toolHeader('codex_cli', d.codexSub)}
+                <div>${toolHeader('codex_cli', d.codexSub)}${picker('codex_cli')}</div>
                 <div data-config-path class="claude-well rounded-xl px-2 py-2 min-w-0 font-mono text-[11px] text-charcoal-700 whitespace-nowrap overflow-x-auto">~/.codex/config.toml</div>
                 <div class="flex items-center justify-between pt-2 border-t border-cream-100">
                   <button id="d-cfg-codex" type="button" class="text-xs font-medium text-charcoal-500 hover:text-charcoal-950">${d.cfgBtn}</button>
@@ -223,7 +275,7 @@ import exampleReceipt from './session-example.js';
                 </div>
               </article>
               <article class="claude-card lift-card min-w-0 rounded-2xl p-3 ${preview ? 'lg:p-4' : 'sm:p-5'} flex flex-col justify-between gap-4 md:grid md:grid-rows-subgrid md:row-span-3 md:justify-stretch">
-                ${toolHeader('workbuddy', d.wbSub)}
+                <div>${toolHeader('workbuddy', d.wbSub)}${picker('workbuddy')}</div>
                 <div data-config-path class="claude-well rounded-xl px-2 py-2 min-w-0 font-mono text-[11px] text-charcoal-700 whitespace-nowrap overflow-x-auto">~/.workbuddy/models.json</div>
                 <div class="flex items-center justify-between pt-2 border-t border-cream-100">
                   <button id="d-cfg-wb" type="button" class="text-xs font-medium text-charcoal-500 hover:text-charcoal-950">${d.cfgBtn}</button>
@@ -265,9 +317,10 @@ import exampleReceipt from './session-example.js';
               <div class="claude-well rounded-2xl p-5"><div class="text-xs text-charcoal-500">${d.avail}</div><div class="text-2xl font-extrabold font-mono text-charcoal-950 mt-1 tabular-nums">${money(state.snapshot.available)}</div></div>
               <div class="claude-well rounded-2xl p-5"><div class="text-xs text-charcoal-500">${preview ? d.savings : d.frozen}</div><div class="text-2xl font-extrabold font-mono text-charcoal-950 mt-1 tabular-nums">${money(preview ? state.snapshot.savings : state.snapshot.held)}</div></div>
             </div>
+            ${preview?'':catalogView()}
             <div class="space-y-2.5">
-              ${preview ? '<p class="text-xs text-charcoal-500">'+(state.receiptSource === 'settled' ? (state.lang==='zh'?'已结算开发会话 · 人民币元':'Settled development session · CNY') : state.receiptSource === 'illustration' ? (state.lang==='zh'?'代码审查 · 人民币元':'Code review · CNY') : (state.lang==='zh'?'暂无用量明细':'Usage details unavailable'))+'</p>' : ''}
-              ${state.snapshot.recent.map(requestRow).join('')}
+              ${preview && state.snapshot.recent.length ? '<p class="text-xs text-charcoal-500">'+(state.lang==='zh'?'代码审查 · 人民币元':'Code review · CNY')+'</p>' : ''}
+              ${preview && !state.snapshot.recent.length ? '<div class="claude-well rounded-xl p-5 text-sm">'+(state.lang==='zh'?'精选模型接入中':'Selected models coming soon')+'</div>' : state.snapshot.recent.map(requestRow).join('')}
             </div>
           </div>`;
       } else if (state.tab === 'devices') {
@@ -359,15 +412,23 @@ import exampleReceipt from './session-example.js';
         state.tab=b.dataset.tab;
         render();
       });
+      on('d-refresh-models',()=>action('refreshModels'));
+      on('d-catalog-chat',()=>action('support'));
+      on('d-enable-all',()=>action('connect',{models:Object.fromEntries(Object.keys(toolNames).map(t=>[t,selected(t)?.model_id]))}));
+      const connect=win.querySelector('#d-enable-all');
+      if(connect&&!preview)connect.disabled=!state.catalog?.items.length;
+      for(const b of win.querySelectorAll('[data-tool-model]'))b.onclick=()=>{
+        choices.set(b.dataset.toolModel,b.dataset.choice);
+        for(const item of b.parentElement.querySelectorAll('button'))item.setAttribute('aria-pressed',String(item===b));
+      };
       win.querySelectorAll('[data-manage-device]').forEach(b=>b.onclick=()=>action('devices'));
-      for (const [id,name] of Object.entries({'d-enable-all':'connect','d-open-auth':'auth','d-open-web':'web','d-topup-pill':'billing','d-btn-topup':'billing','d-pro-sw':'providers','d-extensions':'extensions','d-manage-devices':'devices'})) on(id,()=>action(name));
+      for (const [id,name] of Object.entries({'d-open-auth':'auth','d-open-web':'web','d-topup-pill':'billing','d-btn-topup':'billing','d-pro-sw':'providers','d-extensions':'extensions','d-manage-devices':'devices'})) on(id,()=>action(name));
       for(const [id,tool] of Object.entries({'d-cfg-claude':'claude_code','d-cfg-codex':'codex_cli','d-cfg-wb':'workbuddy'})) on(id,()=>config(tool));
       document.documentElement.lang=state.lang==='zh'?'zh-CN':'en';
       reportSize();
     }
     function config(tool) {
-      const route=state.snapshot.routes.find(r=>r.tool===tool);
-      const model=route?.model || (state.lang==='zh'?'待选模型':'Selected model');
+      const model=(preview?state.previewModel:selected(tool))?.model_id || (state.lang==='zh'?'待选模型':'Selected model');
       const origin=state.snapshot.origin || 'https://api.onebridge.site';
       const mask='••••••••';
       const examples={
@@ -391,6 +452,7 @@ import exampleReceipt from './session-example.js';
       port?.close();port=e.ports[0];
       port.onmessage=({data})=>{
         if(data.snapshot && !preview) state.snapshot=data.snapshot;
+        if(Object.hasOwn(data,'catalog'))acceptCatalog(data.catalog);
         if(languages.some(l=>l.code===data.lang))state.lang=data.lang;
         if(['simple','pro'].includes(data.mode))state.mode=data.mode;
         if(data.notice)showToast(data.notice);

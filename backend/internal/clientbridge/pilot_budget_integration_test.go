@@ -89,9 +89,8 @@ func TestPrivatePerPostReconciliation(t *testing.T) {
 		require.NoError(t, err)
 		require.Empty(t, routes)
 	}
-	page, e := s.WebsiteCatalog(ctx)
+	page, e := s.PublicCatalog(ctx)
 	require.NoError(t, e)
-	require.Len(t, page.Reference.Items, 50)
 	require.Empty(t, page.Items)
 	denied := c
 	denied.Binding = w.Binding

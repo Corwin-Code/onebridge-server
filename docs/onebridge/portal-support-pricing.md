@@ -1,14 +1,23 @@
 # 官网、网页会话、咨询与价目发布
 
-官网 `/pricing`、控制台公开价目和首页估算器读取同一份发布数据。空目录可从已生效、非独享且具有完整输入、缓存读、输出报价的 Token 线路初始化首版。运营人员提前录入隐藏草稿后，首版需要运营席位在后台手动发布。导入草稿时应在同一事务内先锁定 `ob_catalog_revision`，再写入隐藏行，以便与首版初始化和人工发布协调。无合格线路时官网提供咨询入口。页面按模型系列筛选，对外展示与实际调用资格分别校验。
+官网 `/pricing`、控制台公开价目和首页估算器读取同一份发布数据。空目录保持为空，只有运营人员明确发布才会产生可调用模型。
 
 ## 统一价目表
 
-运营席位在「价目表管理与发布」维护唯一一份公开报价。勾选「对外开放」后，模型还需满足调用条件才能在官网和控制台展示。只有当模型同时具有启用的可售线路和与当前价格版本相符的计费快照时，才允许进入可调用目录。金额不完整的行不能保存。多人并发编辑时先核对当前版本，避免用过期页面覆盖已发布报价。
+迁移 269 保留 `public_pricing_catalog` 中的模型身份和历史发布凭证，软删除缺少计费快照的旧展示行。公开列表要求已发布、存在本版计费快照，且至少一个绑定分组具有可用账号。下架和删除立即停止新请求。同名重建复用身份，清空旧绑定和价格，已经结算的账目按原版本查询。
 
-迁移 266 只将最后一次已审核的公开快照合入 `public_pricing_catalog`，保留既有在售价和不可变历史。未发布的草稿不对外展示。迁移不创建或修改路由、计费快照与账户授权。旧的独立发布接口已移除。发布前后比较公开模型 ID 和三项单价的有序摘要，并单独核对可调用目录。
+[目录接口契约](../../contracts/onebridge/model-catalog.openapi.json)使用人民币元／百万 Token，金额为十进制字符串。输入、缓存读取和输出分别计价，缓存写入默认 ¥0。旧版 `GET /api/public/pricing` 和 `GET /api/v1/onebridge/prices` 继续从同一目录生成。`?view=website` 也只返回可调用项。
 
-官网价目、控制台公开价目和首页估算器统一读取 `GET /api/public/pricing` 的 `items`。两处价目页仅按可调用模型生成系列筛选项。旧版 `?view=website` 仍提供 `reference_prices` 兼容字段，当前页面不使用该字段。采购原始凭证留在私有位置。
+- `GET /api/v1/public/models` 返回 `data.catalog_version` 与 `data.items`，响应带 `Cache-Control: no-cache` 和 `ETag`。复用缓存时发送 `If-None-Match`，未变化返回空体 304。可用账号变化也会改变 ETag。官网、用户控制台和桌面端在启动时拉取，默认每 10 分钟刷新，重新激活时距离上次拉取至少 5 分钟才刷新，也可手动刷新。
+- `GET /api/v1/public/models/events` 是匿名事件流，首次连接和发布版本变化时只发送版本号。接收方发现版本变化后立即重新校验价目。连接中断时保留定时刷新并重连。下架或删除后，网关依据当前发布状态拒绝新调用，在途请求沿用已冻结的价格。
+- 运营席位可从 `GET /api/admin/models` 读取版本与草稿，从 `GET /api/admin/model-route-options` 读取可用分组。`POST /api/admin/models` 新增，`PUT /api/admin/models/{id}` 编辑，`PUT /api/admin/models/{id}/routes` 替换绑定。优先级 1 为主力，其他按数字升序备用。每条映射可记录内部成本，仅运营席位可见。
+- `POST /api/admin/models/publish` 提交 `expected_version`，指定 `model_ids` 时上架选中模型，省略时按草稿状态统一发布。发布在单个事务中生成绑定和价格快照、递增版本并在提交后通知各实例清理内存缓存。版本过期返回 409。`POST /api/admin/models/{id}/unpublish` 与 `DELETE /api/admin/models/{id}` 在查询参数中传入 `expected_version`。
+- 商业请求先冻结余额，按发起时的价格与最终 usage 结算。实际输出超出请求上限时，额外费用最多使用尚未冻结的可用资金，差额留痕，线路继续服务。回执缺失的请求单独保留冻结，其他请求可用剩余余额。独享验证线路仍隔离运行。
+- Redis 按用户、模型和会话绑定分组与账号，优先采用 `prompt_cache_key`，其次采用会话标识，缺省按用户与模型区分。两级绑定每次续期 15 分钟。先在组内更换繁忙账号，分组连续 3 次 5xx、429 或超时后冷却 60 秒。对应配置为 `onebridge.breaker_failures` 和 `onebridge.breaker_cooldown_seconds`。未输出且无副作用的请求允许安全重试，多个发送记录共用一次冻结。冷却结束后已有会话保持原绑定。
+
+离线验收使用独立 PostgreSQL 和 Redis。`.github/workflows/onebridge-contract.yml` 包含空库和升级迁移、目录生命周期、粘性与故障切换、在途改价、钱包与营收回归。网关测试使用合成的本地响应，不向真实模型发送请求。
+
+四端浏览器验收使用 `ONEBRIDGE_MODEL_E2E_DIST` 指向 Vue 构建目录，`ONEBRIDGE_E2E_SITE` 指向官网构建目录，`ONEBRIDGE_E2E_DESKTOP` 指向桌面渲染器构建目录。设置上述变量和临时测试库后，在 `backend` 运行 `go test -race -count=1 -tags=integration ./internal/handler -run '^TestOperatorModelsBrowser$' -v`。可指定 `ONEBRIDGE_E2E_EVIDENCE` 保存截图。Playwright 通过回环地址访问真实管理、价目、版本通知和计费接口，模拟登录外壳、桌面原生通信和模型响应。桌面原生 HTTP 读取、条件请求和通知接收另由 Rust 测试覆盖。
 
 ## 会话与权限
 
@@ -35,8 +44,9 @@
 | `GET /api/public/pricing` | 匿名可读。返回 `pricing_version` 和已开放的 `items`，每个模型只有一行。三类单价是两位小数字符串，单位为人民币元／百万 Token。 |
 | `GET/POST /api/support/messages` | 已登录用户绑定服务端邮箱，访客凭浏览器生成的随机凭据找回对话。数据库只存访客凭据摘要。提交消息使用 `operation_id` 幂等，读取使用 `after` 游标。 |
 | `GET /api/admin/support/sessions` | 运营席位按最近活动读取会话，列表包含未读数和最新消息预览。读写消息、已读、关闭、重新打开分别使用 `/:session/messages`、`/:session/read`、`/:session/close`、`/:session/reopen`。 |
-| `GET /api/admin/pricing` | 运营席位读取候选模型、当前价和建议零售价。缺项保留未知，不能自动重算的字段保留人工输入。 |
-| `POST /api/admin/pricing/publish` | 接收 `expected_version` 与逐模型修改，版本过时返回 `409`。重新载入当前版本后再编辑。 |
+| `GET /api/admin/models` | 运营席位读取可编辑行。`published_model_ids` 来自当前生效快照，`pending_model_ids` 标记有待发布修改的模型。同一模型可能同时出现在两个集合。 |
+| `GET /api/admin/model-route-options` | 返回可绑定分组、协议类型与可用账号数。 |
+| `POST /api/admin/models/publish` | 使用列表的 `catalog_version` 作为 `expected_version`，一次提交所有待发布修改。版本过期返回 `409`，需刷新后重新核对。 |
 
 输入、缓存读取、输出分别按启用分组去重计算。美元采购价按计费版本锁定汇率换算，人民币采购价按面值计算。每项以十进制定点数求均值、乘二，再四舍五入到分。管理员确认价格后，数据库在同一事务写入展示价与发布版本，并为开放且具备可售线路的模型写入实际计费快照，账本继续使用每元一亿单位。冻结、流式结算与历史对账引用各自的不可变计费版本。暂停或隐藏模型保留历史账目。
 
@@ -54,3 +64,17 @@
 2. 用浏览器在 1440×900 与 1280×800 下比较两份已批准原型。以游客、会员和运营席位分别打开双域名页面，核对六列表头、账户菜单、两层页脚和静态状态标签。
 3. 在隔离环境发送一条咨询，确认后台未读、已读、回复、关闭、拒绝向已关闭会话发信和重新打开，记录浏览器实收到达时间。使用至少两条可开通模型，修改一项单价并隐藏另一项，核对公开 API、官网与计费快照。
 4. 生产切换前备份数据库和 Caddyfile，验证候选镜像、HTTPS、OAuth 路由和 `session_id`。对外价目只发布经核价的真实记录。生产验证保留 HTTP 状态、版本、数量和耗时，不保存凭据或会话内容。
+
+## 管理员端验收
+
+「模型与价目管理」在右侧抽屉中编辑。试算使用主力成本，或逐项选取各启用组的最高成本，倍数可在 1.6 至 2.0 间按 0.1 调整，结果按分四舍五入。没有填写的写入成本保留原有写入价。试算后可以手工改价。保存变更后再点击「保存并发布生效」。下架和确认删除立即生效。
+
+`deploy/onebridge-site/console/` 保存源文件。构建后用 `console-assets.py` 核对 `frontend/public/site-assets/` 的离线副本。`portal_operator.html` 由受保护的管理接口提供。控制台内层通过 MessagePort 请求 Vue 宿主调用管理接口。
+
+在隔离的本机测试副本中先构建控制台资产和 Vue 应用。设置 `ONEBRIDGE_TEST_DATABASE_URL` 指向可创建临时 schema 的测试库，`ONEBRIDGE_MODEL_E2E_DIST` 指向 Vue 构建输出的绝对路径。可用 `ONEBRIDGE_E2E_EVIDENCE` 指定临时截图目录。进入 `backend` 运行以下命令。
+
+```sh
+go test -count=1 -race -tags=integration ./internal/handler -run '^TestOperatorModelsBrowser$' -v
+```
+
+两种视口各用独立的 PostgreSQL schema。浏览器使用合成身份和外围页面数据，真实执行 Vue 宿主、控制台、管理员权限检查、模型读写、发布和公开目录查询。验证从空目录到同名重建的五次版本变更，并检查滚动宽度、输入框聚焦、金额间距及控制台错误。

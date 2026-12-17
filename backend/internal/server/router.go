@@ -135,6 +135,8 @@ func registerRoutes(
 	panelRateLimiter := middleware2.NewPanelRateLimiter(redisClient, settingService)
 
 	if b := h.ClientBridge; b != nil {
+		v1.GET("/public/models", panelRateLimiter.Global(), b.PublicModels)
+		v1.GET("/public/models/events", panelRateLimiter.Global(), b.PublicModelEvents)
 		v1.GET("/onebridge/prices", panelRateLimiter.Global(), b.PublicPrices)
 		r.GET("/api/public/pricing", panelRateLimiter.Global(), b.Catalog)
 		visitor := r.Group("/api/support", gin.HandlerFunc(optionalJWTAuth))
@@ -156,8 +158,7 @@ func registerRoutes(
 		operator.POST("/commerce/codes/copy", b.CopyConsoleCodes)
 		operator.POST("/commerce/codes", gin.HandlerFunc(auditLog), b.IssueConsoleCodes)
 		operator.POST("/commerce/codes/:kind/:id/void", gin.HandlerFunc(auditLog), b.VoidConsoleCode)
-		operator.GET("/pricing", b.CatalogDraft)
-		operator.POST("/pricing/publish", b.CatalogPublish)
+		b.RegisterModelAdmin(operator, gin.HandlerFunc(auditLog))
 
 	}
 	// 注册各模块路由

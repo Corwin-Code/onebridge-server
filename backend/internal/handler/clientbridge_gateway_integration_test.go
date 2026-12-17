@@ -6,16 +6,17 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"github.com/Wei-Shaw/sub2api/internal/clientbridge"
-	"github.com/Wei-Shaw/sub2api/internal/service"
-	"github.com/Wei-Shaw/sub2api/internal/testutil/onebridgefixture"
-	"github.com/gin-gonic/gin"
-	"github.com/google/uuid"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/Wei-Shaw/sub2api/internal/clientbridge"
+	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/Wei-Shaw/sub2api/internal/testutil/onebridgefixture"
+	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 )
 
 type nativeRoundTrip struct {
@@ -49,6 +50,7 @@ func exerciseManagedGateway(t *testing.T, general bool) {
 	if e != nil {
 		t.Fatal(e)
 	}
+	onebridgefixture.PublishFixture(t, db, "native")
 	for i, tool := range []string{"claude_code", "codex_cli", "workbuddy"} {
 		t.Run(tool, func(t *testing.T) {
 			user := int64(i + 1)
@@ -102,6 +104,9 @@ func exerciseManagedGateway(t *testing.T, general bool) {
 					t.Fatal("effective cap missing", e)
 				}
 				b := reply
+				if calls == 3 {
+					b = strings.ReplaceAll(strings.ReplaceAll(b, `"id":"r1"`, `"id":"r3"`), `"id":"m1"`, `"id":"m3"`)
+				}
 				media := "application/json"
 				if tool == "claude_code" {
 					media = "text/event-stream"
@@ -158,11 +163,17 @@ func exerciseManagedGateway(t *testing.T, general bool) {
 			if err != nil || summary.Held == "0" {
 				t.Fatal(summary, err)
 			}
-			if w := run(payload, d.Key); w.Code != 429 {
+			// A pending receipt protects its own funds, not other spendable credit.
+			pending := supplierRequest
+			missing = false
+			if w := run(payload, d.Key); w.Code != 200 {
 				t.Fatal(w.Code)
 			}
+			if pending == supplierRequest {
+				t.Fatal("physical send reused request ID")
+			}
 			if tool == "codex_cli" {
-				row := clientbridge.ReviewedUsage{Request: supplierRequest, Version: "live-c1", Account: 9, Native: json.RawMessage(reply)}
+				row := clientbridge.ReviewedUsage{Request: pending, Version: "live-c1", Account: 9, Native: json.RawMessage(reply)}
 				row.Native = json.RawMessage(strings.Replace(reply, `"id":"r1"`, `"id":"r2"`, 1))
 				wrong := row
 				wrong.Account++
@@ -192,7 +203,7 @@ func exerciseManagedGateway(t *testing.T, general bool) {
 			if w := run(payload, d.Key); w.Code != 403 && w.Code != 401 {
 				t.Fatal(w.Code)
 			}
-			if calls != 2 {
+			if calls != 3 {
 				t.Fatal("unexpected number of physical calls", calls)
 			}
 		})

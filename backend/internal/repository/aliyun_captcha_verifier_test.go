@@ -26,6 +26,8 @@ func newAliyunCaptchaTestTarget(t *testing.T, handler http.HandlerFunc) (*aliyun
 		SceneID:         "scene-1",
 		Endpoint:        strings.TrimPrefix(server.URL, "http://"),
 	}
+	// The SDK matches NO_PROXY against the complete host:port, including on loopback.
+	t.Setenv("NO_PROXY", cred.Endpoint)
 	return verifier, cred
 }
 
