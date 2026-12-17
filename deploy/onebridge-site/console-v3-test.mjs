@@ -47,8 +47,14 @@ export async function consoleRegression(browser,configure,origin) {
           ch.port1.postMessage({snapshot:{
             role:'user',isAdmin:false,
             person:{email:'developer.with.a.very.long.name@example.invalid',status:'active',alerts:{enabled:true,threshold_fen:5000}},
-            profile:{topup_products:[]},summary:{available_units:'0',recent_usage:[]},
-            denominations:['5000','10000','50000','100000'],commission:{available_units:'999999999'},
+            profile:{topup_products:[20,25,50,100,200,500,1000].map(n=>({
+              product_id:'cny-'+n,amount_cny_fen:String(n*100),methods:['wechat_native']}))},
+            summary:{available_units:'8652880000',recent_usage:['418000000','420000','0','1'].map((charged_units,i)=>({
+              charged_units,occurred_at:'2026-12-16T10:00:00Z',model:'Example',tool:'codex_cli',request_id:String(i)}))},
+            activity:{daily:[{day:'2026-12-16',spent_units:'418000000',savings_units:'420000'}]},
+            orders:[20000,1000,2000].map((net_fen,i)=>({order_id:'order-'+i,method:'wechat_native',state:'credited',
+              invoice_eligible:i===0,amount_fen:String(net_fen),net_fen,updated_at:'2026-12-16T10:00:00Z'})),
+            denominations:['2500','5000','10000','20000','50000','100000'],commission:{available_units:'999999999'},
             referral:{aff_code:'EXAMPLE123',aff_count:0},
             catalog:{items:[]}
           }});
@@ -115,6 +121,35 @@ export async function consoleRegression(browser,configure,origin) {
       assert.match(style[1],/0\.14/);
       await pg.keyboard.press('Escape');
       await f.locator('#redeem-modal').waitFor({state:'hidden'});
+    }
+    for (const width of [1440,390,320]) {
+      await pg.setViewportSize({width,height:900});
+      await f.locator('[data-user-tab=overview]').click();
+      for (const id of ['header-balance','overview-balance']) {
+        const value=f.locator('#'+id);
+        assert.equal(await value.innerText(),'¥86.53');
+        assert.equal(await value.getAttribute('data-precise'),'¥86.528800');
+      }
+      const labels=await f.locator('#billingTrendChart').evaluate(c=>{
+        const chart=c.ownerDocument.defaultView.Chart.getChart(c);
+        const label=chart.options.plugins.tooltip.callbacks.label;
+        return chart.data.datasets.map((dataset,datasetIndex)=>label({dataset,datasetIndex,dataIndex:0}));
+      });
+      assert.match(labels[0],/¥4\.18$/);
+      assert.match(labels[1],/¥0\.0042$/);
+      await f.locator('#btn-topup-header').click();
+      const tiers=f.locator('#tier-list');
+      assert.deepEqual(await tiers.locator('button').allTextContents(),['¥25','¥50','¥100','¥200','¥500','¥1000']);
+      assert.equal(await tiers.evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(' ').length),3);
+      assert.equal(await tiers.locator('[aria-pressed=true]').innerText(),'¥100');
+      await tiers.locator('[data-fen="2500"]').click();
+      assert.equal(await tiers.locator('[aria-pressed=true]').getAttribute('data-product'),'cny-25');
+      await pg.keyboard.press('Escape');
+      await f.locator('[data-user-tab=billing]').click();
+      assert.equal(await f.locator('#order-list [data-invoice=apply]').count(),1);
+      assert.match(await f.locator('#order-list').innerText(),/¥10\.00[\s\S]+¥20\.00/);
+      assert.deepEqual(await f.locator('#usage-table-body td:nth-child(4)').allTextContents(),['¥4.18','¥0.0042','¥0.00','< ¥0.0001']);
+      assert.ok(await f.locator('html').evaluate(el=>el.scrollWidth<=el.clientWidth+1),'billing overflow at '+width);
     }
     assert.deepEqual(await pg.evaluate(()=>[...new Set(window.consoleActions)].sort()),['ready']);
     // The admin panel must be a sibling of the six user views. Nesting it

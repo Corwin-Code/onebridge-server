@@ -208,6 +208,70 @@
       #chat-drawer:not(.hidden) {animation:enter-chat .2s ease-out both}
       @keyframes enter-chat {from{transform:translateX(100%)}to{transform:translateX(0)}}
     }
+      #recharge-modal > div {max-height:calc(100dvh - 32px);overflow-y:auto}
+    #tier-list .tier-btn {padding:16px 2px;border-radius:12px;border:1px solid #deddd6;background:white;color:#141413;text-align:center;font-weight:600;font-variant-numeric:tabular-nums}
+    #tier-list .tier-btn[aria-pressed=true] {color:#0f766e;background:#eefaf7;border-color:#0f766e;box-shadow:inset 0 0 0 1px #0f766e}
+    #tier-list .tier-btn:disabled {color:#85847e;background:#f7f7f5}
+    #header-balance {font-size:13px;font-weight:600;color:#141413;max-width:105px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    [data-precise] {position:relative;cursor:help}
+    #overview-balance {width:fit-content}
+    #header-balance:is(:hover,:focus-visible) {overflow:visible}
+    [data-precise]:is(:hover,:focus-visible)::after {
+      content:attr(data-precise);position:absolute;top:calc(100% + 7px);left:0;z-index:3;
+      background:#141413;color:#fff;font-size:13px;letter-spacing:0;font-weight:500;line-height:1.4;
+      white-space:nowrap;border-radius:8px;padding:7px 11px;box-shadow:0 4px 16px #14141322;
+    }
+    #header-balance::after {left:auto;right:0}
+    #profile-avatar {border-radius:50%;flex:none}
+    #profile-nickname,#profile-email {overflow-wrap:anywhere}
+    #profile-avatar + input + div {min-width:0}
+    #profile-avatar + input + div > div {flex-wrap:wrap}
+    #trend-panel > div:first-child {flex-wrap:wrap;gap:10px}
+    @media(max-width:930px) {
+      #header-balance {max-width:84px;font-size:12px}
+      #role-switch + div {gap:5px}
+      #btn-account-menu #header-nickname {display:none}
+    }
+    @media(max-width:780px){
+      #btn-topup-header svg {display:none}
+      #btn-topup-header {padding-inline:8px}
+    }
+    #activity-list .font-mono-num {white-space:nowrap}
+    @media(max-width:639px){
+      body > header > div {gap:4px;padding-inline:12px}
+      #role-switch + div {gap:3px}
+      header button[data-action=overview] {gap:6px}
+      header button[data-action=overview] span {font-size:14px}
+      #btn-topup-header {height:34px;width:34px;padding:0;justify-content:center}
+      #btn-topup-header span {position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden}
+      #btn-topup-header svg {display:block}
+      #activity-list > div {align-items:baseline}
+      #view-overview .balance-dark {padding:20px}
+      #view-overview [data-action=billing] {flex-shrink:0;margin-left:8px}
+      #view-billing table,#view-keys table,#view-billing tbody,#view-keys tbody {display:block}
+      #view-billing thead,#view-keys thead {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+      #view-billing tr,#view-keys tr {display:block;padding-block:10px}
+      :is(#view-billing,#view-keys) td:not([colspan]) {
+        display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px 10px;
+        padding:5px 0;white-space:normal;overflow-wrap:anywhere;font-size:12px;text-align:right;
+      }
+      :is(#view-billing,#view-keys) td:not([colspan])::before {
+        content:attr(data-label);margin-right:auto;color:#6e6d68;font-family:inherit
+      }
+      :is(#view-keys,#view-billing) td span {margin:0}
+      #view-billing>div,#view-keys>div {min-width:0}
+      #view-billing #usage-table-body td:nth-child(4) {font-weight:600;color:#0f766e}
+    }
+    @media(max-width:360px){
+      header button[data-action=overview] span {display:none}
+    }
+    @media(max-width:475px){
+      #role-switch + div {margin-left:auto}
+      #header-balance {max-width:68px}
+      #view-account>div:first-child>div>div:first-child {min-width:0;max-width:100%;align-items:flex-start}
+      #edit-profile-modal form {min-width:0}
+      #trend-panel {padding:14px}
+    }
   </style>
   <link rel="stylesheet" href="./utilities.css">
 </head>
@@ -264,9 +328,10 @@
           </div>
         </div>
 
+        <span id="header-balance" tabindex="0" class="font-mono-num" hidden></span>
         <button data-action="recharge" id="btn-topup-header" type="button" class="h-9 px-3.5 rounded-xl bg-[#0F766E] hover:bg-[#0D9488] text-white text-xs font-medium flex items-center gap-1.5 shadow-sm transition-colors">
           <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
-          扫码充值
+          <span>扫码充值</span>
         </button>
 
         <div class="relative">
@@ -425,7 +490,7 @@
             <div class="flex items-start justify-between gap-3">
               <div>
                 <p class="text-xs text-white/65 font-medium">可用余额（人民币）</p>
-                <p id="overview-balance" class="font-mono-num text-4xl font-semibold tracking-tight mt-2"></p>
+                <p id="overview-balance" tabindex="0" class="font-mono-num text-4xl font-semibold tracking-tight mt-2"></p>
               </div>
               <span class="px-2.5 py-1 rounded-full bg-[#D97757]/20 border border-[#D97757]/35 text-[#F4B6A1] text-[11px] font-medium">余额永久有效</span>
               <button hidden id="u-trial" class="text-xs text-white" data-action="trial">领取体验金</button>
@@ -485,7 +550,7 @@
               </div>
             </div>
             <div class="mt-4 pt-4 border-t border-[#F4F3EE] flex items-center justify-between text-xs text-[#6E6D68]">
-              <span>单笔实付满 ¥500 支持在线开具电子发票</span>
+              <span>单笔实付满 ¥200，可在网页控制台申请电子发票。</span>
               <button data-action="billing" type="button" class="text-[#0F766E] font-medium hover:underline">开票管理</button>
             </div>
           </div>
@@ -500,7 +565,7 @@
             <div class="flex items-center justify-between gap-3 mb-4">
               <div>
                 <h2 class="text-base font-semibold text-[#141413]">充值订单与电子发票</h2>
-                <p class="text-xs text-[#6E6D68] mt-0.5">单笔实付满 ¥500 可在线自助申请增值税电子普通发票</p>
+                <p class="text-xs text-[#6E6D68] mt-0.5">单笔实付满 ¥200，可在网页控制台申请电子发票。</p>
               </div>
               <button data-action="recharge" type="button" class="shrink-0 px-3 py-1.5 rounded-xl bg-[#0F766E] hover:bg-[#0D9488] text-white text-xs font-medium transition-colors">去充值</button>
             </div>
@@ -556,7 +621,7 @@
           </div>
         </div>
 
-        <div class="bg-white rounded-2xl border border-[#E8E6DF] p-6">
+        <div id="trend-panel" class="bg-white rounded-2xl border border-[#E8E6DF] p-6">
           <div class="flex items-center justify-between mb-4">
             <div>
               <h2 class="text-base font-semibold text-[#141413]">近 7 日消耗与缓存节省趋势</h2>
@@ -575,6 +640,13 @@
 
       <section id="view-keys" class="user-view hidden">
         <div class="min-h-[calc(100vh-112px)] bg-white rounded-2xl border border-[#E8E6DF] p-6">
+          <div class="flex items-center justify-between gap-4 flex-wrap p-5 mb-6 rounded-2xl border border-[#D3EAE5] bg-[#F0FAF7]">
+            <div>
+              <h2 class="text-base font-semibold text-[#141413]">用 OneBridge 桌面端快速接入</h2>
+              <p class="text-sm mt-1 text-[#475C57]">免手动改环境变量，写入前自动备份快照，在菜单栏即可切换模型。</p>
+            </div>
+            <button data-action="download" type="button" class="rounded-xl bg-[#0F766E] text-white text-sm font-medium px-4 py-2.5">下载 OneBridge 桌面端</button>
+          </div>
           <div class="flex flex-wrap items-center justify-between gap-4 pb-5 border-b border-[#F0EFE9]">
             <div>
               <h2 class="text-lg font-semibold text-[#141413]">设备与 API 密钥管理</h2>
@@ -648,7 +720,7 @@
         <div class="bg-white rounded-2xl border border-[#E8E6DF] p-6 space-y-5">
           <div>
             <h2 class="text-lg font-semibold text-[#141413]">邀请好友共同使用 OneBridge</h2>
-            <p class="text-xs text-[#6E6D68] mt-1">好友通过你的专属主站链接注册并完成充值，你可获得每笔充值实付金额 10% 的永久返佣。</p>
+            <p class="text-xs text-[#6E6D68] mt-1">好友通过专属链接注册并充值后，你可获得每笔实付金额 10% 的算力返佣。</p>
           </div>
 
           <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -725,7 +797,11 @@
                 <p id="profile-date" class="text-xs text-[#8A8882] mt-1"></p>
               </div>
             </div>
-            <button data-action="edit" type="button" class="px-4 py-2 rounded-xl border border-[#E5E3DC] bg-[#FAF9F5] hover:bg-[#F0EFE9] text-xs font-medium text-[#141413] transition-colors">编辑资料</button>
+            <div class="flex gap-3 flex-wrap items-center">
+              <button id="avatar-upload" type="button" class="text-xs font-semibold text-[#0F766E] hover:underline">上传头像</button>
+              <button id="avatar-reset" type="button" class="text-xs text-[#6E6D68] hover:underline" hidden>恢复默认</button>
+              <button data-action="edit" type="button" class="px-4 py-2 rounded-xl border border-[#E5E3DC] bg-[#FAF9F5] hover:bg-[#F0EFE9] text-xs font-medium text-[#141413] transition-colors">编辑资料</button>
+            </div>
           </div>
         </div>
 
@@ -834,24 +910,15 @@
       </div>
       <div class="p-6 space-y-4">
         <div id="payment-methods" class="flex items-center gap-2 text-sm" hidden></div>
-        <div id="tier-list" class="grid grid-cols-2 gap-2.5">
-          <button data-fen="5000" type="button" class="tier-btn p-3 rounded-xl border border-[#E5E3DC] bg-[#FAF9F5] text-left hover:border-[#0F766E] transition-colors">
-            <p class="font-mono-num text-base font-semibold text-[#141413]">¥50</p>
-            <p class="text-[11px] text-[#6E6D68]">轻量体验</p>
-          </button>
-          <button data-fen="10000" type="button" class="tier-btn p-3 rounded-xl border border-[#E5E3DC] bg-[#FAF9F5] text-left hover:border-[#0F766E] transition-colors">
-            <p class="font-mono-num text-base font-semibold text-[#141413]">¥100</p>
-            <p class="text-[11px] text-[#6E6D68]">个人常用</p>
-          </button>
-          <button data-fen="50000" type="button" class="tier-btn p-3 rounded-xl border-2 border-[#0F766E] bg-[#F0FDFA] text-left transition-colors">
-            <div class="flex items-center justify-between"><p class="font-mono-num text-base font-semibold text-[#0F766E]">¥500</p><span class="text-[10px] px-1.5 py-0.5 rounded bg-[#0F766E] text-white">可开票</span></div>
-            <p class="text-[11px] text-[#0F766E]/80">支持在线电子发票</p>
-          </button>
-          <button data-fen="100000" type="button" class="tier-btn p-3 rounded-xl border border-[#E5E3DC] bg-[#FAF9F5] text-left hover:border-[#0F766E] transition-colors">
-            <div class="flex items-center justify-between"><p class="font-mono-num text-base font-semibold text-[#141413]">¥1,000</p><span class="text-[10px] px-1.5 py-0.5 rounded bg-[#F4F3EE] text-[#6E6D68]">可开票</span></div>
-            <p class="text-[11px] text-[#6E6D68]">团队 / 重度研发</p>
-          </button>
+        <div id="tier-list" class="grid grid-cols-3 gap-2.5">
+          <button data-fen="2500" type="button" class="tier-btn">¥25</button>
+          <button data-fen="5000" type="button" class="tier-btn">¥50</button>
+          <button data-fen="10000" type="button" class="tier-btn">¥100</button>
+          <button data-fen="20000" type="button" class="tier-btn">¥200</button>
+          <button data-fen="50000" type="button" class="tier-btn">¥500</button>
+          <button data-fen="100000" type="button" class="tier-btn">¥1000</button>
         </div>
+        <p class="text-xs text-[#6E6D68]">单笔实付满 ¥200，可在网页控制台申请电子发票。</p>
         <div id="coupon-area" hidden></div>
         <div class="pt-2 border-t border-[#F0EFE9] flex items-center justify-between text-xs">
           <span class="text-[#6E6D68]">手头有活动兑换码或企业充卡？</span>
@@ -876,7 +943,7 @@
       <form id="profile-form" class="p-6 space-y-4">
         <div>
           <label for="edit-nickname-input" class="block text-xs font-medium text-[#4A4945] mb-1.5">显示昵称</label>
-          <input id="edit-nickname-input" type="text" name="nickname" placeholder="请输入昵称" maxlength="64" class="ob-input" required />
+          <input id="edit-nickname-input" type="text" name="nickname" placeholder="请输入昵称" maxlength="32" class="ob-input" required />
         </div>
         <div class="pt-2 flex items-center justify-end gap-2.5">
           <button data-action="close" type="button" class="px-4 py-2 rounded-xl border border-[#E5E3DC] text-xs font-medium text-[#5A5954] hover:bg-[#FAF9F5]">取消</button>

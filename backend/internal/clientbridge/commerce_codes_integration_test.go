@@ -126,7 +126,7 @@ func TestConsoleCouponReservesOnlyOneOrder(t *testing.T) {
 	results := make(chan error, 12)
 	for i := 0; i < cap(results); i++ {
 		go func(user int64) {
-			_, err := s.CreateCouponOrder(ctx, user, uuid.NewString(), "cny-20", "wechat_native", codes[0], 1500)
+			_, err := s.CreateCouponOrder(ctx, user, uuid.NewString(), "cny-100", "wechat_native", codes[0], 7500)
 			results <- err
 		}(int64(1 + i%2))
 	}
@@ -141,7 +141,7 @@ func TestConsoleCouponReservesOnlyOneOrder(t *testing.T) {
 	require.Equal(t, 1, admitted)
 	var amount int64
 	require.NoError(t, s.db.QueryRow("SELECT sum(amount_fen) FROM ob_topup_orders").Scan(&amount))
-	require.Equal(t, int64(1500), amount)
+	require.Equal(t, int64(7500), amount)
 }
 
 func TestConsoleCouponCheckoutAndRefund(t *testing.T) {
@@ -152,25 +152,29 @@ func TestConsoleCouponCheckoutAndRefund(t *testing.T) {
 	input := CodeBatch{Kind: "coupon", Count: 1, DiscountBPS: 2500}
 	codes, e := s.IssueCodes(ctx, 3, uuid.NewString(), input)
 	require.NoError(t, e)
-	q, e := s.QuoteCoupon(ctx, "cny-20", codes[0])
+	_, e = s.QuoteCoupon(ctx, "cny-25", codes[0])
+	wantFault(t, e, "minimum_payment_required")
+	_, e = s.CreateCouponOrder(ctx, 1, uuid.NewString(), "cny-25", "wechat_native", codes[0], 1875)
+	wantFault(t, e, "minimum_payment_required")
+	q, e := s.QuoteCoupon(ctx, "cny-100", codes[0])
 	require.NoError(t, e)
-	require.Equal(t, int64(1500), q.PayFen)
+	require.Equal(t, int64(7500), q.PayFen)
 	op := uuid.NewString()
-	_, e = s.CreateCouponOrder(ctx, 1, op, "cny-20", "wechat_native", codes[0], 1501)
+	_, e = s.CreateCouponOrder(ctx, 1, op, "cny-100", "wechat_native", codes[0], 7501)
 	wantFault(t, e, "quote_changed")
-	order, e := s.CreateCouponOrder(ctx, 1, op, "cny-20", "wechat_native", codes[0], 1500)
+	order, e := s.CreateCouponOrder(ctx, 1, op, "cny-100", "wechat_native", codes[0], 7500)
 	require.NoError(t, e)
-	again, e := s.CreateCouponOrder(ctx, 1, op, "cny-20", "wechat_native", codes[0], 1500)
+	again, e := s.CreateCouponOrder(ctx, 1, op, "cny-100", "wechat_native", codes[0], 7500)
 	require.NoError(t, e)
 	require.Equal(t, order.Order.ID, again.Order.ID)
-	_, e = s.CreateOrder(ctx, 1, op, "cny-20", "wechat_native")
+	_, e = s.CreateOrder(ctx, 1, op, "cny-100", "wechat_native")
 	wantFault(t, e, "idempotency_conflict")
-	_, e = s.CreateCouponOrder(ctx, 2, uuid.NewString(), "cny-20", "wechat_native", codes[0], 1500)
+	_, e = s.CreateCouponOrder(ctx, 2, uuid.NewString(), "cny-100", "wechat_native", codes[0], 7500)
 	wantFault(t, e, "coupon_unavailable")
 	require.Error(t, s.VoidCode(ctx, "coupon", q.id))
-	event := PaymentEvent{Schema: 1, Issuer: "wx", ID: "fixture-pay", Kind: "payment.succeeded", Merchant: "fixture", OrderID: order.Order.ID, Trade: "fixture-trade", Currency: "CNY", Fen: 2000, Occurred: time.Now().UTC()}
+	event := PaymentEvent{Schema: 1, Issuer: "wx", ID: "fixture-pay", Kind: "payment.succeeded", Merchant: "fixture", OrderID: order.Order.ID, Trade: "fixture-trade", Currency: "CNY", Fen: 10000, Occurred: time.Now().UTC()}
 	wantFault(t, s.ReceivePayment(ctx, event), "payment_conflict")
-	event.Fen = 1500
+	event.Fen = 7500
 	require.NoError(t, s.ReceivePayment(ctx, event))
 	require.NoError(t, s.FulfillOrder(ctx, order.Order.ID))
 	require.NoError(t, s.FulfillOrder(ctx, order.Order.ID))
@@ -180,16 +184,16 @@ func TestConsoleCouponCheckoutAndRefund(t *testing.T) {
 		require.Equal(t, p, paid)
 		require.Equal(t, g, grant)
 	}
-	check(15*UnitsPerYuan, 5*UnitsPerYuan)
+	check(75*UnitsPerYuan, 25*UnitsPerYuan)
 	var used, count int
 	require.NoError(t, s.db.QueryRow("SELECT used_count,(SELECT count(*) FROM promo_code_usages WHERE promo_code_id=$1) FROM promo_codes WHERE id=$1", q.id).Scan(&used, &count))
 	require.Equal(t, 1, used)
 	require.Equal(t, 1, count)
-	require.NoError(t, s.ReserveRefund(ctx, order.Order.ID, "refund-one", 750))
-	check(750000000, 250000000)
+	require.NoError(t, s.ReserveRefund(ctx, order.Order.ID, "refund-one", 3750))
+	check(3750000000, 1250000000)
 	require.NoError(t, s.ReleaseFailedRefund(ctx, order.Order.ID, "refund-one"))
-	check(15*UnitsPerYuan, 5*UnitsPerYuan)
-	require.NoError(t, s.ReserveRefund(ctx, order.Order.ID, "refund-all", 1500))
+	check(75*UnitsPerYuan, 25*UnitsPerYuan)
+	require.NoError(t, s.ReserveRefund(ctx, order.Order.ID, "refund-all", 7500))
 	check(0, 0)
 	event.ID = "fixture-refund"
 	event.Kind = "refund.succeeded"

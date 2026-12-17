@@ -94,7 +94,7 @@ describe('OneBridge console', () => {
     const view = render()
     await flushPromises()
     expect(api.get.mock.calls.map((c) => c[0])).toEqual(['/onebridge/prices'])
-    expect(view.get('a[href*="onebridge-desktop/releases"]').exists()).toBe(true)
+    expect(view.get('a[href="https://onebridge.site/downloads"]').exists()).toBe(true)
     view.unmount()
   })
 

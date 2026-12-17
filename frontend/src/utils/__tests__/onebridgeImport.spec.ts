@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import {
-  CC_SWITCH_USAGE_SCRIPT,
-  GROK_CC_SWITCH_MODEL,
-  OPENAI_CC_SWITCH_CODEX_MODEL,
-  buildCcSwitchImportDeeplink
-} from '@/utils/ccswitchImport'
+  ONEBRIDGE_USAGE_SCRIPT,
+  GROK_ONEBRIDGE_MODEL,
+  OPENAI_ONEBRIDGE_CODEX_MODEL,
+  buildOneBridgeImportDeeplink
+} from '@/utils/onebridgeImport'
 import type { GroupPlatform } from '@/types'
 
 function paramsFromDeeplink(deeplink: string): URLSearchParams {
@@ -12,13 +12,13 @@ function paramsFromDeeplink(deeplink: string): URLSearchParams {
   return new URLSearchParams(query)
 }
 
-describe('ccswitchImport utils', () => {
-  it('defaults OpenAI CC Switch imports to the current Codex model', () => {
-    expect(OPENAI_CC_SWITCH_CODEX_MODEL).toBe('gpt-6.1-sol')
+describe('onebridgeImport utils', () => {
+  it('defaults OpenAI OneBridge imports to the current Codex model', () => {
+    expect(OPENAI_ONEBRIDGE_CODEX_MODEL).toBe('gpt-6.1-sol')
   })
 
   it('defaults Grok Build imports to the current Grok model', () => {
-    expect(GROK_CC_SWITCH_MODEL).toBe('grok-4.5')
+    expect(GROK_ONEBRIDGE_MODEL).toBe('grok-4.5')
   })
 
   const baseInput = {
@@ -35,7 +35,7 @@ describe('ccswitchImport utils', () => {
     ['https://api.example.com/v1/', 'https://api.example.com/v1']
   ])('keeps Codex imports on the configured endpoint for base URL %s', (baseUrl, endpoint) => {
     const params = paramsFromDeeplink(
-      buildCcSwitchImportDeeplink({
+      buildOneBridgeImportDeeplink({
         ...baseInput,
         baseUrl,
         platform: 'openai',
@@ -46,23 +46,23 @@ describe('ccswitchImport utils', () => {
     expect(params.get('resource')).toBe('provider')
     expect(params.get('app')).toBe('codex')
     expect(params.get('endpoint')).toBe(endpoint)
-    expect(params.get('model')).toBe(OPENAI_CC_SWITCH_CODEX_MODEL)
+    expect(params.get('model')).toBe(OPENAI_ONEBRIDGE_CODEX_MODEL)
     expect(atob(params.get('usageScript') || '')).toBe(baseInput.usageScript)
     const payload = JSON.parse(atob(params.get('config') || '')) as { config: string }
     expect(params.get('configFormat')).toBe('json')
     expect(payload.config).toContain(`base_url = "${endpoint}"`)
-    expect(payload.config).toContain(`model = "${OPENAI_CC_SWITCH_CODEX_MODEL}"`)
+    expect(payload.config).toContain(`model = "${OPENAI_ONEBRIDGE_CODEX_MODEL}"`)
     expect(payload.config.split('[model_providers.')[0]).toContain('web_search = "live"')
     expect(payload.config).toContain('requires_openai_auth = false')
     expect(payload.config).toContain('experimental_bearer_token = "sk-test"')
     expect(payload.config).toContain('"x-openai-actor-authorization" = "local-image-extension"')
-    // Global feature choices are preserved by CC Switch, not imported per provider.
+    // Global feature choices are preserved by OneBridge, not imported per provider.
     expect(payload.config).not.toContain('[features]')
   })
 
   it('encodes embedded Codex configuration as UTF-8 and escapes TOML strings', () => {
     const apiKey = 'sk-"test\\key'
-    const params = paramsFromDeeplink(buildCcSwitchImportDeeplink({
+    const params = paramsFromDeeplink(buildOneBridgeImportDeeplink({
       ...baseInput,
       apiKey,
       baseUrl: 'https://example.com/网关',
@@ -83,7 +83,7 @@ describe('ccswitchImport utils', () => {
     'https://api.example.com/v1/'
   ])('imports Grok Build with one /v1 suffix for base URL %s', (baseUrl) => {
     const params = paramsFromDeeplink(
-      buildCcSwitchImportDeeplink({
+      buildOneBridgeImportDeeplink({
         ...baseInput,
         baseUrl,
         platform: 'grok',
@@ -93,7 +93,7 @@ describe('ccswitchImport utils', () => {
 
     expect(params.get('app')).toBe('grokbuild')
     expect(params.get('endpoint')).toBe('https://api.example.com/v1')
-    expect(params.get('model')).toBe(GROK_CC_SWITCH_MODEL)
+    expect(params.get('model')).toBe(GROK_ONEBRIDGE_MODEL)
     expect(params.has('config')).toBe(false)
   })
 
@@ -102,7 +102,7 @@ describe('ccswitchImport utils', () => {
     { platform: 'gemini' as GroupPlatform, clientType: 'gemini' as const, app: 'gemini' }
   ])('does not add a model parameter for $platform imports', ({ platform, clientType, app }) => {
     const params = paramsFromDeeplink(
-      buildCcSwitchImportDeeplink({
+      buildOneBridgeImportDeeplink({
         ...baseInput,
         platform,
         clientType
@@ -117,7 +117,7 @@ describe('ccswitchImport utils', () => {
 
   it('keeps Antigravity imports on the selected client endpoint without a model parameter', () => {
     const params = paramsFromDeeplink(
-      buildCcSwitchImportDeeplink({
+      buildOneBridgeImportDeeplink({
         ...baseInput,
         platform: 'antigravity',
         clientType: 'gemini'
@@ -131,10 +131,10 @@ describe('ccswitchImport utils', () => {
   })
 })
 
-describe('CC Switch usage script', () => {
-  // Mirrors CC Switch: substitute the template vars as text, evaluate, read request.url.
+describe('OneBridge usage script', () => {
+  // Mirrors OneBridge: substitute the template vars as text, evaluate, read request.url.
   function usageUrlFor(baseUrl: string): string {
-    const script = CC_SWITCH_USAGE_SCRIPT.split('{{baseUrl}}').join(baseUrl).split('{{apiKey}}').join('sk-test')
+    const script = ONEBRIDGE_USAGE_SCRIPT.split('{{baseUrl}}').join(baseUrl).split('{{apiKey}}').join('sk-test')
     // eslint-disable-next-line no-new-func
     const config = new Function(`return ${script}`)() as { request: { url: string } }
     return config.request.url
@@ -152,13 +152,13 @@ describe('CC Switch usage script', () => {
   it('works against the endpoint every platform import stores', () => {
     for (const platform of ['anthropic', 'openai', 'grok', 'gemini'] as GroupPlatform[]) {
       const endpoint = paramsFromDeeplink(
-        buildCcSwitchImportDeeplink({
+        buildOneBridgeImportDeeplink({
           baseUrl: 'https://api.example.com',
           platform,
           clientType: platform === 'gemini' ? 'gemini' : 'claude',
           providerName: 'Sub2API',
           apiKey: 'sk-test',
-          usageScript: CC_SWITCH_USAGE_SCRIPT
+          usageScript: ONEBRIDGE_USAGE_SCRIPT
         })
       ).get('endpoint') as string
       expect(usageUrlFor(endpoint)).toBe('https://api.example.com/v1/usage')

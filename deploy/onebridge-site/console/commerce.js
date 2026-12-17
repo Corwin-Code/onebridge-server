@@ -6,7 +6,11 @@ const consoleCommerce = (function consoleCommerce() {
   const categories = {
     service: ['服务通知', 'Service update'],
     models: ['模型上新', 'New models'],
-    desktop: ['客户端更新', 'Desktop update']
+    desktop: ['客户端更新', 'Desktop update'],
+    announcement: ['系统公告', 'Announcement'],
+    model: ['新模型', 'New model'],
+    balance: ['余额提醒', 'Balance alert'],
+    update: ['客户端更新', 'Desktop update']
   };
   const category = value => text(...(categories[value] || categories.service));
 
@@ -104,10 +108,10 @@ const consoleCommerce = (function consoleCommerce() {
     const unread = notices.filter(n => !n.read);
     const dot = document.getElementById('notice-dot');
     dot.hidden = !unread.length;
-    bell().setAttribute('aria-label', text('平台公告', 'Announcements') + (unread.length ? ' (' + unread.length + ')' : ''));
+    bell().setAttribute('aria-label', text('通知中心', 'Notifications') + (unread.length ? ' (' + unread.length + ')' : ''));
     if (area.hidden) return;
     const head = el('div', 'flex items-center justify-between gap-3 border-b border-cream-200 px-4 py-3');
-    head.append(el('strong', 'text-sm', text('平台公告', 'Announcements')));
+    head.append(el('strong', 'text-sm', text('通知中心', 'Notifications')));
     const read = button(text('全部已读', 'Mark all read'), 'text-xs text-tealcta-700', async () => {
       read.disabled = true;
       try {
@@ -120,12 +124,27 @@ const consoleCommerce = (function consoleCommerce() {
       }
     });
     read.disabled = !unread.length;
-    head.append(read);
+    const clear = button(text('清空', 'Clear'), 'text-xs text-charcoal-500', async () => {
+      clear.disabled = true;
+      try {
+        const page = await ask('clearNotices');
+        expanded = undefined;
+        updateNotices(page.items, true);
+      } catch {
+        showToast(text('保存失败，请重试。', 'Could not save. Please try again.'));
+      } finally {
+        clear.disabled = false;
+      }
+    });
+    clear.disabled = !notices.length;
+    const controls = el('div', 'flex items-center gap-3');
+    controls.append(read, clear);
+    head.append(controls);
     const list = el('div', 'max-h-96 overflow-y-auto divide-y divide-cream-200');
-    if (!notices.length) list.append(el('p', 'p-4 text-sm text-charcoal-500', text('暂无公告', 'No announcements yet')));
+    if (!notices.length) list.append(el('p', 'p-4 text-sm text-charcoal-500', text('暂无通知', 'No notifications yet')));
     for (const n of notices) {
       const block = el('article', 'px-4 py-3');
-      const title = button(n.title, 'w-full text-left text-sm font-semibold text-charcoal-950', async () => {
+      const title = button(n.category === 'balance' ? text('余额偏低','Low balance') : n.category === 'model' ? text('新模型上线','New model available') : n.title, 'w-full text-left text-sm font-semibold text-charcoal-950', async () => {
         expanded = expanded === n.id ? undefined : n.id;
         drawNotices();
         if (expanded === n.id && !n.read) {
@@ -143,7 +162,7 @@ const consoleCommerce = (function consoleCommerce() {
       const meta = el('div', 'flex flex-wrap items-center gap-2 mt-1 text-xs text-charcoal-500');
       meta.append(el('span', 'rounded-full bg-cream-100 px-2 py-0.5', category(n.category)), el('time', '', time(n.published_at)));
       block.append(title, meta);
-      if (expanded === n.id) block.append(el('p', 'mt-3 whitespace-pre-wrap break-words text-sm leading-relaxed', n.content));
+      if (expanded === n.id) block.append(el('p', 'mt-3 whitespace-pre-wrap break-words text-sm leading-relaxed', n.category === 'balance' ? text(n.content, 'Your available balance is below ¥10.') : n.content));
       list.append(block);
     }
     area.replaceChildren(head, list);

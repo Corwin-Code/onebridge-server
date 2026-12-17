@@ -135,6 +135,7 @@ func registerRoutes(
 	panelRateLimiter := middleware2.NewPanelRateLimiter(redisClient, settingService)
 
 	if b := h.ClientBridge; b != nil {
+		v1.GET("/public/desktop-version", panelRateLimiter.Global(), b.DesktopVersion)
 		v1.GET("/public/models", panelRateLimiter.Global(), b.PublicModels)
 		v1.GET("/public/models/events", panelRateLimiter.Global(), b.PublicModelEvents)
 		v1.GET("/onebridge/prices", panelRateLimiter.Global(), b.PublicPrices)

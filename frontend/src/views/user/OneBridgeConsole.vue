@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref, watch } from 'vue'
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import QRCode from 'qrcode'
 import { endWebSession } from '@/api/webSession'
@@ -23,12 +23,12 @@ async function watchNotices(user: number) {
   async function refresh() {
     if (epoch !== noticeEpoch || !['Dashboard','AdminDashboard'].includes(String(route.name)) || user !== auth.user?.id) return
     try {
-      const page = await get('/client/announcements')
+      const page = await get('/client/notifications')
       if (epoch === noticeEpoch) channel?.postMessage({announcements: page.items})
     } catch {
       // Keep the last visible notices while the connection recovers.
     } finally {
-      if (epoch === noticeEpoch) noticePoll = setTimeout(refresh, 2500)
+      if (epoch === noticeEpoch) noticePoll = setTimeout(refresh, 10_000)
     }
   }
   await refresh()
@@ -174,7 +174,7 @@ function loaded(){
         case 'admin': if(admin)await router.push('/admin/dashboard');break
         case 'account': await router.push({path:'/dashboard',query:{tab:'account'}});break
         case 'saveProfile':
-          await api.put('/client/account/profile',data.fields)
+          await api.patch('/client/account/profile',data.fields)
           await load();notice(words('资料已保存。','Profile saved.'));break
         case 'saveAlert':
           await api.put('/client/account/balance-alert',data.fields)
@@ -265,8 +265,9 @@ function loaded(){
           try {
             let value
             switch(args.action){
-              case 'readNotice': await api.post('/client/announcements/'+encodeURIComponent(args.id)+'/read');value=await get('/client/announcements');break
-              case 'readAll': value=(await api.post('/client/announcements/read-all',{})).data;break
+              case 'readNotice': await api.post('/client/notifications/'+encodeURIComponent(args.id)+'/read');value=await get('/client/notifications');break
+              case 'readAll': await api.post('/client/notifications/read-all',{});value=await get('/client/notifications');break
+              case 'clearNotices': await api.delete('/client/notifications');value=await get('/client/notifications');break
               case 'redeem': value=(await api.post('/client/codes/redeem',{code:args.code})).data;await load();break
               case 'quote': value=(await api.post('/client/topups/quote',{product_id:args.product,coupon_code:args.code})).data;break
               case 'history': value=await get('/client/codes/history?before='+encodeURIComponent(args.before));break
@@ -307,6 +308,22 @@ function loaded(){
   }
   port1.start();frame.value?.contentWindow?.postMessage('onebridge-console',location.origin,[port2])
 }
+// Another signed-in device may have changed the profile. Refresh just
+// identity fields on return, without interrupting checkout or a form.
+async function refreshIdentity() {
+  if (!account || account !== auth.user?.id || document.hidden) return
+  const version = revision
+  try {
+    const { nickname, avatar } = await get('/client/account/profile')
+    if (version === revision && account === auth.user?.id) {
+      channel?.postMessage({ identity: { username: nickname, avatar } })
+    }
+  } catch {
+    // Keep the last successful view when returning offline.
+  }
+}
+onMounted(() => window.addEventListener('focus', refreshIdentity))
+onBeforeUnmount(() => window.removeEventListener('focus', refreshIdentity))
 watch(()=>route.name,()=>{clearTimeout(timer);void load().catch(()=>notice(words('加载失败','Unable to load')))})
 watch([()=>route.fullPath,()=>auth.user?.id],()=>{issuingFor.value=null})
 onBeforeUnmount(()=>{revision++;noticeEpoch++;clearTimeout(noticePoll);clearTimeout(timer);channel?.close()})

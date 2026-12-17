@@ -3,7 +3,7 @@ import {readFile} from 'node:fs/promises';
 import {extname,resolve,sep,join} from 'node:path';
 
 const path='/api/v1/public/models';
-const mime={'.html':'text/html','.js':'application/javascript','.css':'text/css','.woff2':'font/woff2','.svg':'image/svg+xml','.png':'image/png','.json':'application/json'};
+const mime={'.html':'text/html','.js':'application/javascript','.css':'text/css','.woff2':'font/woff2','.svg':'image/svg+xml','.png':'image/png','.webp':'image/webp','.json':'application/json'};
 
 // Only native IPC and the unrelated account shell are simulated. Both
 // conditional reads and publication events reach the real Go application.
@@ -25,6 +25,8 @@ function desktopIPC() {
       const {action,etag,version}=args.request;
       const url='/api/v1/public/models';
       if(action==='local')return {signed_in:false};
+      if(action==='environment'||action==='workspace')return {};
+      if(action==='bindings')return {items:[]};
       if(action==='catalog'){
         const res=await fetch(url,{cache:'no-cache',credentials:'omit',headers:etag?{'If-None-Match':etag}:{}});
         if(res.status===304)return {unchanged:true};
@@ -78,7 +80,7 @@ export async function openSurfaces(browser,origin,width,height,output){
       if(name==='console'){
         if(key==='/setup/status')return r.fulfill({json:{code:0,data:{needs_setup:false}}});
         if(key.startsWith('/api/v1/')){
-          const data=key.endsWith('/auth/me')?{id:7,role:'user',username:'Example',email:'user@example.invalid',status:'active',onebridge_managed:true}:
+          const data=/\/(billing\/(orders|denominations)|codes\/history)$/.test(key)?[]:key.endsWith('/auth/me')?{id:7,role:'user',username:'Example',email:'user@example.invalid',status:'active',onebridge_managed:true}:
             {items:[],bindings:[],available_units:'0',available_grant:'0',recent_usage:[],topup_products:[],daily:[],enabled:false};
           return r.fulfill({json:{code:0,data}});
         }
@@ -96,12 +98,14 @@ export async function openSurfaces(browser,origin,width,height,output){
   const [pricing,home,user,app]=await Promise.all([open('pricing','/pricing',site),open('home','/',site),
     open('console','/dashboard?tab=tariffs'),open('desktop','/',desktop)]);
   const consoleFrame=user.frameLocator('iframe[title=OneBridge]').first();
-  const desk=app.frameLocator('iframe[title="OneBridge Desktop"]').first();
+  const desk=app;
+  const showPrices=()=>app.locator('.v-nav[aria-label="模型与价目"]').click();
+  await showPrices();
   const panels=[
     [pricing,'#pricing-tbody','#pricing-empty','[data-catalog-chat]','[data-refresh-catalog]'],
     [home,'#estimate-models','#estimate-models','[data-catalog-chat]','[data-refresh-catalog]'],
     [consoleFrame,'#console-pricing-body','#price-empty','[data-catalog-chat]','[data-refresh-catalog]'],
-    [desk,'[data-model-id]','.public-models','#d-catalog-chat','#d-refresh-models']
+    [desk,'.v-table tbody','.v-empty','.v-empty .v-link','.v-card-heading button:has-text("刷新价目")']
   ];
   async function check(v,...prices){
     try{
@@ -113,24 +117,28 @@ export async function openSurfaces(browser,origin,width,height,output){
           await scope.locator(rows).getByText(label,{exact:true}).first().waitFor();
           for(const p of prices)await root.filter({hasText:'¥'+p}).waitFor();
           if(i===3) {
-            assert.equal(await desk.locator('[data-choice="example-pro"]').count(),2);
-            assert.equal(await desk.locator('[data-tool-model=claude_code]').count(),0);
+            await app.locator('.v-nav[aria-label="我的工具"]').click();
+            assert.equal(await app.locator('.v-tool .v-trigger').filter({hasText:label}).count(),2);
+            assert.ok(await app.locator('.v-tool[aria-label="Claude Code"] .v-trigger').isDisabled());
+            await showPrices();
           }
           if(i===1){
-            const slider=await home.locator('#calc-c-slider').inputValue();
-            assert.equal(await home.locator('#res-ours').textContent(),'¥'+(20*((1-slider/100)*Number(prices[0])+slider/100*Number(prices[1]))).toFixed(1));
-            const preview=home.frameLocator('#desktop-example');
-            await preview.locator('[data-tab=billing]').click();
-            await preview.locator('[data-request]').filter({hasText:label}).waitFor();
-            const charge=(800*Number(prices[0])+2400*Number(prices[1])+350*Number(prices[2]))/1e6;
-            await preview.locator('[data-request] strong').filter({hasText:'¥'+charge.toFixed(4)}).waitFor();
+            const total=3*Number(prices[0])+9*Number(prices[1])+1.2*Number(prices[2]);
+            assert.equal(await home.locator('#res-ours').textContent(),'¥'+(total*.8).toFixed(2)+' – ¥'+(total*1.2).toFixed(2));
+            assert.equal(await home.locator('#res-saved').textContent(),'¥'+(9*(Number(prices[0])-Number(prices[1]))).toFixed(2));
           }
         }else{
-          await root.getByText('精选模型接入中',{exact:true}).waitFor();
+          if(i===3)await root.filter({hasText:'精选模型接入中'}).waitFor();
+          else await root.getByText('精选模型接入中',{exact:true}).waitFor();
           await scope.locator(chat).first().waitFor();
           assert.doesNotMatch(await scope.locator('body').innerText(),/Example Pro|Example Rebuilt/);
-          if(i===3)assert.equal(await desk.locator('[data-choice]').count(),0);
-          if(i===1)assert.equal(await home.frameLocator('#desktop-example').locator('[data-request]').count(),0);
+          if(i===3){
+            assert.equal(await desk.locator('.v-table tbody tr').count(),0);
+            await app.locator('.v-nav[aria-label="我的工具"]').click();
+            assert.equal(await app.locator('.v-trigger:disabled').count(),3);
+            await showPrices();
+          }
+          if(i===1)assert.equal(await home.locator('#res-ours').innerText(),'—');
         }
         const text=await scope.locator('body').innerText();
         assert.doesNotMatch(text,/上游|分组|采购|倍率|探针|Sub2API|CC[- ]Switch|柠唯科技|mapped-|参考价|预告|USD/i);

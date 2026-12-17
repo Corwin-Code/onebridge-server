@@ -27,12 +27,19 @@ const tools = {
   universal: 'API'
 };
 
-function units(v) {
+// Monetary values travel as integer 10^-8 CNY strings. Round once, before
+// converting to text, even when a wallet exceeds Number.MAX_SAFE_INTEGER.
+function units(v, display = 'micro') {
   if (!/^-?\d+$/.test(v ?? '')) return '—';
-  const n = BigInt(v),
-    a = n < 0n ? -n : n;
-  return (n < 0n ? '−¥' : '¥') + a / 100000000n + '.' + (a % 100000000n).toString().padStart(8, '0').replace(/0+$/, '').padEnd(2,
-    '0');
+  const n = BigInt(v), absolute = n < 0n ? -n : n;
+  const digits = display === 'precision' ? 6 : display === 'micro' && absolute < 1000000n ? 4 : 2;
+  const divisor = 10n ** BigInt(8 - digits);
+  const rounded = (absolute + divisor / 2n) / divisor;
+  if (display === 'micro' && absolute > 0n && !rounded) return '< ¥0.0001';
+  const str = rounded.toString().padStart(digits + 1, '0');
+  const fraction = str.slice(-digits);
+  return (n < 0n ? '−¥' : '¥') + str.slice(0, -digits) + '.' +
+    (display === 'precision' ? fraction : fraction.replace(/0+$/, '').padEnd(2, '0'));
 }
 const fen = value => units(BigInt(value) * 1000000n);
 
@@ -86,6 +93,8 @@ function renderIdentity() {
       $(id).replaceChildren(image);
     }
   }
+  $('avatar-reset').hidden = !person.avatar;
+  set('avatar-upload', person.avatar ? label('更换头像', 'Change photo') : label('上传头像', 'Upload photo'));
   set('profile-status', person.status === 'active' ? label('正常', 'Active') : label('受限', 'Restricted'));
   set('profile-date', label('注册于 ', 'Joined ') + (person.created ? new Date(person.created).toLocaleDateString(state.lang ===
     'zh' ? 'zh-CN' : 'en', {
@@ -135,7 +144,7 @@ function overview() {
   const {
     summary = {}, activity = {}, commission = {}, referral = {}, orders = [], ledger = [], keys = [], redemptions = []
   } = state;
-  set('overview-balance', units(summary.available_units));
+  trend('overview');
   set('month-spent', units(activity.spent_units));
   set('monthly-calls', label('共 ' + (activity.request_count ?? '—') + ' 次模型调用', (activity.request_count ?? '—') +
   ' model calls'));
@@ -157,7 +166,7 @@ function overview() {
      <button type="button" data-action="${active?'keys':'guide'}" class="shrink-0 text-xs font-medium text-[#0F766E] hover:underline">${active?label('管理密钥','Manage keys'):label('查看指引 →','View guide →')}</button></div>`;
   }).join('');
   const recent = [
-    ...ledger.map(x => [x.occurred_at, x.model + ' · ' + (tools[x.tool] || 'API'), '-' + units(x.charged_units)]),
+    ...ledger.map(x => [x.occurred_at, x.model + ' · ' + (tools[x.tool] || 'API'), (Number(x.charged_units) > 0 ? '−' : '') + units(x.charged_units)]),
     ...orders.filter(paidOrder).map(x => [x.updated_at, fundMethod(x.method) + label('充值', ' top-up'), '+' + fen(x.net_fen ?? x
       .amount_fen), invoice(x)]),
     ...redemptions.map(x => [x.occurred_at, label('兑换码入账', 'Code redeemed'), '+' + units(x.credited_units)])
@@ -191,7 +200,12 @@ function billing() {
   selector.replaceChildren(new Option(label('全部模型', 'All models'), 'all'), ...models.map(m => new Option(m, m)));
   if (models.includes(current)) selector.value = current;
   renderUsage();
+  trend('billing');
+}
+
+function trend(tab) {
   chart?.destroy();
+  $('view-' + tab).append($('trend-panel'));
   const daily = state.activity?.daily || [];
   chart = new Chart($('billingTrendChart'), {
     type: 'bar',
@@ -209,6 +223,12 @@ function billing() {
       responsive: true,
       maintainAspectRatio: false,
       plugins: {
+        tooltip: {
+          callbacks: {
+            label: ({dataset, datasetIndex, dataIndex}) =>
+              dataset.label + '  ' + units(daily[dataIndex][datasetIndex ? 'savings_units' : 'spent_units'])
+          }
+        },
         legend: {
           display: false
         }
@@ -243,6 +263,14 @@ function billing() {
   });
 }
 
+function labelRows(id) {
+  const body = $(id);
+  const headings = body.closest('table').querySelectorAll('th');
+  for (const row of body.rows) {
+    for (const cell of row.cells) cell.dataset.label = headings[cell.cellIndex]?.textContent.trim() || '';
+  }
+}
+
 function renderUsage() {
   const filter = $('billing-model-filter').value;
   $('usage-table-body').innerHTML = state.ledger.filter(x => filter === 'all' || x.model === filter).map(x =>
@@ -252,7 +280,8 @@ function renderUsage() {
    <td class="py-3 px-4"><span class="font-medium text-[#141413]">${esc(x.model)}</span><span class="ml-2 text-xs text-[#8A8882]">${tools[x.tool]||'API'}</span></td>
    <td class="py-3 px-4 text-right font-mono-num text-xs text-[#5A5954]">${[x.input_tokens,x.cache_read_tokens,x.output_tokens].map(n=>n==null?'—':Number(n).toLocaleString('en-US')).join(' / ')}</td>
    <td class="py-3 px-4 text-right font-mono-num font-medium text-[#141413]">${units(x.charged_units)}</td>
-   <td class="py-3 pl-4 text-right"><span class="text-xs text-[#0F766E]">${x.charged_units!=null?label('已结算','Settled'):label('待结算','Pending')}</span></td></tr>`).join('') || emptyRow(5, label('暂无消费记录', 'No usage yet'));
+   <td class="py-3 pl-4 text-right"><span class="text-xs text-[#0F766E]">${x.charged_units!=null?label('已结算','Settled'):label('处理中','Processing')}</span></td></tr>`).join('') || emptyRow(5, label('暂无消费记录', 'No usage yet'));
+  labelRows('usage-table-body');
 }
 
 function renderKeys() {
@@ -266,6 +295,7 @@ function renderKeys() {
      <td class="py-3.5 px-4 text-xs text-[#6E6D68]">${date(k.created_at)}</td><td class="py-3.5 px-4 text-xs text-[#6E6D68]">${k.last_used_at?date(k.last_used_at,true):label('尚未使用','Not yet used')}</td>
      <td class="py-3.5 pl-4 text-right space-x-2 whitespace-nowrap text-xs">${actions}</td></tr>`;
   }).join('') || emptyRow(5, label('尚未创建密钥', 'No keys yet'));
+  labelRows('keys-table-body');
 }
 
 let page = 0,
@@ -372,13 +402,13 @@ function closeModal() {
 const tiers = all('#tier-list button');
 
 function recharge(method, selected) {
-  const methods = [...new Set(state.products.flatMap(p => p.methods))];
+  const products = state.products.filter(p => tiers.some(t => t.dataset.fen === String(p.amount_cny_fen)));
+  const methods = ['wechat_native', 'alipay_qr'].filter(m => products.some(p => p.methods.includes(m)));
   if (!methods.includes(method)) method = methods[0];
-  const offers = state.products.filter(p => p.methods.includes(method));
-  const ids = offers.map(p => String(p.amount_cny_fen));
-  const amounts = ids.length ? ids : state.denominations.map(String);
-  if (!amounts.includes(selected)) selected = amounts.includes('50000') ? '50000' : amounts[0];
-  const product = offers.find(p => String(p.amount_cny_fen) === selected)?.product_id;
+  const offers = products.filter(p => p.methods.includes(method));
+  const byAmount = new Map(offers.map(p => [String(p.amount_cny_fen), p.product_id]));
+  if (!byAmount.has(selected)) selected = byAmount.has('10000') ? '10000' : tiers.find(t => byAmount.has(t.dataset.fen))?.dataset.fen;
+  const product = byAmount.get(selected);
   const box = $('payment-methods');
   box.hidden = !methods.length;
   box.innerHTML = methods.map(m =>
@@ -387,18 +417,14 @@ function recharge(method, selected) {
   box.onclick = e => {
     if (e.target.dataset.method) recharge(e.target.dataset.method, selected);
   };
-  const primary = ['5000', '10000', '50000', '100000'];
-  const displayed = offers.length ? amounts : primary.filter(v => amounts.includes(v));
-  $('tier-list').replaceChildren(...(displayed.length ? displayed : amounts).map(f => {
-    const original = tiers.find(b => b.dataset.fen === f);
-    const el = (original || tiers[0]).cloneNode(true);
-    el.className = (selected === f ? tiers[2] : tiers[0]).className;
-    if (!original) el.textContent = fen(f);
-    el.dataset.fen = f;
-    if (offers.length) el.dataset.product = offers.find(p => String(p.amount_cny_fen) === f).product_id;
+  for (const el of tiers) {
+    const f = el.dataset.fen;
+    el.disabled = !byAmount.has(f);
+    el.setAttribute('aria-pressed', String(f === selected));
+    if (el.disabled) delete el.dataset.product;
+    else el.dataset.product = byAmount.get(f);
     el.onclick = () => recharge(method, f);
-    return el;
-  }));
+  }
   const pay = $('m-pay'),
     area = $('coupon-area');
   area.hidden = !product;
@@ -440,6 +466,13 @@ function renderTab() {
   operatorUI.unmount();
   root.hidden = !admin;
   $('btn-topup-header').hidden = admin;
+  $('header-balance').hidden = admin;
+  for (const id of ['header-balance', 'overview-balance']) {
+    set(id, units(state.summary?.available_units, 'balance'));
+    const exact = units(state.summary?.available_units, 'precision');
+    $(id).dataset.precise = exact;
+    $(id).setAttribute('aria-label', label('可用余额 ', 'Available balance ') + exact);
+  }
   $('menu-go-user').hidden = !admin;
   $('menu-go-account').hidden = $('menu-go-ledger').hidden = admin;
   $('dropdown-role').className = 'shrink-0 px-1.5 py-0.5 rounded-md text-[10px] font-medium ' +
@@ -566,10 +599,13 @@ const english = {
   "+ 新建密钥": "+ New key",
   "最近账户动态": "Recent activity",
   "全部账单 →": "All bills →",
-  "单笔实付满 ¥500 支持在线开具电子发票": "E-invoices for individual payments of ¥500 or more",
+  "单笔实付满 ¥200，可在网页控制台申请电子发票。": "Request an e-invoice in the web console for a single net payment of ¥200 or more.",
+  "用 OneBridge 桌面端快速接入": "Get started with OneBridge Desktop",
+  "免手动改环境变量，写入前自动备份快照，在菜单栏即可切换模型。": "Skip manual environment changes. Snapshots are automatic. Switch models in the menu bar.",
+  "下载 OneBridge 桌面端": "Download OneBridge Desktop",
+  "恢复默认": "Restore default",
   "开票管理": "Invoices",
   "充值订单与电子发票": "Top-ups & e-invoices",
-  "单笔实付满 ¥500 可在线自助申请增值税电子普通发票": "Request an e-invoice for individual payments of ¥500 or more.",
   "去充值": "Top up",
   "兑换码入账": "Redemption credits",
   "体验码、企业充卡与补偿码实时到账": "Redeem a trial, company or compensation code instantly.",
@@ -604,7 +640,7 @@ const english = {
   "输出 (¥/1M)": "Output (¥/1M)",
   "适用工具": "Tools",
   "邀请好友共同使用 OneBridge": "Invite friends to OneBridge",
-  "好友通过你的专属主站链接注册并完成充值，你可获得每笔充值实付金额 10% 的永久返佣。": "Earn 10% of each eligible payment when friends sign up using your link.",
+  "好友通过专属链接注册并充值后，你可获得每笔实付金额 10% 的算力返佣。": "Earn 10% of each eligible payment when friends sign up using your link.",
   "已邀请开发者": "Developers invited",
   "累计返佣": "Total commission",
   "转入我的可用余额": "Transfer to my balance",
@@ -748,10 +784,14 @@ const commands = {
 $('profile-form').onsubmit = e => {
   e.preventDefault();
   const nickname = $('edit-nickname-input').value.trim();
-  if (nickname) act('saveProfile', {
-    nickname
-  });
+  if (!/^[\p{L}\p{N}][\p{L}\p{N}\p{M} ._·-]*$/u.test(nickname) || nickname.length > 32) {
+    showToast(label('请以字母、汉字或数字开头，最多 32 个字符。','Start with a letter or digit. Use up to 32 characters.'));
+    return;
+  }
+  act('saveProfile', {nickname});
 };
+$('avatar-reset').onclick = () => act('saveProfile', {avatar: null});
+$('avatar-upload').onclick = () => $('avatar-file').click();
 $('profile-avatar').onclick = () => $('avatar-file').click();
 $('profile-avatar').onkeydown = e => {
   if (e.key === 'Enter' || e.key === ' ') {
@@ -767,18 +807,14 @@ $('avatar-file').onchange = async e => {
     if (file.size > 8 * 1024 * 1024 || !['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) throw Error();
     const bitmap = await createImageBitmap(file),
       canvas = document.createElement('canvas');
-    const scale = Math.min(1, 192 / Math.max(bitmap.width, bitmap.height));
-    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-    const ctx = canvas.getContext('2d');
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    canvas.width = canvas.height = 256;
+    const crop = Math.min(bitmap.width, bitmap.height);
+    canvas.getContext('2d').drawImage(bitmap, (bitmap.width-crop)/2, (bitmap.height-crop)/2, crop, crop, 0, 0, 256, 256);
     bitmap.close();
-    act('saveProfile', {
-      nickname: state.person.username || state.person.email.split('@')[0],
-      avatar: canvas.toDataURL('image/jpeg', .85)
-    });
+    let avatar = canvas.toDataURL('image/webp', .85);
+    if (avatar.length > 136550) avatar = canvas.toDataURL('image/jpeg', .82);
+    if (avatar.length > 136550) throw Error();
+    act('saveProfile', {avatar});
   } catch {
     showToast(label('请上传不超过 8 MB 的 JPG、PNG 或 WebP 图片。', 'Choose a JPG, PNG or WebP image up to 8 MB.'));
   }
@@ -864,6 +900,10 @@ window.addEventListener('message', event => {
     if (data.commerceReply) consoleCommerce.resolve(data);
     if (data.announcements) consoleCommerce.updateNotices(data.announcements);
     if (data.snapshot) ingest(data.snapshot);
+    if (data.identity && state.person) {
+      Object.assign(state.person, data.identity);
+      renderIdentity();
+    }
     if (data.catalog) {
       state.catalog = data.catalog;
       if (state.userTab === 'pricing') pricing();

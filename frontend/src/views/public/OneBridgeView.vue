@@ -3,7 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import api from '@/api/client'
-import { yuan } from '@/utils/onebridgeMoney'
+import { displayYuan, yuan } from '@/utils/onebridgeMoney'
 import TotpStepUpDialog from '@/components/auth/TotpStepUpDialog.vue'
 import { isStepUpCancelled, useStepUp } from '@/composables/useStepUp'
 
@@ -202,16 +202,16 @@ watch(
     <header class="flex flex-wrap items-center justify-between gap-4">
       <h1 class="text-3xl font-semibold">OneBridge</h1>
       <nav class="flex gap-4 text-sm underline">
-        <a href="https://github.com/Corwin-Code/onebridge-desktop/releases">桌面客户端下载</a
-        ><a href="https://github.com/Corwin-Code/onebridge-server/issues">使用帮助</a
+        <a href="https://onebridge.site/downloads">桌面客户端下载</a
+        ><a href="https://onebridge.site/guide">使用帮助</a
         ><router-link v-if="!auth.isAuthenticated" to="/login">登录</router-link>
       </nav>
     </header>
     <section>
       <h2 class="mb-3 text-xl font-semibold">人民币零售价</h2>
-      <p v-if="!prices.length && !busy && !error">暂无开放线路。</p>
+      <p v-if="!prices.length && !busy && !error">精选模型接入中。</p>
       <div v-for="r in prices" :key="`${r.tool}/${r.model}/${r.tariff_version}`" class="border-b py-3">
-        <h3>{{ r.model }} · {{ toolLabel(r.tool) }} · {{ r.tariff_version }}</h3>
+        <h3>{{ r.model }} · {{ toolLabel(r.tool) }}</h3>
         <p
           v-for="b in r.retail_token_bands"
           :key="String(b.max_context_tokens_inclusive)"
@@ -246,30 +246,31 @@ watch(
     <p v-if="error" role="alert">{{ error }}</p>
     <section v-if="wallet" class="space-y-3">
       <h2 class="text-xl font-semibold">额度与账单</h2>
-      <dl class="grid grid-cols-2 gap-3 md:grid-cols-4">
+      <dl class="grid grid-cols-2 gap-3 md:grid-cols-3">
         <div
           v-for="[label, value] in [
-            ['可用额度', wallet.available_units],
-            ['冻结中', wallet.held_units],
+            ['可用余额', wallet.available_units],
             ['今日消费', wallet.today_spent_units],
             ['今日缓存节省', wallet.cache_savings_units]
           ]"
           :key="label"
         >
           <dt>{{ label }}</dt>
-          <dd class="font-mono">{{ yuan(value) }}</dd>
+          <dd class="font-mono" :title="displayYuan(value, 'precision')">
+            {{ displayYuan(value, label === '可用余额' ? 'balance' : 'micro') }}
+          </dd>
         </div>
       </dl>
       <button v-if="!admin" class="underline" @click="exportUsage">导出近 30 天 CSV</button>
       <p v-if="!wallet.recent_usage.length">尚无模型请求。</p>
       <article v-for="u in wallet.recent_usage" :key="u.request_id" class="border-t py-2">
-        <strong>{{ u.model }} · {{ u.state }} · {{ yuan(u.charged_units) }}</strong>
+        <strong>{{ u.model }} · {{ displayYuan(u.charged_units) }}</strong>
         <div>
           输入 {{ u.input_tokens ?? '未知' }} · 输出 {{ u.output_tokens ?? '未知' }} · 缓存读 / 写
-          {{ u.cache_read_tokens ?? '未知' }} / {{ u.cache_creation_tokens ?? '未知' }} · TTFT
+          {{ u.cache_read_tokens ?? '未知' }} / {{ u.cache_creation_tokens ?? '未知' }} · 首次响应
           {{ u.ttft_ms == null ? '未知' : u.ttft_ms + ' ms' }}
         </div>
-        <small>{{ u.request_id }} · {{ u.tariff_version }}</small>
+        <small>{{ u.request_id }}</small>
       </article>
     </section>
     <section v-if="wallet && !admin" class="space-y-3">

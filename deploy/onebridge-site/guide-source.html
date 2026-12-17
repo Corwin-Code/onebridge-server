@@ -87,6 +87,13 @@
       </div>
     </div>
 
+    <div class="max-w-6xl mx-auto px-5 sm:px-8 pt-8">
+        <div class="claude-card rounded-[24px] p-7 sm:p-9">
+          <a href="/downloads" class="font-heading text-xl font-semibold text-tealcta-700" data-zh="下载 OneBridge 桌面端 ↗" data-en="Download OneBridge Desktop ↗">下载 OneBridge 桌面端 ↗</a>
+          <p class="doc-prose text-charcoal-500 mt-3" data-zh="免手动改环境变量，写入前自动备份快照，在菜单栏即可切换模型。" data-en="Skip manual environment changes. Snapshots are automatic. Switch models in the menu bar.">免手动改环境变量，写入前自动备份快照，在菜单栏即可切换模型。</p>
+        </div>
+    </div>
+
     <!-- Clean Two-Column Docs Workspace (Sticky Left TOC + Right Editorial Prose) -->
     <section class="max-w-6xl mx-auto px-5 sm:px-8 py-8 sm:py-10 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start">
       <!-- Left Sticky Sidebar TOC -->
@@ -145,12 +152,12 @@
           {
             id: 'billing', title: '3. 透明账单与粘性缓存',
             body: '打开网页控制台的「透明账单」，选择一笔请求，核对输入、缓存读取和输出的 Token 数及实际费用。每笔费用按请求发起时的官方单价计算。',
-            steps: ['多轮对话中，如果重复输入命中缓存，可以在账单中查看缓存读取量和节省的费用。', '支持微信支付与支付宝按量直充，余额长期有效，无月费门槛。', '单笔实付满 ¥500，可在账单页查看开票资格。开票服务开通后，可在订单旁申请并查看电子发票。']
+            steps: ['多轮对话中，如果重复输入命中缓存，可以在账单中查看缓存读取量和节省的费用。', '微信或支付宝 ¥25 起充，余额永久有效。邀请好友享 10% 算力返佣。', '单笔实付满 ¥200，可在网页控制台申请电子发票。']
           },
           {
             id: 'recovery', title: '4. 安全管理与配置恢复',
             body: '请妥善保管你的设备密钥与登录验证码。如果更换电脑或怀疑本机密钥泄露，可随时在网页控制台「设备与密钥」页对单台设备执行一键轮换或即时吊销，互不影响其他已绑定设备。',
-            steps: ['写入新配置前，OneBridge 会自动归档你原有的本地配置快照。', '在专业模式下，可随时一键回滚至历史快照或切换至自备 API Key。', '如需协助，请在「在线咨询」中提供对应的请求 ID。']
+            steps: ['写入新配置前，OneBridge 会自动归档你原有的本地配置快照。', '在「设置 → 配置快照」中，可随时一键回滚至历史快照或切换至自备 API Key。', '如需协助，请在「在线咨询」中提供对应的请求 ID。']
           },
           {
             id: 'claude-desktop', title: '5. 进阶：接入 Claude 桌面端（Developer Mode）',
@@ -191,12 +198,12 @@
           {
             id: 'billing', title: '3. Transparent Billing & Prompt Cache',
             body: 'Open Billing in the web console. Select a request to review input, cache reads, output tokens and the actual charge. The prices in effect when the request started apply.',
-            steps: ['When repeated input is read from cache, check your bill for the number of cached tokens and the amount saved.', 'Pay-as-you-go top-ups via WeChat Pay or Alipay never expire and have no monthly minimums.', 'Find eligible paid orders in Billing. Once invoicing opens, you can request and view an invoice beside the order.']
+            steps: ['When repeated input is read from cache, check your bill for the number of cached tokens and the amount saved.', 'Top up from ¥25. Balances never expire. Earn 10% in referral credits.', 'Request an e-invoice in the web console for a single net payment of ¥200 or more.']
           },
           {
             id: 'recovery', title: '4. Key Security & Config Rollback',
             body: 'Keep your device keys and verification codes private. You can rotate or revoke any single machine’s key from the Web Console without affecting your other devices.',
-            steps: ['OneBridge automatically saves a local backup snapshot before modifying any config file.', 'Switch to Pro Mode anytime to restore prior snapshots or manage custom keys.', 'For help, share the request ID in live chat.']
+            steps: ['OneBridge automatically saves a local backup snapshot before modifying any config file.', 'Use Snapshots in Settings to restore a previous configuration.', 'For help, share the request ID in live chat.']
           },
           {
             id: 'claude-desktop', title: '5. Advanced: Claude Desktop (Developer Mode)',

@@ -86,39 +86,35 @@ try {
   await press("#btn-lang-toggle"); await press('[data-land-lang="en"]');
   assert.equal(await page.locator("html").getAttribute("lang"),"en");
   await page.reload({waitUntil:"load"});await eqText("#lang-toggle-label","English");
-  const preview=page.locator('#desktop-mockup');
-  const windowView=preview.frameLocator('iframe');
   const showPreview=()=>page.locator('#desktop').evaluate(el=>el.scrollIntoView({block:'start',behavior:'instant'}));
   await showPreview();
-  await windowView.locator('[data-tab=billing]').click();
-  const published=await page.evaluate(async()=>{const r=await fetch('/api/v1/public/models',{cache:'no-cache'});return (await r.json()).data.items;});
-  if(published.length){
-    const p=published[0];
-    const fee=(800*Number(p.input_price_cny)+2400*Number(p.cache_read_price_cny)+350*Number(p.output_price_cny))/1e6;
-    const charge=windowView.locator('[data-request] strong');
-    await charge.waitFor();
-    assert.equal(await charge.innerText(),'¥'+fee.toFixed(4));
-  }else await windowView.getByText('Selected models coming soon',{exact:true}).waitFor();
-  await windowView.locator('[data-tab=tools]').click();
-  await windowView.getByRole('heading',{name:'WorkBuddy'}).waitFor();
-  const estimates=published.map(p=>[p.model_id,Number(p.input_price_cny),Number(p.cache_read_price_cny)]);
+  for(const scene of [0,1,2,3]){
+    await press('[data-scene="'+scene+'"]');
+    const image=page.locator('#desktop img:visible');
+    await image.scrollIntoViewIfNeeded();
+    await image.evaluate(im=>im.decode());
+    assert.equal(await image.getAttribute('loading'),'lazy');
+  }
+  const estimates=await page.evaluate(async()=>{const r=await fetch('/api/v1/public/models',{cache:'no-cache'});return (await r.json()).data.items;});
   if(!estimates.length)await eqText('#res-ours','—');
-  assert.deepEqual(await page.locator('[data-model]').evaluateAll(nodes=>nodes.map(n=>n.dataset.model)),estimates.map(row=>row[0]));
-  for (const [id,rate,read] of estimates) {
-    await press('[data-model="'+id+'"]');
+  await press('#custom-usage summary');
+  for (const price of estimates) {
+    await press('[data-tool="'+price.tools[0]+'"]');
+    await press('[data-model="'+price.model_id+'"]');
     for(const key of ["Home","End"]){
-      await page.locator("#calc-m-slider").focus();await page.keyboard.press(key);
-      await page.locator("#calc-c-slider").focus();await page.keyboard.press(key);
-      const [v,ratio] = await page.evaluate(()=>["calc-m-slider","calc-c-slider"].map(s=>Number(document.getElementById(s).value)));
-      const base=v*rate, cost=v*((1-ratio/100)*rate+ratio/100*read);
-      await eqText("#res-official","¥"+base.toFixed(1));await eqText("#res-ours","¥"+cost.toFixed(1));
-      await eqText("#res-saved","¥"+Math.max(0,base-cost).toFixed(1));
+      for (const name of ['m','out','c'])await page.locator('#calc-'+name+'-slider').press(key);
+      const [v,o,ratio]=await page.evaluate(()=>['m','out','c'].map(k=>Number(document.getElementById('calc-'+k+'-slider').value)));
+      const hits=v*ratio/100;
+      const cost=(v-hits)*price.input_price_cny+hits*price.cache_read_price_cny+o*price.output_price_cny;
+      await eqText("#res-ours","¥"+(cost*.8).toFixed(2)+" – ¥"+(cost*1.2).toFixed(2));
+      const savings=hits*(price.input_price_cny-price.cache_read_price_cny);
+      if(savings>=0)await eqText("#res-saved","¥"+savings.toFixed(2));
     }
   }
   await press('[data-faq-idx="1"]');
   assert.ok(await page.locator('[data-faq-idx="1"] + div').isVisible());
   await press('[data-faq-idx="1"]');assert.equal(await page.locator('[data-faq-idx="1"] + div').count(),0);
-  checked.push("language persistence, both desktop modes, all published model estimates at both slider limits, FAQ");
+  checked.push("language persistence, four desktop scenarios, all published model estimates at both slider limits, FAQ");
 
   for (const id of ["btn-cta-support"]) {
     await press("#"+id);assert.ok(!await folded());await page.keyboard.press("Escape");assert.ok(await folded());
@@ -155,9 +151,9 @@ try {
   assert.ok(await page.locator("#btn-header-signup").isVisible());
   await press("#btn-lang-toggle");await press('[data-land-lang="en"]');await eqText("#lang-toggle-label","English");
   await showPreview();
-  await windowView.locator('[data-tab=billing]').click();
-  if(estimates.length)await windowView.locator('[data-request]').waitFor();
-  else await windowView.getByText('Selected models coming soon',{exact:true}).waitFor();
+  await press('[data-scene="1"]');
+  await press('[data-shot="widget"]');
+  await page.locator('[data-view="widget"] img').waitFor();
   if(estimates.length)await page.locator('[data-model]').first().click();await press('[data-faq-idx="1"]');
   checked.push("independent bilingual policy routes, original mobile breakpoints and interactions");
   assert.deepEqual(errors,[]);

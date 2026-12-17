@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { buildCcSwitchImportDeeplink } from '../ccswitchImport'
+import { buildOneBridgeImportDeeplink } from '../onebridgeImport'
 
-describe('Antigravity CC Switch endpoint', () => {
+describe('Antigravity OneBridge endpoint', () => {
   it.each([
     ['https://api.example.com', 'https://api.example.com/antigravity'],
     ['https://api.example.com/', 'https://api.example.com/antigravity'],
@@ -9,7 +9,7 @@ describe('Antigravity CC Switch endpoint', () => {
     ['https://api.example.com/sub2api/', 'https://api.example.com/sub2api/antigravity']
   ])('joins the platform path onto %s for both clients', (baseUrl, endpoint) => {
     for (const clientType of ['claude', 'gemini'] as const) {
-      const url = new URL(buildCcSwitchImportDeeplink({
+      const url = new URL(buildOneBridgeImportDeeplink({
         baseUrl, clientType, platform: 'antigravity', providerName: 'Sub2API',
         apiKey: 'sk-test', usageScript: 'return true'
       }))

@@ -110,7 +110,7 @@ export default {
     created: '创建时间',
     copyToClipboard: '复制到剪贴板',
     copied: '已复制！',
-    importToCcSwitch: '导入到 CCS',
+    importToOneBridge: '导入到 OneBridge',
     enable: '启用',
     disable: '禁用',
     nameLabel: '名称',
@@ -281,7 +281,7 @@ export default {
     ipBlacklistPlaceholder: '1.2.3.4\n5.6.0.0/16',
     ipBlacklistHint: '每行一个 IP 或 CIDR，这些 IP 将被禁止使用此密钥',
     ipRestrictionEnabled: '已配置 IP 限制',
-    ccSwitchNotInstalled:
+    desktopNotInstalled:
       'OneBridge 未安装或协议处理程序未注册。请先安装 OneBridge 或手动复制 API 密钥。',
     ccsClientSelect: {
       title: '选择客户端',
@@ -736,8 +736,8 @@ export default {
       rebateRateHint: '被邀请用户每次充值后你可获得的返利比例',
       invitedUsers: '邀请人数',
       availableQuota: '可转返利额度',
-      frozenQuota: '冻结中',
-      frozenQuotaHint: '新产生的返利正在冻结期中',
+      frozenQuota: '暂不可用',
+      frozenQuotaHint: '近期返佣将在确认后转为可用额度',
       totalQuota: '历史返利额度'
     },
     transfer: {
