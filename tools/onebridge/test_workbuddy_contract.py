@@ -21,7 +21,12 @@ class WorkBuddyContract(unittest.TestCase):
         self.assertEqual(SPEC["paths"]["/v1/chat/completions"]["post"]["security"], [{"DeviceBearer": []}])
         for route in ["profile", "devices"]:
             headers = SPEC["paths"]["/api/v1/client/"+route]["get"]["parameters"]
-            self.assertTrue(any(p.get("name") == "OneBridge-Contract" for p in headers))
+            header, = (p for p in headers if p.get("name") == "OneBridge-Contract")
+            self.assertEqual(header["schema"]["const"], SPEC["info"]["version"])
+        profile = SPEC["components"]["schemas"]["Profile"]["properties"]
+        self.assertEqual(profile["contract_version"]["enum"],
+                         [SPEC["info"]["version"], "0.1.0-draft.2"])
+        self.assertEqual(profile["credit_scale"]["const"], 8)
         self.assertEqual(SPEC["components"]["schemas"]["Tool"]["enum"], ["claude_code","codex_cli","workbuddy"])
 
 if __name__ == "__main__":

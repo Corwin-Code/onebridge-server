@@ -104,10 +104,17 @@ func decodeBridge(c *gin.Context, to any, optional bool) bool {
 	return true
 }
 
-const workBuddyContract = "0.1.0-draft.4"
+const (
+	deviceContract       = "0.1.0-draft.4"
+	legacyDeviceContract = "0.1.0-draft.2"
+)
 
-func supportsWorkBuddy(c *gin.Context) bool {
-	return c.GetHeader("OneBridge-Contract") == workBuddyContract
+// Profile and device listings must agree on the negotiated tool set.
+func negotiatedDeviceContract(c *gin.Context) string {
+	if c.GetHeader("OneBridge-Contract") == deviceContract {
+		return deviceContract
+	}
+	return legacyDeviceContract
 }
 
 func (h *ClientBridgeHandler) List(c *gin.Context) {
@@ -120,7 +127,7 @@ func (h *ClientBridgeHandler) List(c *gin.Context) {
 		bridgeFailure(c, &clientbridge.Fault{Status: 400, Reason: "invalid_pagination"})
 		return
 	}
-	page, err := h.store.Devices(c.Request.Context(), user, c.Query("cursor"), limit, supportsWorkBuddy(c))
+	page, err := h.store.Devices(c.Request.Context(), user, c.Query("cursor"), limit, negotiatedDeviceContract(c) == deviceContract)
 	if err != nil {
 		bridgeFailure(c, err)
 		return
@@ -289,10 +296,8 @@ func (h *ClientBridgeHandler) Profile(c *gin.Context) {
 	if len(products) > 0 {
 		caps = append(caps, "topups")
 	}
-	version := "0.1.0-draft.2"
-	if supportsWorkBuddy(c) {
-		version = workBuddyContract
-	} else {
+	version := negotiatedDeviceContract(c)
+	if version == legacyDeviceContract {
 		routes = slices.DeleteFunc(routes, func(r clientbridge.Route) bool { return r.Tool == "workbuddy" })
 	}
 	data := gin.H{"contract_version": version, "credit_currency": "CNY", "credit_scale": 8, "routes": routes, "topup_products": products, "capabilities": caps}

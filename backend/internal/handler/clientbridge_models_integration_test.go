@@ -381,6 +381,58 @@ func TestModelCatalogWorkBuddy(t *testing.T) {
 	}
 	require.EqualValues(t, 3, f.scalar("SELECT count(*) FROM ob_reservations WHERE state='settled' AND captured_units=5000 AND cache_creation_tokens=2"))
 }
+func TestModelCatalogCodexMetadata(t *testing.T) {
+	f := newCatalogFixture(t)
+	f.publish()
+	f.h.http = nativeRoundTrip{send: func(r *http.Request) (*http.Response, error) {
+		b, e := io.ReadAll(r.Body)
+		require.NoError(t, e)
+		require.Equal(t, "/v1/responses", r.URL.RequestURI())
+		require.False(t, gjson.GetBytes(b, "client_metadata").Exists())
+		require.Equal(t, "shared", gjson.GetBytes(b, "prompt_cache_key").String())
+		require.Equal(t, "inside-a", gjson.GetBytes(b, "model").String())
+		return modelReply(r, 2), nil
+	}}
+	f.request("POST", "/v1/responses?beta=true", modelInput, 422)
+	f.request("POST", "/v1/chat/completions?beta=true", modelInput, 422)
+	f.request("POST", "/v1/responses", `{"client_metadata":{"client":"codex"},`+modelInput[1:], 200)
+	require.EqualValues(t, 1, f.scalar("SELECT count(*) FROM ob_reservations WHERE state='settled' AND cache_read_tokens=4 AND captured_units=2400"))
+}
+
+func TestModelCatalogDeviceContract(t *testing.T) {
+	f := newCatalogFixture(t)
+	f.publish()
+	client := f.api.Group("/api/v1/client", func(c *gin.Context) { c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: 1}) })
+	client.GET("/profile", f.h.Profile)
+	client.POST("/devices/bind", f.h.Bind)
+	call := func(method, path, header, body string, code int) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, "/api/v1/client/"+path, strings.NewReader(body))
+		r.Header.Set("OneBridge-Contract", header)
+		r.Header.Set("Idempotency-Key", uuid.NewString())
+		w := httptest.NewRecorder()
+		f.api.ServeHTTP(w, r)
+		require.Equal(t, code, w.Code)
+		return w
+	}
+	legacy := call("GET", "profile", "", "", 200)
+	active := call("GET", "profile", "0.1.0-draft.4", "", 200)
+	require.NotEqual(t, legacy.Header().Get("ETag"), active.Header().Get("ETag"))
+	require.Contains(t, active.Header().Get("Vary"), "OneBridge-Contract")
+	require.Equal(t, "0.1.0-draft.2", gjson.Get(legacy.Body.String(), "data.contract_version").String())
+	require.NotContains(t, legacy.Body.String(), "workbuddy")
+	p := gjson.Get(active.Body.String(), "data")
+	require.Equal(t, "0.1.0-draft.4", p.Get("contract_version").String())
+	require.Equal(t, "CNY", p.Get("credit_currency").String())
+	require.EqualValues(t, 8, p.Get("credit_scale").Int())
+	require.Len(t, p.Get("routes").Array(), 2)
+	for _, tool := range []string{"codex_cli", "workbuddy"} {
+		require.Equal(t, "demo", p.Get(`routes.#(tool=="`+tool+`").model`).String())
+		body := fmt.Sprintf(`{"tool":%q,"installation_id":%q,"label":"Fixture"}`, tool, uuid.NewString())
+		dev := call("POST", "devices/bind", deviceContract, body, 201)
+		require.Equal(t, tool, gjson.Get(dev.Body.String(), "data.tool").String())
+	}
+}
+
 func TestModelCatalogMessages(t *testing.T) {
 	f := newCatalogFixture(t)
 	m := sampleModel()
@@ -390,13 +442,17 @@ func TestModelCatalogMessages(t *testing.T) {
 	f.request("POST", adminModels+"/publish", clientbridge.ModelPublish{}, 200)
 	prefix := `"system":[{"type":"text", "text":"line1\nline2", "cache_control":{"type":"ephemeral"}}],"tools":[{"name":"Z","input_schema":{"type":"object"}},{"name":"A","input_schema":{"type":"object"}}]`
 	f.h.http = nativeRoundTrip{send: func(r *http.Request) (*http.Response, error) {
-		require.Equal(t, "/v1/messages", r.URL.Path)
+		require.Equal(t, "/v1/messages?beta=true", r.URL.RequestURI())
 		b, e := io.ReadAll(r.Body)
 		require.NoError(t, e)
 		require.Contains(t, string(b), prefix)
 		return nativeReply("application/json", `{"id":"msg1","type":"message","model":"inside-c","stop_reason":"end_turn","usage":{"input_tokens":6,"cache_read_input_tokens":4,"cache_creation_input_tokens":2,"output_tokens":6}}`, 200), nil
 	}}
-	f.request("POST", "/v1/messages", `{"model":"demo","messages":[{"role":"user","content":"hi"}],"max_tokens":1,`+prefix+"}", 200)
+	for _, query := range []string{"beta=false", "x=1", "beta=true&beta=true", "beta=true&x=1"} {
+		f.request("POST", "/v1/messages?"+query, "{}", 422)
+	}
+	require.Zero(t, f.scalar("SELECT count(*) FROM ob_reservations"))
+	f.request("POST", "/v1/messages?beta=true", `{"model":"demo","messages":[{"role":"user","content":"hi"}],"max_tokens":1,`+prefix+"}", 200)
 	require.EqualValues(t, 1, f.scalar("SELECT count(*) FROM ob_reservations WHERE state='settled' AND captured_units=4400 AND input_tokens=12 AND cache_creation_tokens=2"))
 }
 

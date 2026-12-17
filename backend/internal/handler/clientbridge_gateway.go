@@ -81,6 +81,12 @@ func deviceCredential(c *gin.Context) (string, bool) {
 	return a, true
 }
 
+// Compare the wire value exactly. Parsed query maps can hide duplicates,
+// empty segments or alternate encodings of the parameter name.
+func managedQueryAllowed(protocol, raw string) bool {
+	return raw == "" || (protocol == "messages" && raw == "beta=true")
+}
+
 // Managed devices take the native API-key path only. Legacy OAuth transforms,
 // protocol conversion and rejected-field retries are never run on a prepaid send.
 func (h *ClientBridgeHandler) ManagedGateway(c *gin.Context) {
@@ -97,7 +103,7 @@ func (h *ClientBridgeHandler) ManagedGateway(c *gin.Context) {
 	case "/v1/chat/completions", "/v1/responses", "/responses", "/backend-api/codex/responses":
 		protocol = "responses"
 	}
-	if c.Request.Method != "POST" || protocol == "" || c.Request.URL.RawQuery != "" {
+	if c.Request.Method != "POST" || protocol == "" || !managedQueryAllowed(protocol, c.Request.URL.RawQuery) {
 		bridgeNativeError(c, &clientbridge.Fault{Status: 422, Reason: "unsupported_budget_profile"})
 		return
 	}
@@ -209,6 +215,7 @@ func (h *ClientBridgeHandler) ManagedGateway(c *gin.Context) {
 		bridgeNativeError(c, err)
 		return
 	}
+	req.URL.RawQuery = c.Request.URL.RawQuery // already validated by ManagedGateway
 	req.GetBody = nil
 	req.Header.Set("X-Client-Request-Id", prepared.RequestID)
 	req.Header.Set("Content-Type", "application/json")

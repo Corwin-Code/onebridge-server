@@ -18,7 +18,7 @@ export async function buildWindow(dest) {
   const result=new (require("clean-css"))({level:0,rebase:false}).minify(css.toString());
   if(result.errors.length)throw Error(result.errors.join("\n"));
   await writeFile(join(dest,"utilities.css"),result.styles);
-  for(const f of ["index.html","window.js"])await copyFile(join(src,f),join(dest,f));
+  for(const f of ["index.html","window.js","native.css"])await copyFile(join(src,f),join(dest,f));
   await copyFile(join(here,"brand.svg"),join(dest,"brand.svg"));
   await cp(join(here,"fonts"),join(dest,"fonts"),{recursive:true});
   const icons=dirname(require.resolve("lucide/package.json"));
