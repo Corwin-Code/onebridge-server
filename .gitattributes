@@ -23,6 +23,7 @@ Dockerfile text eol=lf
 
 # Copy these public assets identically when building on Windows or macOS.
 deploy/onebridge-site/window/index.html text eol=lf
+deploy/onebridge-site/window/native.css text eol=lf
 deploy/onebridge-site/brand.svg text eol=lf
 deploy/onebridge-site/fonts/*.css text eol=lf
 deploy/onebridge-site/fonts/*.txt text eol=lf
