@@ -165,13 +165,31 @@ func TestJWTAuth_ValidToken_TouchesLastActive(t *testing.T) {
 	require.Equal(t, http.StatusOK, w.Code)
 	require.Equal(t, []int64{1}, toucher.userIDs)
 
-	r.GET("/api/v1/client/announcements", func(c *gin.Context) { c.Status(http.StatusOK) })
-	passive := httptest.NewRequest(http.MethodGet, "/api/v1/client/announcements", nil)
-	passive.Header.Set("Authorization", "Bearer "+token)
-	w = httptest.NewRecorder()
-	r.ServeHTTP(w, passive)
-	require.Equal(t, http.StatusOK, w.Code)
-	require.Equal(t, []int64{1}, toucher.userIDs, "background polling must not count as account activity")
+	for _, tc := range []struct {
+		method, path, query string
+		active              bool
+	}{
+		{http.MethodGet, "/api/v1/client/announcements", "", false},
+		{http.MethodGet, "/api/v1/client/notifications", "?desktop_version=3.5.1", false},
+		{http.MethodPost, "/api/v1/client/notifications/model-1/read", "", true},
+		{http.MethodPost, "/api/v1/client/notifications/read-all", "", true},
+		{http.MethodDelete, "/api/v1/client/notifications", "", true},
+	} {
+		t.Run(tc.method+" "+tc.path, func(t *testing.T) {
+			toucher.userIDs = nil
+			r.Handle(tc.method, tc.path, func(c *gin.Context) { c.Status(http.StatusOK) })
+			request := httptest.NewRequest(tc.method, tc.path+tc.query, nil)
+			request.Header.Set("Authorization", "Bearer "+token)
+			rec := httptest.NewRecorder()
+			r.ServeHTTP(rec, request)
+			require.Equal(t, http.StatusOK, rec.Code)
+			if tc.active {
+				require.Equal(t, []int64{1}, toucher.userIDs)
+			} else {
+				require.Empty(t, toucher.userIDs, "background polling must not count as account activity")
+			}
+		})
+	}
 }
 
 func TestJWTAuth_MissingAuthorizationHeader(t *testing.T) {
