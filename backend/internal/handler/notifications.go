@@ -15,7 +15,7 @@ import (
 )
 
 // Informational only. No external lookup, update feed or executable URL.
-const desktopRelease = "3.5.2"
+const desktopRelease = "1.0.0"
 const desktopHighlights = "快捷指令、菜单栏切换模型与用量趋势体验优化。"
 
 func (h *ClientBridgeHandler) DesktopVersion(c *gin.Context) {

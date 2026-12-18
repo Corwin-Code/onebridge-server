@@ -87,7 +87,7 @@ try {
               if(cmd==="onebridge_action"&&args?.request?.action==="local")return {signed_in:false,origin:"https://api.onebridge.site"};
               if(cmd==="get_init_error"||cmd.includes("update"))return null;
               if(cmd.includes("listen"))return index++;
-              if(cmd.includes("version"))return "0.1.0";
+              if(cmd.includes("version"))return "1.0.0";
               if(cmd.includes("settings"))return {language:"zh",theme:"light"};
               return {};
             }

@@ -65,14 +65,15 @@ func TestSurfaceInboxAndProducts(t *testing.T) {
 	reads := surfaceReads{read: map[int64]time.Time{}}
 	h := f.h.Notifications(NewAnnouncementHandler(service.NewAnnouncementService(surfaceNews{}, reads, surfacePeople{}, surfaceMemberships{})))
 	const inbox = "/api/v1/client/notifications"
-	const old = "?desktop_version=3.5.1"
+	const old = "?desktop_version=0.9.0"
 	const meta = "/api/v1/public/desktop-version"
 	f.api.GET(meta, f.h.DesktopVersion)
 	f.api.GET("/unauthenticated", h)
 	f.request("GET", "/unauthenticated", "", 401)
 	version := f.request("GET", meta, "", 200)
 	require.Equal(t, "https://onebridge.site/downloads", gjson.GetBytes(version.Body.Bytes(), "data.download_url").String())
-	require.Equal(t, desktopRelease, gjson.GetBytes(version.Body.Bytes(), "data.latest_version").String())
+	require.Equal(t, "no-cache", version.Header().Get("Cache-Control"))
+	require.Equal(t, "1.0.0", gjson.GetBytes(version.Body.Bytes(), "data.latest_version").String())
 	f.api.Use(func(c *gin.Context) {
 		c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: 1})
 		c.Request.Header.Set("OneBridge-Contract", "0.1.0-draft.4")
@@ -100,7 +101,9 @@ func TestSurfaceInboxAndProducts(t *testing.T) {
 	f.request("GET", inbox+"?desktop_version=bad", "", 400)
 	require.Len(t, list("").Array(), 2)
 	require.Len(t, list("?desktop_version="+desktopRelease).Array(), 2)
+	require.Len(t, list("?desktop_version=1.1.0").Array(), 2)
 	require.Len(t, list(old).Array(), 3)
+	require.Equal(t, "desktop-1.0.0", list(old).Get(`#(category=="update").id`).String())
 	f.request("POST", inbox+"/announcement-2/read", "", 404)
 	f.request("POST", inbox+"/announcement-1/read", "", 204)
 	require.Contains(t, reads.read, int64(1))
