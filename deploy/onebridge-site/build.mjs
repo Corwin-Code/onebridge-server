@@ -1,4 +1,3 @@
-import { buildWindow } from "./build-window.mjs";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { cp, mkdir, readFile, writeFile, copyFile } from "node:fs/promises";
@@ -18,9 +17,11 @@ const session = await fragment("public-session.js");
 const avatar = (await fragment("member-menu.html")).trim();
 const widget = (await fragment("support-widget.html")).trim();
 const priceMain = (await fragment("pricing-main.html")).trim();
+const estimator = await fragment("estimator.js");
 const source = (await fragment("landing-source.html"))
   .replace("<!-- public-footer -->", footer).replace("<!-- member-menu -->",avatar)
-  .replace("/* public session observer */", session);
+  .replace("/* public session observer */", session)
+  .replace("/* monthly estimator */", () => estimator);
 const resourceSources = Object.fromEntries(await Promise.all(["guide","downloads"].map(async name =>
   [name, await fragment(name + "-source.html")])));
 const controls = await fragment("resource-controls.js");
@@ -44,7 +45,12 @@ async function asset(name, extension, bytes) {
 }
 
 await mkdir(assets, { recursive: true });
-await buildWindow(join(assets,"window"));
+// Only the icon set and brand mark are shared by the web console.
+const common = join(assets,"window");
+await mkdir(common,{recursive:true});
+await copyFile(join(here,"brand.svg"),join(common,"brand.svg"));
+await copyFile(require.resolve("lucide/LICENSE"),join(common,"lucide-LICENSE.txt"));
+await cp(join(here,"screens"),join(assets,"screens"),{recursive:true,filter:file=>!file.endsWith(".DS_Store")});
 const consoleDir=join(assets,"console");
 await mkdir(consoleDir,{recursive:true});
 const consoleHTML=await fragment("console/index.html");
@@ -64,10 +70,11 @@ const compiled = execFileSync(process.execPath, [
 // The CLI's default cssnano colormin rounds translucent palette colors to HSL.
 // Level zero removes formatting while preserving the computed RGBA channels.
 const CleanCSS = require("clean-css");
-const css = new CleanCSS({ level: 0, rebase: false }).minify(compiled.toString());
+const css = new CleanCSS({ level: 0, rebase: false }).minify(compiled.toString() + await fragment("estimator.css"));
 if (css.errors.length) throw new Error(css.errors.join("\n"));
 const stylesheet = await asset("landing", "css", css.styles);
 const lucide = await readFile(join(dirname(require.resolve("lucide/package.json")), "dist/umd/lucide.min.js"));
+await writeFile(join(common,"lucide.js"),lucide.toString().replace(/\/\/# sourceMappingURL=.*$/m,""));
 const icons = await asset("lucide", "js", lucide);
 const portalSource = await fragment("portal.js");
 const portal = await asset("portal", "js", portalSource);
@@ -93,7 +100,6 @@ function wireEntries(html) {
     .replace("All inference traffic runs on isolated gateway pools with real-time settlement.","The gateway health endpoint reports its current status.")
     .replace("[md.statusR1, md.statusR2, md.statusR3].map(row", "[md.statusR1].map(row")
     .replace('${md.statusOk}', '<a href="https://api.onebridge.site/health" target="_blank" rel="noopener">${state.lang==="zh"?"查看状态":"View status"}</a>');
-  page=page.replace("experienceMode 仅控制","切换模式仅控制").replace("experienceMode only","The mode only");
   page=page.replace("const landLangMenu = document.getElementById('landing-lang-menu');", `const languages=[{code:'zh',label:'简体中文'},{code:'en',label:'English'}];
     const landLangMenu=document.getElementById('landing-lang-menu');
     const template=landLangMenu.querySelector('button').cloneNode(false);
@@ -169,7 +175,7 @@ function legalPage(kind, lang) {
   page = replaceOnce(page, '    const state = {', translations + '\n    const state = {');
   // Legal routes share the original navigation, modals, translations and effects.
   // The desktop preview, estimator and FAQ belong to the landing route.
-  for (const [name, id] of [["renderDesktopMockup", "desktop-mockup"], ["updateCalculator", "calc-m-slider"], ["renderFaq", "faq-list"]]) {
+  for (const [name, id] of [["renderFaq", "faq-list"]]) {
     const start = 'function ' + name + '() {';
     page = replaceOnce(page, start, start + "\n      if (!document.getElementById('" + id + "')) return;");
   }
@@ -192,6 +198,7 @@ const footerLabels = labels(portalSource, "footerLabels");
 function englishShell(page) {
   const text = (key) => key.startsWith("footer.") ? footerLabels[key.slice(7)][1] : navLabels[key];
   return page
+    .replace(/data-zh="[^"]*" data-en="([^"]*)"([^>]*>)[^<]*/g, (_, en, end) => 'data-en="' + en + '"' + end + en)
     .replace(/(data-i18n="((?:nav|footer)\.[^"]+)"[^>]*>)[^<]+/g, (_, start, key) => start + escape(text(key)))
     .replace(/aria-label="[^"]+" data-i18n-aria="([^"]+)"/g, (_, key) =>
       'aria-label="' + escape(text(key)) + '" data-i18n-aria="' + key + '"')

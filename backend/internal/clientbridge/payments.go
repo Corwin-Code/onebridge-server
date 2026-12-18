@@ -12,6 +12,12 @@ import (
 	"time"
 )
 
+// The same allowlist guards product discovery, coupons and creation. Existing
+// orders and payment callbacks intentionally do not depend on today's offers.
+const storefrontSQL = `p.enabled AND p.amount_fen IN (2500,5000,10000,20000,50000,100000)`
+
+const minimumPaymentFen = 2500
+
 type Product struct {
 	ID      string   `json:"product_id"`
 	Fen     string   `json:"amount_cny_fen"`
@@ -20,8 +26,8 @@ type Product struct {
 }
 
 func (s *Store) Products(ctx context.Context) ([]Product, error) {
-	rows, e := s.db.QueryContext(ctx, `SELECT p.id,p.amount_fen::text,(p.paid_units+p.grant_units)::text,array_agg(c.method ORDER BY c.method) FROM ob_products p
-      CROSS JOIN ob_payment_channels c WHERE c.enabled AND p.enabled GROUP BY p.id ORDER BY p.amount_fen,p.id`)
+	rows, e := s.db.QueryContext(ctx, `SELECT DISTINCT ON (p.amount_fen) p.id,p.amount_fen::text,(p.paid_units+p.grant_units)::text,array_agg(c.method ORDER BY c.method) FROM ob_products p
+      CROSS JOIN ob_payment_channels c WHERE c.enabled AND `+storefrontSQL+` GROUP BY p.id ORDER BY p.amount_fen, (p.id = 'cny-' || p.amount_fen/100) DESC, p.id`)
 	if e != nil {
 		return nil, e
 	}
@@ -100,6 +106,15 @@ func (s *Store) CreateCouponOrder(ctx context.Context, user int64, op, product, 
 			if product != oldProduct || method != out.Order.Method || oldCoupon != code || (code != "" && out.Order.Fen != strconv.FormatInt(expectedFen, 10)) {
 				return fault(409, "idempotency_conflict")
 			}
+			if out.Order.State == "waiting_confirmation" {
+				var current bool
+				if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM ob_products p WHERE p.id=$1 AND `+storefrontSQL+`)`, product).Scan(&current); err != nil {
+					return err
+				}
+				if !current {
+					return fault(422, "product_unavailable")
+				}
+			}
 			out.Channel.Method = method
 			return nil
 		}
@@ -130,7 +145,7 @@ func (s *Store) CreateCouponOrder(ctx context.Context, user int64, op, product, 
 			p.paid_units-d.units,p.grant_units+d.units,$6,d.units,'waiting_confirmation',now()+interval '15 minutes'
 			FROM ob_products p JOIN ob_payment_channels c ON c.method=$5
 			CROSS JOIN LATERAL (SELECT round(p.paid_units::numeric*$7/p.amount_fen)::bigint units) d
-			WHERE p.id=$4 AND p.enabled AND c.enabled AND p.amount_fen>$7`, id, user, op, product, method, couponID, discountFen)
+			WHERE p.id=$4 AND `+storefrontSQL+` AND c.enabled AND p.amount_fen-$7 >= $8`, id, user, op, product, method, couponID, discountFen, minimumPaymentFen)
 		if e != nil {
 			return e
 		}

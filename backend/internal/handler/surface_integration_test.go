@@ -1,0 +1,119 @@
+//go:build integration
+
+package handler
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
+	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/gin-gonic/gin"
+	"github.com/stretchr/testify/require"
+	"github.com/tidwall/gjson"
+)
+
+type surfacePeople struct{ service.UserRepository }
+
+func (surfacePeople) GetByID(_ context.Context, id int64) (*service.User, error) {
+	return &service.User{ID: id}, nil
+}
+
+type surfaceMemberships struct {
+	service.UserSubscriptionRepository
+}
+
+func (surfaceMemberships) ListActiveByUserID(context.Context, int64) ([]service.UserSubscription, error) {
+	return nil, nil
+}
+
+type surfaceNews struct{ service.AnnouncementRepository }
+
+func (surfaceNews) ListActive(context.Context, time.Time) ([]service.Announcement, error) {
+	return []service.Announcement{{ID: 1, Title: "OneBridge", Status: "active", CreatedAt: time.Now()}, {ID: 2, Status: "draft"}}, nil
+}
+func (s surfaceNews) GetByID(ctx context.Context, id int64) (*service.Announcement, error) {
+	news, _ := s.ListActive(ctx, time.Now())
+	if id != 1 {
+		return nil, service.ErrAnnouncementNotFound
+	}
+	return &news[0], nil
+}
+
+type surfaceReads struct {
+	service.AnnouncementReadRepository
+	read map[int64]time.Time
+}
+
+func (r surfaceReads) GetReadMapByUser(context.Context, int64, []int64) (map[int64]time.Time, error) {
+	return r.read, nil
+}
+func (r surfaceReads) MarkRead(_ context.Context, id, _ int64, at time.Time) error {
+	r.read[id] = at
+	return nil
+}
+func (r surfaceReads) MarkVisibleRead(_ context.Context, _ int64, ids []int64, at time.Time) error {
+	for _, id := range ids {
+		r.read[id] = at
+	}
+	return nil
+}
+
+func TestSurfaceInboxAndProducts(t *testing.T) {
+	f := newCatalogFixture(t)
+	reads := surfaceReads{read: map[int64]time.Time{}}
+	h := f.h.Notifications(NewAnnouncementHandler(service.NewAnnouncementService(surfaceNews{}, reads, surfacePeople{}, surfaceMemberships{})))
+	const inbox = "/api/v1/client/notifications"
+	const old = "?desktop_version=3.5.1"
+	const meta = "/api/v1/public/desktop-version"
+	f.api.GET(meta, f.h.DesktopVersion)
+	f.api.GET("/unauthenticated", h)
+	f.request("GET", "/unauthenticated", "", 401)
+	version := f.request("GET", meta, "", 200)
+	require.Equal(t, "https://onebridge.site/downloads", gjson.GetBytes(version.Body.Bytes(), "data.download_url").String())
+	require.Equal(t, desktopRelease, gjson.GetBytes(version.Body.Bytes(), "data.latest_version").String())
+	f.api.Use(func(c *gin.Context) {
+		c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: 1})
+		c.Request.Header.Set("OneBridge-Contract", "0.1.0-draft.4")
+	})
+	f.api.GET(inbox, h)
+	f.api.POST(inbox+"/:id/read", h)
+	f.api.POST(inbox+"/read-all", h)
+	f.api.DELETE(inbox, h)
+	const profile = "/api/v1/client/profile"
+	f.api.GET(profile, f.h.Profile)
+	_, err := f.db.Exec(`INSERT INTO ob_payment_channels VALUES('wechat_native','issuer','merchant',1,true)`)
+	require.NoError(t, err)
+	page := f.request("GET", profile, "", 200)
+	data := gjson.GetBytes(page.Body.Bytes(), "data")
+	require.Equal(t, "0.1.0-draft.4", data.Get("contract_version").String())
+	require.Equal(t, "2500", data.Get("topup_products.0.amount_cny_fen").String())
+	require.Equal(t, "wechat_native", data.Get("topup_products.0.methods.0").String())
+	require.Len(t, data.Get("topup_products").Array(), 6)
+	f.request("GET", profile, "", 304, page.Header().Get("ETag"))
+	list := func(query string) gjson.Result {
+		w := f.request("GET", inbox+query, "", 200)
+		require.Contains(t, w.Header().Get("Cache-Control"), "no-store")
+		return gjson.GetBytes(w.Body.Bytes(), "data.items")
+	}
+	f.request("GET", inbox+"?desktop_version=bad", "", 400)
+	require.Len(t, list("").Array(), 2)
+	require.Len(t, list("?desktop_version="+desktopRelease).Array(), 2)
+	require.Len(t, list(old).Array(), 3)
+	f.request("POST", inbox+"/announcement-2/read", "", 404)
+	f.request("POST", inbox+"/announcement-1/read", "", 204)
+	require.Contains(t, reads.read, int64(1))
+	f.request("POST", inbox+"/read-all"+old, "", 204)
+	for _, item := range list(old).Array() {
+		require.True(t, item.Get("read").Bool())
+	}
+	f.request("DELETE", inbox+old, "", 204)
+	require.Empty(t, list(old).Array())
+	f.publish()
+	notices := list(old).Array()
+	require.Len(t, notices, 1)
+	require.Equal(t, "model", notices[0].Get("category").String())
+	require.Equal(t, "Demo", notices[0].Get("content").String())
+	require.False(t, notices[0].Get("read").Bool())
+}

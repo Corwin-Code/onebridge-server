@@ -414,11 +414,11 @@
               <!-- Import to OneBridge Button -->
               <button
                 v-if="!publicSettings?.hide_ccs_import_button"
-                @click="importToCcswitch(row)"
+                @click="importToOneBridge(row)"
                 class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-blue-50 hover:text-blue-600 dark:hover:bg-blue-900/20 dark:hover:text-blue-400"
               >
                 <Icon name="upload" size="sm" />
-                <span class="text-xs">{{ t('keys.importToCcSwitch') }}</span>
+                <span class="text-xs">{{ t('keys.importToOneBridge') }}</span>
               </button>
               <!-- Toggle Status Button -->
               <button
@@ -1091,7 +1091,7 @@
       @close="closeUseKeyModal"
     />
 
-    <!-- CCS Client Selection Dialog for Antigravity -->
+    <!-- Desktop Client Selection Dialog for Antigravity -->
     <BaseDialog
       :show="showCcsClientSelect"
       :title="t('keys.ccsClientSelect.title')"
@@ -1243,10 +1243,10 @@ import PlatformIcon from '@/components/common/PlatformIcon.vue'
 import { platformBadgeLightClass } from '@/utils/platformColors'
 import { KEY_GROUP_PROVIDERS, KEY_GROUP_PROVIDER_ICONS, getKeyGroupProvider, type KeyGroupProvider } from '@/utils/keyGroupProviders'
 import {
-  CC_SWITCH_USAGE_SCRIPT,
-  buildCcSwitchImportDeeplink,
-  type CcSwitchClientType
-} from '@/utils/ccswitchImport'
+  ONEBRIDGE_USAGE_SCRIPT,
+  buildOneBridgeImportDeeplink,
+  type OneBridgeClientType
+} from '@/utils/onebridgeImport'
 
 // Helper to format date for datetime-local input
 const formatDateTimeLocal = (isoDate: string): string => {
@@ -2031,7 +2031,7 @@ const resetRateLimitUsage = async () => {
   }
 }
 
-const importToCcswitch = (row: ApiKey) => {
+const importToOneBridge = (row: ApiKey) => {
   const platform = row.group?.platform || 'anthropic'
 
   // For antigravity platform, show client selection dialog
@@ -2045,13 +2045,13 @@ const importToCcswitch = (row: ApiKey) => {
   executeCcsImport(row, platform === 'gemini' ? 'gemini' : 'claude')
 }
 
-const executeCcsImport = (row: ApiKey, clientType: CcSwitchClientType) => {
+const executeCcsImport = (row: ApiKey, clientType: OneBridgeClientType) => {
   const baseUrl = publicSettings.value?.api_base_url || window.location.origin
   const platform = row.group?.platform || 'anthropic'
 
-  const usageScript = CC_SWITCH_USAGE_SCRIPT
+  const usageScript = ONEBRIDGE_USAGE_SCRIPT
   const providerName = (publicSettings.value?.site_name || 'onebridge').trim() || 'onebridge'
-  const deeplink = buildCcSwitchImportDeeplink({
+  const deeplink = buildOneBridgeImportDeeplink({
     baseUrl,
     platform,
     clientType,
@@ -2067,15 +2067,15 @@ const executeCcsImport = (row: ApiKey, clientType: CcSwitchClientType) => {
     setTimeout(() => {
       if (document.hasFocus()) {
         // Still focused means the protocol handler likely failed
-        appStore.showError(t('keys.ccSwitchNotInstalled'))
+        appStore.showError(t('keys.desktopNotInstalled'))
       }
     }, 100)
   } catch (error) {
-    appStore.showError(t('keys.ccSwitchNotInstalled'))
+    appStore.showError(t('keys.desktopNotInstalled'))
   }
 }
 
-const handleCcsClientSelect = (clientType: CcSwitchClientType) => {
+const handleCcsClientSelect = (clientType: OneBridgeClientType) => {
   if (pendingCcsRow.value) {
     executeCcsImport(pendingCcsRow.value, clientType)
   }

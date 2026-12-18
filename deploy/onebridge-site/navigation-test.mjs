@@ -1,3 +1,6 @@
+import {buildWindow} from './build-window.mjs';
+import {mkdtemp,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
 import {consoleRegression} from './console-v3-test.mjs';
 import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -12,7 +15,7 @@ if (Boolean(values.dir) === Boolean(values.target)) throw new Error('Supply eith
 const origin = values.target ? new URL(values.target).origin : 'https://onebridge.site';
 const browser = await chromium.launch({executablePath:values.browser,headless:true,args:values.dir?['--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']:[]});
 const widths = [320,360,375,389,390,414,640,767,768,800,853,900,960,1023,1024,1025,1080,1152,1180,1260,1279,1280,1440];
-const mime={'.html':'text/html','.css':'text/css','.js':'application/javascript','.woff2':'font/woff2','.svg':'image/svg+xml','.png':'image/png'};
+const mime={'.html':'text/html','.css':'text/css','.js':'application/javascript','.woff2':'font/woff2','.svg':'image/svg+xml','.png':'image/png','.webp':'image/webp'};
 let checked=0;
 try {
   let member=false,publicModels=[];
@@ -49,9 +52,16 @@ try {
   const page=await context.newPage(), errors=[];
   page.on('pageerror',error=>errors.push(error.message));
   if (values.dir) {
-    // Load the same native window bytes checked by the desktop lock. The
-    // website preview below exercises the separate framed presentation.
+    // Keep the pinned shared renderer under test without publishing its
+    // obsolete demonstration shell on the public site.
     const native = await context.newPage();
+    const standalone = await mkdtemp(resolve(tmpdir(),'onebridge-window-'));
+    await buildWindow(standalone);
+    await native.route(origin+'/site-assets/window/**', route => {
+      const path = resolve(standalone, new URL(route.request().url()).pathname.slice('/site-assets/window/'.length));
+      if (!path.startsWith(standalone + sep)) return route.abort();
+      return route.fulfill({path,contentType:mime[extname(path)]});
+    });
     native.on('pageerror', error => errors.push(error.message));
     await native.setViewportSize({width:1280,height:800});
     await native.goto(origin+'/site-assets/window/index.html');
@@ -89,6 +99,7 @@ try {
       assert.ok(geometry.overflow<=1,'native content overflow at '+width);
     }
     await native.close();
+    await rm(standalone,{recursive:true});
   }
   const menu=page.locator('#btn-site-nav'), panel=page.locator('#site-nav-menu');
   const destinations=page.locator('#site-nav-inline a:visible, #site-nav-destinations a:visible');
@@ -238,32 +249,6 @@ try {
     await page.evaluate(()=>document.fonts.ready);
     if (values.screenshots) await element.screenshot({path:resolve(values.screenshots,name+'.png'),animations:'disabled'});
   };
-  const captureWindow = async (name) => {
-    if (!values.screenshots) return;
-    await page.locator('#page-preloader').waitFor({state:'hidden'});
-    const iframe = page.locator('#desktop-example');
-    await iframe.evaluate(el=>scrollTo({top:el.getBoundingClientRect().top+scrollY-96,behavior:'instant'}));
-    await page.waitForFunction(()=>{
-      for(let el=document.querySelector('#desktop-example');el;el=el.parentElement) {
-        if(Number(getComputedStyle(el).opacity)<0.999) return false;
-      }
-      return true;
-    });
-    await page.frameLocator('#desktop-example').locator('body').evaluate(async body=>{
-      await body.ownerDocument.fonts.ready;
-      await Promise.all(body.ownerDocument.getAnimations().filter(a=>Number.isFinite(a.effect?.getTiming().iterations)).map(a=>a.finished.catch(()=>{})));
-    });
-    const box=await iframe.evaluate(async el=>{
-      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
-      const r=el.getBoundingClientRect();
-      return {x:Math.round(r.left+scrollX),y:Math.round(r.top+scrollY),width:Math.floor(r.width),height:Math.floor(r.height)};
-    });
-    const client=await context.newCDPSession(page);
-    try {
-      const shot=await client.send('Page.captureScreenshot',{format:'png',clip:{...box,scale:1},captureBeyondViewport:true});
-      await writeFile(resolve(values.screenshots,name+'.png'),Buffer.from(shot.data,'base64'));
-    } finally { await client.detach(); }
-  };
   publicModels=[{model_id:'code-example',display_name:'Code Example',family:'Example',tools:['codex_cli'],input_price_cny:'3.20',cache_read_price_cny:'0.16',output_price_cny:'16.00'}];
   for (const [width,height] of [[1024,768],[1080,800],[1180,800],[1280,800],[1440,900],[390,844]]) {
     await page.setViewportSize({width,height});
@@ -303,25 +288,13 @@ try {
       });
       assert.ok(aligned, 'copyright and contact buttons at ' + width);
       await capture(footer, width+'-footer');
-      const preview = page.locator('#desktop-example');
-      // On mobile the window is taller than the viewport. Keep its tabs below the sticky header.
-      await page.locator('#desktop').evaluate(el=>el.scrollIntoView({block:'start',behavior:'instant'}));
-      await page.frameLocator('#desktop-example').locator('[data-config-path]').first().waitFor();
-      await preview.evaluate(async el => {
-        await el.contentDocument.fonts.ready;
-        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-      });
-      const measuredHeight = () => preview.evaluate(el => el.offsetHeight);
-      const toolsHeight = await measuredHeight();
-      assert.equal(await page.locator('#desktop button').count(),0);
-      await page.frameLocator('#desktop-example').locator('[data-tab=billing]').click();
-      await page.frameLocator('#desktop-example').locator('[data-example-label]').waitFor();
-      assert.equal(await measuredHeight(), toolsHeight);
-      assert.ok(await preview.evaluate(el => parseFloat(el.contentWindow.getComputedStyle(el.contentDocument.querySelector('main')).minHeight) >= 420));
-      await page.frameLocator('#desktop-example').locator('[data-tab=tools]').click();
-      await page.frameLocator('#desktop-example').locator('[data-config-path]').first().waitFor();
-      assert.equal(await measuredHeight(), toolsHeight);
-      for (const amount of ['¥20', '¥0']) {
+      assert.equal(await page.locator('#desktop iframe').count(),0);
+      assert.equal(await page.locator('#desktop img[loading=lazy][width][height]').count(),10);
+      await page.locator('#desktop').scrollIntoViewIfNeeded();
+      await page.locator('[data-shot="tools-dark"]').click();
+      await page.locator('[data-view="tools-dark"] img').evaluate(img=>img.decode());
+      await page.locator('[data-shot="tools-light"]').click();
+      for (const amount of ['¥25', '¥0']) {
         assert.ok(await page.locator('#pricing .tabular-nums').evaluateAll((nodes, expected) =>
           nodes.some(node => node.firstChild.textContent.trim() === expected), amount));
       }
@@ -334,57 +307,40 @@ try {
       return [...range.getClientRects()].every(line=>line.left>=box.left+8 && line.right<=box.right-8);
     })), 'Connection diagram labels fit at '+width);
     await page.locator('#desktop').scrollIntoViewIfNeeded();
-    const frame=page.frameLocator('#desktop-example');
-    for (const name of ['Claude Code','Codex (CLI / Desktop)','WorkBuddy']) {
-      await frame.getByRole('heading',{name,exact:true}).waitFor();
-    }
-    assert.deepEqual(await frame.locator('[data-config-path]').allTextContents(),
-      ['~/.claude/settings.json','~/.codex/config.toml','~/.workbuddy/models.json']);
-    if(width>=1024){
-      const summary=frame.locator('[data-preview-summary]');
-      assert.match(await summary.innerText(),/可用余额[\s\S]*¥128\.40[\s\S]*网关直连正常/);
-      assert.ok(await summary.evaluate(el=>Math.abs(el.closest('aside').getBoundingClientRect().bottom-el.getBoundingClientRect().bottom-16)<2));
-    }
-    assert.equal(await frame.locator('article').count(),3);
-    // A stationary pointer can trigger a card's lift animation after anchor scrolling.
-    await page.mouse.move(0,0);
-    await frame.locator('article').first().evaluate(async el=>{
-      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
-      const animations=Array.from(el.ownerDocument.querySelectorAll('article')).flatMap(card=>card.getAnimations());
-      await Promise.all(animations.map(a=>a.finished.catch(()=>{})));
-    });
-    const positions=await frame.locator('article').evaluateAll(a=>a.map(n=>{const r=n.getBoundingClientRect();return [r.x,r.y]}));
-    const wide = await frame.locator('body').evaluate(n=>n.ownerDocument.defaultView.innerWidth>=768);
-    assert.equal(positions.length,3);
-    if (wide) {
-      assert.ok(positions.every(p=>p[1]===positions[0][1]));
-      assert.ok(positions[0][0]<positions[1][0] && positions[1][0]<positions[2][0]);
-    } else assert.ok(positions[0][1]<positions[1][1] && positions[1][1]<positions[2][1]);
-    const pathTops=await frame.locator('[data-config-path]').evaluateAll(nodes=>nodes.map(n=>n.getBoundingClientRect().top));
-    assert.equal(pathTops.length,3);
-    if(wide) assert.ok(Math.max(...pathTops)-Math.min(...pathTops)<=1, 'Configuration paths are aligned at '+width);
-    assert.ok(await frame.locator('article h3').evaluateAll(headings=>headings.every(el=>{
-      const title=el.getBoundingClientRect(),badge=el.nextElementSibling.getBoundingClientRect();
-      return title.right<badge.left && Math.abs(title.top+title.height/2-badge.top-badge.height/2)<1;
-    })), 'Connection badges sit beside the tool titles');
-    await captureWindow(width+'-tools');
-    const renderedInPlace=await page.locator('#desktop-example').evaluate(iframe=>{
-      const original=iframe.contentDocument;
-      for(const [tab,selector] of [['billing','[data-example-label]'],['tools','[data-config-path]'],['billing','[data-request]']]){
-        original.querySelector('[data-tab='+tab+']').click();
-        const panel=iframe.contentDocument.querySelector('main > div');
-        if(original!==iframe.contentDocument || !panel?.querySelector(selector) || getComputedStyle(panel).opacity!=='1') return false;
+    for (const [i, shots] of [['tools-light','tools-dark'],['commands','widget'],['diff','snapshots','doctor'],['skills','mcp','prompts']].entries()) {
+      await page.locator('[data-scene="'+i+'"]').click();
+      const scene=page.locator('#scene-'+i);
+      const height=await scene.evaluate(el=>el.offsetHeight);
+      for(const shot of shots) {
+        await scene.locator('[data-shot="'+shot+'"]').click();
+        const img=scene.locator('img:visible');
+        await img.scrollIntoViewIfNeeded();
+        assert.deepEqual(await img.evaluate(async el=>{
+          await el.decode();
+          return [el.naturalWidth,el.naturalHeight,el.width<=document.documentElement.clientWidth];
+        }),shot==='widget'?[488,476,true]:[2560,1600,true]);
+        assert.equal(await scene.evaluate(el=>el.offsetHeight),height,'switching screenshots keeps layout stable');
+        await capture(scene,width+'-'+shot);
       }
-      return true;
-    });
-    assert.ok(renderedInPlace,'Both scenes render synchronously in the same document at '+width);
-    const row=frame.locator('[data-request]');
-    assert.match(await row.innerText(),/Code Example/);
-    assert.doesNotMatch(await frame.locator('body').innerText(),/待结算|冻结|¥\d+\.\d{5}/);
-    for(const amount of ['¥0.0085','¥0.0026','¥0.0004','¥0.0056']) await row.getByText(amount,{exact:true}).waitFor();
-    assert.equal(await frame.locator('[data-example-label]').innerText(),'示例数据');
-    for(const label of ['¥128.40','本月缓存省费','¥24.10']) await frame.locator('main').getByText(label,{exact:true}).waitFor();
-    await captureWindow(width+'-billing');
+    }
+    const cost=page.locator('#monthly-cost');
+    await cost.scrollIntoViewIfNeeded();
+    assert.equal(await cost.locator('[data-scenario]').count(),3);
+    for (const [idx, m, out, hit, plan] of [[0,3,.3,60,20],[1,12,1.2,75,100],[2,60,6,85,200]]) {
+      await cost.locator('[data-scenario="'+idx+'"]').click();
+      assert.equal(await cost.locator('[data-plan][aria-pressed=true]').getAttribute('data-plan'),String(plan));
+      if(values.dir){
+        const p=publicModels[0];
+        const cached=m*hit/100;
+        const total=(m-cached)*p.input_price_cny+cached*p.cache_read_price_cny+out*p.output_price_cny;
+        assert.equal(await cost.locator('#res-ours').textContent(),'¥'+(total*.8).toFixed(2)+' – ¥'+(total*1.2).toFixed(2));
+        assert.equal(await cost.locator('#res-saved').textContent(),'¥'+(cached*(p.input_price_cny-p.cache_read_price_cny)).toFixed(2));
+      }
+    }
+    await cost.locator('summary').click();
+    await cost.locator('#calc-c-slider').press('Home');
+    if(values.dir)assert.equal(await cost.locator('#res-saved').textContent(),'¥0.00');
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
     await page.goto(origin+'/guide?lang=zh');
     if (width>=1024){
       await page.locator('#guide-open-chat').click();
@@ -505,7 +461,8 @@ try {
       await page.evaluate(()=>scrollTo({top:0,behavior:'instant'}));
       await page.waitForFunction(()=>document.querySelector('footer').getBoundingClientRect().top<=innerHeight || !document.querySelector('#chat-fab').inert);
       if(path==='/'){
-        assert.equal(await page.locator('[data-i18n="calc.perMonth"]').first().evaluate(e=>getComputedStyle(e).whiteSpace),'nowrap');
+        assert.ok(await page.locator('.ob-result').evaluate(el=>el.scrollWidth<=el.clientWidth));
+        assert.equal(await page.locator('#monthly-cost h3').last().innerText(),lang==='zh'?'对比官方月付订阅':'Compare a monthly subscription');
         assert.equal(await page.locator('#connection-flow strong').first().textContent(),'Claude Code · Codex · WorkBuddy');
         assert.equal(await page.locator('[data-i18n="why.gateway"]').innerText(),lang==='zh'?'OneBridge 智能网关':'OneBridge smart gateway');
       }

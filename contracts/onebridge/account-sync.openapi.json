@@ -1,0 +1,593 @@
+{
+  "openapi": "3.1.1",
+  "info": {
+    "title": "OneBridge account and desktop information",
+    "version": "1.0.0",
+    "description": "Additive account APIs using the signed-in user session. Device credentials are not user sessions. The existing device profile and billing contract remains unchanged."
+  },
+  "security": [
+    {
+      "UserSession": []
+    }
+  ],
+  "paths": {
+    "/health": {
+      "get": {
+        "operationId": "checkReachability",
+        "description": "Local process reachability only. No account, billing or model access.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "required": true,
+                "schema": {
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "const": "ok"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/public/desktop-version": {
+      "get": {
+        "operationId": "getDesktopVersion",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "required": true,
+                "schema": {
+                  "const": "no-cache"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "const": 0
+                    },
+                    "message": {
+                      "const": "success"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/DesktopVersion"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/me": {
+      "get": {
+        "operationId": "getMyIdentity",
+        "description": "Additional aliases in the existing user DTO. All previous fields are retained.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "required": true,
+                "schema": {
+                  "const": "private, no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "const": 0
+                    },
+                    "message": {
+                      "const": "success"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/Identity"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid session"
+          }
+        }
+      }
+    },
+    "/api/v1/client/account/profile": {
+      "get": {
+        "operationId": "getAccountProfile",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "required": true,
+                "schema": {
+                  "const": "private, no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "const": 0
+                    },
+                    "message": {
+                      "const": "success"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/Profile"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid session"
+          }
+        }
+      },
+      "put": {
+        "operationId": "saveAccountProfile",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProfilePut"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Saved. No response body."
+          },
+          "400": {
+            "description": "Invalid input"
+          },
+          "401": {
+            "description": "Missing or invalid session"
+          }
+        }
+      },
+      "patch": {
+        "operationId": "patchAccountProfile",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProfilePatch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Saved. No response body."
+          },
+          "400": {
+            "description": "Invalid input"
+          },
+          "401": {
+            "description": "Missing or invalid session"
+          }
+        }
+      }
+    },
+    "/api/v1/user/profile": {
+      "patch": {
+        "operationId": "patchUserProfile",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProfilePatch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Saved. No response body."
+          },
+          "400": {
+            "description": "Invalid input"
+          },
+          "401": {
+            "description": "Missing or invalid session"
+          }
+        }
+      }
+    },
+    "/api/v1/client/notifications": {
+      "get": {
+        "operationId": "listNotifications",
+        "parameters": [
+          {
+            "name": "desktop_version",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "description": "Optional installed semantic version without a v prefix. Include the same value on receipt requests to see the same set of release notices."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "required": true,
+                "schema": {
+                  "const": "private, no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "const": 0
+                    },
+                    "message": {
+                      "const": "success"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/Notification"
+                          }
+                        }
+                      },
+                      "required": [
+                        "items"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input"
+          },
+          "401": {
+            "description": "Missing or invalid session"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "hideNotifications",
+        "description": "Hide current notices for the current user only. Future notices are unaffected.",
+        "parameters": [
+          {
+            "name": "desktop_version",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "description": "Optional installed semantic version without a v prefix. Include the same value on receipt requests to see the same set of release notices."
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Saved. No response body."
+          },
+          "400": {
+            "description": "Invalid input"
+          },
+          "401": {
+            "description": "Missing or invalid session"
+          }
+        }
+      }
+    },
+    "/api/v1/client/notifications/{id}/read": {
+      "post": {
+        "operationId": "readNotification",
+        "parameters": [
+          {
+            "in": "path",
+            "required": true,
+            "name": "id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "desktop_version",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "description": "Optional installed semantic version without a v prefix. Include the same value on receipt requests to see the same set of release notices."
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Saved. No response body."
+          },
+          "400": {
+            "description": "Invalid input"
+          },
+          "401": {
+            "description": "Missing or invalid session"
+          },
+          "404": {
+            "description": "No such visible notification"
+          }
+        }
+      }
+    },
+    "/api/v1/client/notifications/read-all": {
+      "post": {
+        "operationId": "readAllNotifications",
+        "parameters": [
+          {
+            "name": "desktop_version",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "description": "Optional installed semantic version without a v prefix. Include the same value on receipt requests to see the same set of release notices."
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Saved. No response body."
+          },
+          "400": {
+            "description": "Invalid input"
+          },
+          "401": {
+            "description": "Missing or invalid session"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "UserSession": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT"
+      }
+    },
+    "schemas": {
+      "Identity": {
+        "type": "object",
+        "properties": {
+          "nickname": {
+            "type": "string"
+          },
+          "avatar": {
+            "type": "string",
+            "description": "Image data URI or the existing account image. An empty string restores the initial."
+          }
+        },
+        "required": [
+          "nickname",
+          "avatar"
+        ]
+      },
+      "Profile": {
+        "type": "object",
+        "properties": {
+          "nickname": {
+            "type": "string"
+          },
+          "avatar": {
+            "type": "string",
+            "description": "Image data URI or the existing account image. An empty string restores the initial."
+          },
+          "bindings": {
+            "type": "object",
+            "properties": {
+              "google": {
+                "type": "object",
+                "properties": {
+                  "bound": {
+                    "type": "boolean"
+                  },
+                  "can_unbind": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "bound",
+                  "can_unbind"
+                ]
+              },
+              "github": {
+                "type": "object",
+                "properties": {
+                  "bound": {
+                    "type": "boolean"
+                  },
+                  "can_unbind": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "bound",
+                  "can_unbind"
+                ]
+              }
+            },
+            "required": [
+              "google",
+              "github"
+            ]
+          }
+        },
+        "required": [
+          "nickname",
+          "avatar",
+          "bindings"
+        ]
+      },
+      "ProfilePatch": {
+        "type": "object",
+        "properties": {
+          "nickname": {
+            "type": "string",
+            "description": "1–32 UTF-16 code units after trimming spaces. Start with a letter or digit. Letters, numbers, marks, space, dot, underscore, middle dot and hyphen are accepted."
+          },
+          "avatar": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^(?:data:image/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+=*|)$",
+            "description": "Send a centered 256×256 crop. Server fully decodes the declared format, at most 100 KiB and up to 512×512 pixels. Clear with null or the empty string."
+          }
+        },
+        "additionalProperties": false,
+        "minProperties": 1,
+        "description": "Omitted fields are preserved. Maximum JSON request size 150 KiB."
+      },
+      "ProfilePut": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ProfilePatch"
+          },
+          {
+            "type": "object",
+            "required": [
+              "nickname"
+            ]
+          }
+        ]
+      },
+      "Notification": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Opaque, user-visible event identifier."
+          },
+          "category": {
+            "enum": [
+              "announcement",
+              "balance",
+              "model",
+              "update"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "content": {
+            "type": "string"
+          },
+          "published_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "read": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "category",
+          "title",
+          "content",
+          "published_at",
+          "read"
+        ]
+      },
+      "DesktopVersion": {
+        "type": "object",
+        "properties": {
+          "latest_version": {
+            "type": "string"
+          },
+          "highlights": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "download_url": {
+            "type": "string",
+            "format": "uri",
+            "const": "https://onebridge.site/downloads"
+          }
+        },
+        "required": [
+          "latest_version",
+          "highlights",
+          "download_url"
+        ]
+      }
+    }
+  }
+}

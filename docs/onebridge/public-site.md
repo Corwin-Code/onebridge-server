@@ -6,7 +6,7 @@
 
 | 构建输入 | SHA-256 |
 | --- | --- |
-| [完整 HTML 原稿](../../deploy/onebridge-site/landing-source.html) | `dc93049ece58baa6c9063fbc29147ff9cdfff0308fbcfb77b188644338463416` |
+| [完整 HTML 原稿](../../deploy/onebridge-site/landing-source.html) | `895d8b4f419128231089ce98a216fae745530df344f7dc8bf8ebf1fcf35447d6` |
 | [站点地图原稿](../../deploy/onebridge-site/sitemap-source.xml) | `7e4e2d2d60da1d8e09dbb80f4d60968caf32c703053a3de29c29ed7a62ca14a5` |
 
 首页直接由完整 HTML 原稿生成。构建从原稿提取 Tailwind 配置，用 3.4.17 CLI 扫描原稿，用保留颜色值的压缩器处理输出。默认颜色优化可能把带透明度的 RGB 转成有舍入误差的 HSL。原稿的样式表和编译样式的层叠顺序影响实际颜色。Lucide 0.460.0、Inter、Noto Sans SC 和 JetBrains Mono 从同源的 `/site-assets/` 加载。字体按原来字重与 Unicode 范围分片，许可证随包发布。核准时浏览器收到的原始字体 CSS 摘要是 `324daa32c5f3ed2176d450a259bf3f7e5665f4f8e76061688df0c9e6295a2fbe`。
@@ -19,13 +19,13 @@ node deploy/onebridge-site/build.mjs deploy/onebridge-site/dist
 python3 -B deploy/onebridge-site/verify.py --dir deploy/onebridge-site/dist
 ```
 
-构建复用原稿的布局、自定义样式、双语词典和 SVG。下载链接指向官网的下载中心，网关状态仅作静态展示。首页以只读模式嵌入桌面客户端的同一窗口。工具场景展示三份原生配置路径。窗口内侧栏切换工具和账单场景。账单预览展示示例余额与本月缓存省费，费用保留两至四位小数，桌面实际账单仍保留八位小数。控制台、登录、注册分别位于 API 域名的 `/dashboard`、`/login`、`/register`。共用页脚直接链接至独立隐私政策、服务条款和公开价目。站点地图的条目和更新时间取自原稿，构建时统一域名。
+构建复用原稿的布局、自定义样式、双语词典和 SVG。下载链接指向官网的下载中心，网关状态仅作静态展示。首页用十张懒加载的 WebP 展示四组真实桌面场景。估算器只从公开目录读取可用模型与价格，用户可按工具、月用量、缓存命中率和示例汇率调整。参见[账户服务、验收与回滚说明](surface-sync.md)。控制台、登录、注册分别位于 API 域名的 `/dashboard`、`/login`、`/register`。共用页脚直接链接至独立隐私政策、服务条款和公开价目。站点地图的条目和更新时间取自原稿，构建时统一域名。
 
 首页、手册、合规页和页脚的在线咨询都打开共用抽屉。页脚进入视口时只隐藏悬浮按钮，邮件链接仅保留在页脚及抽屉内。发布前在 1280×800、1440×900 检查菜单、咨询入口、架构图和桌面预览，并核对下载页两种系统下三款工具的完整命令及复制结果。首页缓存节省示例只比较已命中输入的单价，与桌面示例采用相同的普通输入和缓存读取价格，不代表整笔账单折扣。
 
 首页与合规页沿用已验收的导航。自 1024px 起，顶栏单行平铺核心优势、客户端预览、透明价目，细竖线后接用户手册、下载中心。间距自 1280px 起由 20px 增至 28px。小于 1024px 时，右上角汉堡按钮打开包含相同五项的右侧抽屉，支持 Escape、关闭按钮和点击遮罩。常见问题保留在首页正文，下载页与手册沿用各自原稿的页眉。仅已登录用户看到顶栏控制台，访客看到登录和注册。网关状态位于页脚。真实发信、OAuth 授权、下载发行与商业可用性各自有独立的验收依据。新增合资格活动的默认赠额为 ¥5.00，等于 500,000,000 个赠额单位，仅用于站内技术验证、不可提现。[邀请试点运行手册](invitation-runbook.md)
 
-官网、手册、下载、价目和法律页面共用两层页脚。发布时在 1080×800、1440×900 和 390×844 检查版权单行、邮件图标对齐，并确保页脚咨询和邮件入口不受悬浮按钮遮挡，并在同一宽度往返切换两种桌面示例，核对窗口高度一致。官网内嵌预览按当前宽度和语言为两个面板预留共同高度，至少 420px。
+官网、手册、下载、价目和法律页面共用两层页脚。发布时在 1080×800、1440×900 和 390×844 检查版权单行、邮件图标对齐，并确保页脚咨询和邮件入口不受悬浮按钮遮挡。切换展示场景时核对浅色、深色、快捷指令、菜单栏、配置和扩展画面，检查固定宽高与移动端排版。
 
 托管控制台直接使用现有用户和管理员鉴权。老版本前端调用管理员部署确认接口时得到 `required: false`。发布验收覆盖普通用户及管理员的 Google OAuth 登录、管理接口角色隔离及控制台直达。
 
@@ -59,22 +59,21 @@ python3 -B deploy/onebridge-site/verify.py --live --dir deploy/onebridge-site/di
 
 | 界面 | 唯一 HTML 设计真源 | SHA-256 |
 | --- | --- | --- |
-| 官网 | `deploy/onebridge-site/landing-source.html` | `9839a95f2719ff9f31ab3e55b5859bd7c3ded0153a910a30e9c09abe13538ca0` |
-| 用户控制台与管理控制台 | `deploy/onebridge-site/console-source.html` | `fd31b74c1dac930b0e5126f58fe576aeecc432062f4545053ae66d7f4c9bc720` |
-| 桌面窗口 | `deploy/onebridge-site/window/desktop-source.html` | `6fc9fa992c4b345ff87a0cb757919f267f7a608432c540628b977f0f6442a018` |
+| 官网 | `deploy/onebridge-site/landing-source.html` | `895d8b4f419128231089ce98a216fae745530df344f7dc8bf8ebf1fcf35447d6` |
+| 用户控制台与管理控制台 | `deploy/onebridge-site/console/index.html` | `e407d3ba0e062bf0cb8dce4128f2a048a5bf961409dbc97a97ffee22a240308e` |
+| 兼容窗口资源 | `deploy/onebridge-site/window/desktop-source.html` | `6fc9fa992c4b345ff87a0cb757919f267f7a608432c540628b977f0f6442a018` |
 
-- [ ] 使用锁定的 Tailwind 3.4.17 及本地字体和 Lucide 构建。在 macOS 和 Windows 上将桌面包内的整个 `window/` 与同一服务端提交的 `build-window.mjs` 输出逐文件比较。官网以中英文静态任务示例展示工具接通、账单查询和恢复配置。场景区仅切换本地示例，不加载桌面应用、不读取设备和钱包。
-- [ ] 在 1440×900 与 390×844 逐项比对官网五个区域、桌面两种模式、用户与管理台。记录字体、窗标、官网预览三工具在中屏及以上三列等宽、小屏单列，桌面应用保留原布局、语言菜单关闭与持久化。单列实际账户数据、权限、未开放功能以及场景示例与真实桌面操作的区别。
+- [ ] 使用锁定的 Tailwind 3.4.17、本地字体和 Lucide 构建。用桌面端的资源校验脚本比较兼容窗口文件。官网场景区只切换静态实拍图，不加载桌面应用或设备信息。
+- [ ] 在 1440×900 与 390×844 核对官网、用户和管理台，切换中英文，检查场景、估算器、咨询入口和登录状态。
 - [ ] 在生成的静态站点、Vue dist 和桌面 dist 上运行 `python3 deploy/onebridge-site/scan-product.py <目录...>`。保留管理员授权可查的真实金额。未认证浏览器访问控制台必须由真实路由守卫引导登录。
 - [ ] 使用测试库验证 WorkBuddy Chat Completions 到 Responses 的工具及流式响应、最终出站封顶、冻结、计量回执、中断与撤销。新计价版本需单独审核启用。完成私有生产边缘双探针复核后记录请求编号。
 
 ### 从真实应用入口复验
 
-先构建 Vue、Tauri 渲染器和静态站。在同一台装有 Chromium 的机器上执行以下命令。原型对照使用经核验的 Tailwind 3.4.17 浏览器版缓存。该文件仅在测试机加载。
+先构建 Vue、Tauri 渲染器和静态站，并使用本机隔离测试数据库。下面的联测从真实目录发布到网页和桌面渲染器，模型响应由本地测试夹具提供。
 
 ```sh
-node deploy/onebridge-site/product-smoke.mjs --site "$SITE_DIST" --vue backend/internal/web/dist --desktop "$DESKTOP_DIST" --browser "$CHROME_BIN" --out "$REPORT/entrypoints"
-node deploy/onebridge-site/compare-surfaces.cjs --site "$SITE_DIST" --desktop "$DESKTOP_DIST" --browser "$CHROME_BIN" --reference-runtime "$REFERENCE_TAILWIND_JS" --entrypoints "$REPORT/entrypoints" --out "$REPORT/visual"
+(cd backend && ONEBRIDGE_MODEL_E2E_DIST="$PWD/internal/web/dist" ONEBRIDGE_E2E_SITE="$SITE_DIST" ONEBRIDGE_E2E_DESKTOP="$DESKTOP_DIST" ONEBRIDGE_E2E_EVIDENCE="$REPORT/entrypoints" go test -count=1 -tags=integration ./internal/handler -run '^TestOperatorModelsBrowser$')
 ```
 
 浏览器使用合成账户访问实际前端入口及 Vue 路由守卫。Tauri 浏览器测试仅替换系统 IPC，文件写入与恢复由原生测试覆盖。截图和差异计数保存在指定目录，生产节点的 HTTP、授权与边缘回执另外采集。

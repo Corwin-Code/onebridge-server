@@ -73,6 +73,17 @@ func (h *AnnouncementHandler) MarkRead(c *gin.Context) {
 	response.Success(c, gin.H{"message": "ok"})
 }
 
+func announcementTime(a service.Announcement) time.Time {
+	when := a.CreatedAt
+	if a.PublishedAt != nil {
+		when = *a.PublishedAt
+	}
+	if a.StartsAt != nil && a.StartsAt.After(when) {
+		when = *a.StartsAt
+	}
+	return when
+}
+
 // ConsoleList uses the same targeting and read receipts as the native editor.
 func (h *AnnouncementHandler) ConsoleList(c *gin.Context) {
 	user, ok := bridgeUser(c)
@@ -95,13 +106,7 @@ func (h *AnnouncementHandler) ConsoleList(c *gin.Context) {
 	out := make([]notice, 0, len(items))
 	for _, item := range items {
 		a := item.Announcement
-		when := a.CreatedAt
-		if a.PublishedAt != nil {
-			when = *a.PublishedAt
-		}
-		if a.StartsAt != nil && a.StartsAt.After(when) {
-			when = *a.StartsAt
-		}
+		when := announcementTime(a)
 		out = append(out, notice{a.ID, a.Title, a.Category, a.Content, when, item.ReadAt != nil})
 	}
 	sort.Slice(out, func(i, j int) bool {

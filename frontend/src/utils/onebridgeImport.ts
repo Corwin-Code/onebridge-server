@@ -1,21 +1,21 @@
 import type { GroupPlatform } from '@/types'
 import { buildCodexApiKeyAuthConfig } from '@/utils/codexAuthConfig'
 
-export const OPENAI_CC_SWITCH_CODEX_MODEL = 'gpt-6.1-sol'
-export const GROK_CC_SWITCH_MODEL = 'grok-4.5'
+export const OPENAI_ONEBRIDGE_CODEX_MODEL = 'gpt-6.1-sol'
+export const GROK_ONEBRIDGE_MODEL = 'grok-4.5'
 
-export type CcSwitchClientType = 'claude' | 'gemini'
+export type OneBridgeClientType = 'claude' | 'gemini'
 
-export interface CcSwitchImportConfig {
+export interface OneBridgeImportConfig {
   app: string
   endpoint: string
   model?: string
 }
 
-export interface CcSwitchImportDeeplinkInput {
+export interface OneBridgeImportDeeplinkInput {
   baseUrl: string
   platform?: GroupPlatform | null
-  clientType: CcSwitchClientType
+  clientType: OneBridgeClientType
   providerName: string
   apiKey: string
   usageScript: string
@@ -29,7 +29,7 @@ export interface CcSwitchImportDeeplinkInput {
  * strips an existing `/v1` instead of blindly appending one (`/v1/v1/usage`
  * is a 404 and OneBridge shows "query failed").
  */
-export const CC_SWITCH_USAGE_SCRIPT = `({
+export const ONEBRIDGE_USAGE_SCRIPT = `({
     request: {
       url: "{{baseUrl}}".replace(/\\/+$/, "").replace(/\\/v1$/, "") + "/v1/usage",
       method: "GET",
@@ -55,11 +55,11 @@ function withoutTrailingSlashes(baseUrl: string): string {
   return baseUrl.replace(/\/+$/, '')
 }
 
-export function resolveCcSwitchImportConfig(
+export function resolveOneBridgeImportConfig(
   platform: GroupPlatform | undefined | null,
-  clientType: CcSwitchClientType,
+  clientType: OneBridgeClientType,
   baseUrl: string
-): CcSwitchImportConfig {
+): OneBridgeImportConfig {
   switch (platform || 'anthropic') {
     case 'antigravity':
       return {
@@ -72,7 +72,7 @@ export function resolveCcSwitchImportConfig(
         // OneBridge's Codex provider appends the OpenAI-compatible path itself.
         // Passing /v1 here can make the client request /v1/v1/....
         endpoint: withoutTrailingSlashes(baseUrl),
-        model: OPENAI_CC_SWITCH_CODEX_MODEL
+        model: OPENAI_ONEBRIDGE_CODEX_MODEL
       }
     case 'gemini':
       return {
@@ -83,7 +83,7 @@ export function resolveCcSwitchImportConfig(
       return {
         app: 'grokbuild',
         endpoint: withV1Endpoint(baseUrl),
-        model: GROK_CC_SWITCH_MODEL
+        model: GROK_ONEBRIDGE_MODEL
       }
     default:
       return {
@@ -93,8 +93,8 @@ export function resolveCcSwitchImportConfig(
   }
 }
 
-export function buildCcSwitchImportDeeplink(input: CcSwitchImportDeeplinkInput): string {
-  const config = resolveCcSwitchImportConfig(input.platform, input.clientType, input.baseUrl)
+export function buildOneBridgeImportDeeplink(input: OneBridgeImportDeeplinkInput): string {
+  const config = resolveOneBridgeImportConfig(input.platform, input.clientType, input.baseUrl)
   const entries: [string, string][] = [
     ['resource', 'provider'],
     ['app', config.app],

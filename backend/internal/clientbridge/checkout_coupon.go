@@ -23,7 +23,7 @@ func checkoutQuote(ctx context.Context, tx *sql.Tx, product, code string) (q Cou
 	// The admin void action and all checkouts take this same row lock.
 	err = tx.QueryRowContext(ctx, `SELECT c.id,c.status,c.expires_at,c.used_count,c.max_uses,p.amount_fen,
 		greatest(1,round(p.amount_fen::numeric*(10000-c.ob_discount_bps)/10000))::bigint
-		FROM promo_codes c JOIN ob_products p ON p.id=$2 AND p.enabled
+		FROM promo_codes c JOIN ob_products p ON p.id=$2 AND `+storefrontSQL+`
 		WHERE c.code=$1 AND c.ob_discount_bps IS NOT NULL FOR UPDATE OF c FOR SHARE OF p`, code, product).
 		Scan(&q.id, &p.Status, &p.ExpiresAt, &p.UsedCount, &p.MaxUses, &q.FaceFen, &q.PayFen)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -31,6 +31,9 @@ func checkoutQuote(ctx context.Context, tx *sql.Tx, product, code string) (q Cou
 	}
 	if err != nil {
 		return q, err
+	}
+	if q.PayFen < minimumPaymentFen {
+		return q, fault(422, "minimum_payment_required")
 	}
 	if !p.CanUse() || q.PayFen >= q.FaceFen {
 		return q, fault(409, "coupon_unavailable")

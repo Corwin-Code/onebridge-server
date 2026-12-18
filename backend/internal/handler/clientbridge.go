@@ -72,6 +72,12 @@ func bridgeFailure(c *gin.Context, err error) {
 	var f *clientbridge.Fault
 	if errors.As(err, &f) {
 		body := gin.H{"code": f.Status, "message": strings.ReplaceAll(f.Reason, "_", " "), "reason": f.Reason}
+		switch f.Reason {
+		case "order_not_eligible_for_online_invoice":
+			body["message"] = "单笔实付满 ¥200，可在网页控制台申请电子发票。"
+		case "minimum_payment_required":
+			body["message"] = "优惠后实付不得低于 ¥25。"
+		}
 		if f.BindingID != "" {
 			body["metadata"] = gin.H{"binding_id": f.BindingID}
 		}

@@ -28,7 +28,7 @@ func TestInvoiceEligibilityAndOwnership(t *testing.T) {
 		}
 		return order.Order.ID
 	}
-	exact, above := makeOrder("cny-500"), makeOrder("cny-1000")
+	exact, above := makeOrder("cny-200"), makeOrder("cny-1000")
 	if err = s.RequestInvoice(ctx, 1, exact); err != nil {
 		t.Fatal(err)
 	}

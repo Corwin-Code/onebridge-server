@@ -110,7 +110,7 @@ export default {
     created: 'Created',
     copyToClipboard: 'Copy to clipboard',
     copied: 'Copied!',
-    importToCcSwitch: 'Import to CCS',
+    importToOneBridge: 'Import to OneBridge',
     enable: 'Enable',
     disable: 'Disable',
     nameLabel: 'Name',
@@ -277,7 +277,7 @@ export default {
     ipBlacklistPlaceholder: '1.2.3.4\n5.6.0.0/16',
     ipBlacklistHint: 'One IP or CIDR per line. These IPs will be blocked from using this key.',
     ipRestrictionEnabled: 'IP restriction enabled',
-    ccSwitchNotInstalled: 'OneBridge is not installed or the protocol handler is not registered. Please install OneBridge first or manually copy the API key.',
+    desktopNotInstalled: 'OneBridge is not installed or the protocol handler is not registered. Please install OneBridge first or manually copy the API key.',
     ccsClientSelect: {
       title: 'Select Client',
       description: 'Please select the client type to import to OneBridge:',
@@ -732,7 +732,7 @@ export default {
       rebateRateHint: 'What you earn each time an invitee recharges',
       invitedUsers: 'Invited Users',
       availableQuota: 'Available Rebate Quota',
-      frozenQuota: 'Frozen',
+      frozenQuota: 'Unavailable',
       frozenQuotaHint: 'Recently earned rebates pending release',
       totalQuota: 'Historical Rebate Quota'
     },

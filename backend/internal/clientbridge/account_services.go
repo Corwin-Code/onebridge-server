@@ -8,13 +8,14 @@ import (
 
 // Net consideration excludes successful refunds. Pending refunds prevent an application
 // until the channel has finalized them. The order lock is shared with refund reservation.
+const invoiceMinimumFen = 20000
 const invoiceNet = `o.amount_fen-coalesce((SELECT sum(r.amount_fen) FROM ob_refunds r WHERE r.order_id=o.id AND r.state='succeeded'),0)`
 const invoiceUncontested = `o.state IN ('credited','partially_refunded') AND NOT EXISTS
  (SELECT 1 FROM ob_refunds r WHERE r.order_id=o.id AND r.state='reserved')`
 
 func (s *Store) TopupDenominations(ctx context.Context) (json.RawMessage, error) {
 	var raw []byte
-	err := s.db.QueryRowContext(ctx, `SELECT coalesce(jsonb_agg(amount_fen::text ORDER BY amount_fen),'[]') FROM (SELECT DISTINCT amount_fen FROM ob_products WHERE enabled) offers`).Scan(&raw)
+	err := s.db.QueryRowContext(ctx, `SELECT coalesce(jsonb_agg(amount_fen::text ORDER BY amount_fen),'[]') FROM (SELECT DISTINCT amount_fen FROM ob_products p WHERE `+storefrontSQL+`) offers`).Scan(&raw)
 	return raw, err
 }
 
@@ -22,12 +23,12 @@ func (s *Store) BillingOrders(ctx context.Context, user int64) (json.RawMessage,
 	var raw []byte
 	err := s.db.QueryRowContext(ctx, `SELECT coalesce(jsonb_agg(to_jsonb(b) ORDER BY b.updated_at DESC,b.order_id),'[]') FROM (
     SELECT o.id order_id,o.method,o.updated_at,o.amount_fen::text amount_fen,o.state,`+invoiceNet+` net_fen,
-    (`+invoiceUncontested+` AND `+invoiceNet+`>=50000) invoice_eligible,
+    (`+invoiceUncontested+` AND `+invoiceNet+`>=$2) invoice_eligible,
     CASE WHEN d.order_id IS NOT NULL THEN 'issued' WHEN i.order_id IS NOT NULL THEN
       CASE WHEN `+invoiceUncontested+` AND `+invoiceNet+`=i.requested_net_fen THEN 'requested' ELSE 'review' END END invoice_state
     FROM ob_topup_orders o LEFT JOIN ob_invoice_requests i ON i.order_id=o.id
     LEFT JOIN ob_invoice_documents d ON d.order_id=o.id WHERE o.user_id=$1
-    ORDER BY o.updated_at DESC,o.id LIMIT 100) b`, user).Scan(&raw)
+    ORDER BY o.updated_at DESC,o.id LIMIT 100) b`, user, invoiceMinimumFen).Scan(&raw)
 	return raw, err
 }
 
@@ -42,7 +43,7 @@ func (s *Store) RequestInvoice(ctx context.Context, user int64, order string) er
 		if err := tx.QueryRowContext(ctx, `SELECT `+invoiceNet+`,`+invoiceUncontested+` FROM ob_topup_orders o WHERE id=$1`, id).Scan(&net, &allowed); err != nil {
 			return err
 		}
-		if !allowed || net < 50000 {
+		if !allowed || net < invoiceMinimumFen {
 			return fault(409, "order_not_eligible_for_online_invoice")
 		}
 		_, err := tx.ExecContext(ctx, `INSERT INTO ob_invoice_requests(order_id,requested_net_fen) VALUES($1,$2) ON CONFLICT(order_id) DO NOTHING`, id, net)

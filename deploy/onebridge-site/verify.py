@@ -128,12 +128,16 @@ def verify_source(directory):
         return
     source = (source_dir / "landing-source.html").read_text().replace("<!-- public-footer -->", (source_dir / "public-footer.html").read_text().strip())
     source = source.replace("<!-- member-menu -->",(source_dir / "member-menu.html").read_text().strip())
-    preview = (directory / "site-assets/window/window.js").read_text()
-    require(not IMPLEMENTATION_COPY.search(preview), "desktop preview contains internal implementation copy")
+    require(not (directory / "site-assets/window/window.js").exists(), "retired desktop preview is public")
+    require(not IMPLEMENTATION_COPY.search(source), "landing page contains internal implementation copy")
+    for name in ("tools-light", "tools-dark", "commands", "widget", "diff", "snapshots", "doctor", "skills", "mcp", "prompts"):
+        photo = directory / "site-assets/screens" / (name + ".webp")
+        data = photo.read_bytes()
+        require(data[:4] == b"RIFF" and data[8:12] == b"WEBP", "invalid desktop capture: " + name)
+        require(data == (source_dir / "screens" / photo.name).read_bytes(), "incorrect capture: " + name)
+        require(f'src="/site-assets/screens/{photo.name}"' in source, "missing gallery image: " + name)
     built = (directory / "index.html").read_text()
     public_copy = {
-        "experienceMode 仅控制": "切换模式仅控制",
-        "experienceMode only": "The mode only",
         "99.98% 在线": "网关状态",
         "99.98% Online": "Gateway status",
         "生产边缘节点实时状态（示例数据）": "生产网关状态",

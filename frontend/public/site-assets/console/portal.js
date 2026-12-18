@@ -224,7 +224,7 @@
     for(const el of document.querySelectorAll('[data-portal-copy]')){const val=copy[el.dataset.portalCopy];if(val)el.textContent=t(...val);}
     if(chatBox){by('chat-input').placeholder=t('输入你的产品或接入问题…','Ask a question…');showMessages();
       const quick=by('chat-quick');quick.replaceChildren();
-      for(const q of [t('计费与充值','Billing and top-ups'),t('单笔实付满 ¥500，如何开票？','How do I request an invoice for a payment of ¥500 or more?'),t('WorkBuddy / Claude Code 接入','WorkBuddy / Claude Code setup')]){
+      for(const q of [t('计费与充值','Billing and top-ups'),t('单笔实付满 ¥200，如何开票？','How do I request an invoice for a payment of ¥200 or more?'),t('WorkBuddy / Claude Code 接入','WorkBuddy / Claude Code setup')]){
         const b=document.createElement('button');b.type='button';b.className='no-scale px-2.5 py-1 rounded-full bg-cream-100 hover:bg-cream-200 text-[11px] font-medium text-charcoal-700';
         b.textContent=q;b.onclick=()=>void send(q);quick.append(b);}
     }

@@ -190,11 +190,75 @@
           </div>
         </div>
 
-        <!-- 2. Interactive Desktop Preview Stage (13: generous breathing space between text and visual) -->
-        <div id="desktop" class="scroll-mt-20 mt-24 space-y-6 reveal-on-scroll">
-          <h2 class="text-center font-heading text-2xl sm:text-[32px] font-bold tracking-[-0.02em] text-charcoal-950 leading-[1.28]" data-i18n="stage.hint">桌面客户端使用场景</h2>
-          <div id="desktop-mockup" class="rounded-[28px]"><iframe id="desktop-example" title="OneBridge Desktop" class="block w-full border-0 rounded-[28px]" height="680" loading="lazy" referrerpolicy="no-referrer"></iframe></div>
-        </div>
+        <section id="desktop" class="scroll-mt-20 mt-20">
+          <h2 class="text-center font-heading text-2xl sm:text-[32px] font-bold tracking-[-0.02em] text-charcoal-950" data-i18n="stage.hint">桌面客户端使用场景</h2>
+          <div class="ob-gallery-choices" role="group" aria-label="OneBridge Desktop">
+            <button type="button" data-scene="0" aria-controls="scene-0" aria-pressed="true" data-zh="我的工具" data-en="My tools">我的工具</button>
+            <button type="button" data-scene="1" aria-controls="scene-1" aria-pressed="false" data-zh="快捷操作" data-en="Shortcuts">快捷操作</button>
+            <button type="button" data-scene="2" aria-controls="scene-2" aria-pressed="false" data-zh="配置与恢复" data-en="Configuration">配置与恢复</button>
+            <button type="button" data-scene="3" aria-controls="scene-3" aria-pressed="false" data-zh="扩展与技能" data-en="Extensions">扩展与技能</button>
+          </div>
+          <div class="ob-scene" id="scene-0">
+            <div class="ob-scene-caption">
+              <p  data-zh="三款工具，随时切换主力模型。退出桌面端后终端依然直连生效。" data-en="Choose a model for each tool. Terminal sessions stay connected when you quit the app.">三款工具，随时切换主力模型。退出桌面端后终端依然直连生效。</p>
+              <div role="group" aria-label="My tools"><button type="button" data-shot="tools-light" aria-pressed="true" data-zh="浅色" data-en="Light">浅色</button>
+                <button type="button" data-shot="tools-dark" aria-pressed="false" data-zh="深色" data-en="Dark">深色</button></div>
+            </div>
+            <figure data-view="tools-light">
+              <a href="/site-assets/screens/tools-light.webp" target="_blank" rel="noopener"><img src="/site-assets/screens/tools-light.webp" alt="OneBridge · My tools · Light" loading="lazy" decoding="async" width="2560" height="1600"></a>
+            </figure>
+            <figure data-view="tools-dark" hidden>
+              <a href="/site-assets/screens/tools-dark.webp" target="_blank" rel="noopener"><img src="/site-assets/screens/tools-dark.webp" alt="OneBridge · My tools · Dark" loading="lazy" decoding="async" width="2560" height="1600"></a>
+            </figure>
+          </div>
+          <div class="ob-scene" id="scene-1" hidden>
+            <div class="ob-scene-caption">
+              <p  data-zh="按 ⌘ K 找到常用指令，也可以在菜单栏直接切换模型。" data-en="Press ⌘ K to find commands or switch models from the menu bar.">按 ⌘ K 找到常用指令，也可以在菜单栏直接切换模型。</p>
+              <div role="group" aria-label="Shortcuts"><button type="button" data-shot="commands" aria-pressed="true" data-zh="快捷指令" data-en="Commands">快捷指令</button>
+                <button type="button" data-shot="widget" aria-pressed="false" data-zh="菜单栏" data-en="Menu bar">菜单栏</button></div>
+            </div>
+            <figure data-view="commands">
+              <a href="/site-assets/screens/commands.webp" target="_blank" rel="noopener"><img src="/site-assets/screens/commands.webp" alt="OneBridge · Shortcuts · Commands" loading="lazy" decoding="async" width="2560" height="1600"></a>
+            </figure>
+            <figure data-view="widget" hidden>
+              <a href="/site-assets/screens/widget.webp" target="_blank" rel="noopener"><img src="/site-assets/screens/widget.webp" alt="OneBridge · Shortcuts · Menu bar" loading="lazy" decoding="async" width="488" height="476"></a>
+            </figure>
+          </div>
+          <div class="ob-scene" id="scene-2" hidden>
+            <div class="ob-scene-caption">
+              <p  data-zh="写入前自动快照备份，随时一键切回官方。一机一密写入系统钥匙串。" data-en="Review changes, save snapshots automatically and restore defaults in one click. Each device has its own key in the system keychain.">写入前自动快照备份，随时一键切回官方。一机一密写入系统钥匙串。</p>
+              <div role="group" aria-label="Configuration"><button type="button" data-shot="diff" aria-pressed="true" data-zh="配置对比" data-en="Diff">配置对比</button>
+                <button type="button" data-shot="snapshots" aria-pressed="false" data-zh="快照回滚" data-en="Snapshots">快照回滚</button>
+                <button type="button" data-shot="doctor" aria-pressed="false" data-zh="环境诊断" data-en="Diagnostics">环境诊断</button></div>
+            </div>
+            <figure data-view="diff">
+              <a href="/site-assets/screens/diff.webp" target="_blank" rel="noopener"><img src="/site-assets/screens/diff.webp" alt="OneBridge · Configuration · Diff" loading="lazy" decoding="async" width="2560" height="1600"></a>
+            </figure>
+            <figure data-view="snapshots" hidden>
+              <a href="/site-assets/screens/snapshots.webp" target="_blank" rel="noopener"><img src="/site-assets/screens/snapshots.webp" alt="OneBridge · Configuration · Snapshots" loading="lazy" decoding="async" width="2560" height="1600"></a>
+            </figure>
+            <figure data-view="doctor" hidden>
+              <a href="/site-assets/screens/doctor.webp" target="_blank" rel="noopener"><img src="/site-assets/screens/doctor.webp" alt="OneBridge · Configuration · Diagnostics" loading="lazy" decoding="async" width="2560" height="1600"></a>
+            </figure>
+          </div>
+          <div class="ob-scene" id="scene-3" hidden>
+            <div class="ob-scene-caption">
+              <p  data-zh="集中管理技能、MCP 和提示词，一键同步到指定工具。" data-en="Manage skills, MCP servers and prompts. Sync them to the tools you choose.">集中管理技能、MCP 和提示词，一键同步到指定工具。</p>
+              <div role="group" aria-label="Extensions"><button type="button" data-shot="skills" aria-pressed="true" data-zh="Skills" data-en="Skills">Skills</button>
+                <button type="button" data-shot="mcp" aria-pressed="false" data-zh="MCP" data-en="MCP">MCP</button>
+                <button type="button" data-shot="prompts" aria-pressed="false" data-zh="提示词" data-en="Prompts">提示词</button></div>
+            </div>
+            <figure data-view="skills">
+              <a href="/site-assets/screens/skills.webp" target="_blank" rel="noopener"><img src="/site-assets/screens/skills.webp" alt="OneBridge · Extensions · Skills" loading="lazy" decoding="async" width="2560" height="1600"></a>
+            </figure>
+            <figure data-view="mcp" hidden>
+              <a href="/site-assets/screens/mcp.webp" target="_blank" rel="noopener"><img src="/site-assets/screens/mcp.webp" alt="OneBridge · Extensions · MCP" loading="lazy" decoding="async" width="2560" height="1600"></a>
+            </figure>
+            <figure data-view="prompts" hidden>
+              <a href="/site-assets/screens/prompts.webp" target="_blank" rel="noopener"><img src="/site-assets/screens/prompts.webp" alt="OneBridge · Extensions · Prompts" loading="lazy" decoding="async" width="2560" height="1600"></a>
+            </figure>
+          </div>
+        </section>
       </div>
     </section>
 
@@ -262,11 +326,11 @@
             <div class="rounded-2xl bg-white/5 border border-white/10 p-5 space-y-3.5">
               <div class="flex items-center justify-between text-xs">
                 <span class="text-stone-400" data-i18n="why.c2Row1">当前可用余额</span>
-                <span class="font-mono font-semibold text-clay-200 tabular-nums">¥ 128.4000</span>
+                <span class="font-mono font-semibold text-clay-200 tabular-nums">¥128.40</span>
               </div>
               <div class="flex items-center justify-between text-xs">
-                <span class="text-stone-400" data-i18n="why.c2Row2">实时结算中</span>
-                <span class="font-mono font-medium text-white tabular-nums">¥ 0.0000</span>
+                <span class="text-stone-400" data-i18n="why.c2Row2">今日用量</span>
+                <span class="font-mono font-medium text-white tabular-nums">¥4.18</span>
               </div>
               <div class="flex items-center justify-between text-xs pt-3 border-t border-white/10">
                 <span class="text-stone-400" data-i18n="why.c2Row3">计费模式</span>
@@ -281,15 +345,15 @@
               <div class="w-11 h-11 rounded-xl bg-clay-50 text-clay-600 flex items-center justify-center border border-clay-100">
                 <i data-lucide="layers" class="w-5 h-5"></i>
               </div>
-              <h3 class="font-heading text-2xl font-bold text-charcoal-950 leading-snug text-balance break-keep" data-i18n="why.c3Title">粘性会话，稳守 Prompt Cache</h3>
+              <h3 class="font-heading text-2xl font-bold text-charcoal-950 leading-snug text-balance break-keep" data-i18n="why.c3Title">粘性缓存，减少重复输入开销</h3>
               <p class="prose-measure text-charcoal-500" data-i18n-html="why.c3Desc">
                 在长对话中重复使用相同的内容时，命中缓存的部分按更低的读取单价计费。每次节省的金额都能在账单里查看。
               </p>
             </div>
             <div class="claude-well rounded-2xl p-5 space-y-1">
-              <div class="text-2xl font-bold text-clay-600 tabular-nums" data-i18n="why.c3Tag">命中部分省 95%</div>
+              <div class="text-2xl font-bold text-clay-600 tabular-nums" data-i18n="why.c3Tag">粘性缓存省 60%+</div>
               <div class="text-sm font-medium text-charcoal-950" data-i18n="why.c3StatLabel">长对话缓存命中自动降本</div>
-              <div class="text-xs text-charcoal-500" data-i18n="why.c3Example">每百万 Token 示例价 · 输入 ¥3.20 / 读取 ¥0.16</div>
+              <div class="text-xs text-charcoal-500" data-i18n="why.c3Example">示例按缓存命中率 75%、读取单价为输入单价的 10% 计算。实际节省以账单为准。</div>
             </div>
           </article>
 
@@ -338,60 +402,48 @@
         <div class="text-center max-w-2xl mx-auto space-y-5 reveal-on-scroll">
           <div class="text-xs font-semibold uppercase tracking-[0.14em] text-clay-600" data-i18n="pricing.eyebrow">透明价目与实时测算</div>
           <h2 class="font-heading text-3xl sm:text-[36px] font-bold tracking-[-0.02em] text-charcoal-950 leading-[1.28]" data-i18n="pricing.title">
-            拒绝汇率暗箱，每一分钱花在刀刃上
+            你每月写代码，大约花多少？
           </h2>
-          <p class="prose-measure mx-auto text-charcoal-500" data-i18n-html="pricing.subtitle">按人民币查看 OneBridge 官方价目表。调整输入量和缓存命中率，可估算相同输入在两种情况下的费用。</p>
+          <p class="prose-measure mx-auto text-charcoal-500" data-i18n-html="pricing.subtitle">选一个常用场景，按实时价目估算输入、缓存读取与输出费用。</p>
         </div>
 
-        <!-- Calculator Card -->
-        <div class="claude-card lift-card reveal-on-scroll rounded-3xl p-8 sm:p-11 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
-          <div class="lg:col-span-6 space-y-7">
-            <div class="flex flex-wrap items-center justify-between gap-3">
-              <div id="estimate-models" class="flex flex-wrap items-center gap-2.5" role="group" aria-label="Model selector"></div>
-              <button type="button" data-refresh-catalog class="text-xs font-semibold text-tealcta-700" data-zh="刷新价目" data-en="Refresh prices">刷新价目</button>
-            </div>
-            <p id="estimate-prices" class="text-sm text-charcoal-700" hidden></p>
-
-            <div class="space-y-3">
-              <div class="flex justify-between items-center text-[15px]">
-                <span class="font-medium text-charcoal-700" data-i18n="calc.tokensLabel">每月预估输入 Token 量</span>
-                <span id="calc-m-val" class="font-mono text-xs font-semibold text-charcoal-950 bg-cream-100 px-3 py-1 rounded-md tabular-nums">20M Tokens</span>
-              </div>
-              <input id="calc-m-slider" type="range" min="5" max="100" step="5" value="20" class="w-full" />
-              <div class="flex justify-between text-xs text-charcoal-400 font-mono">
-                <span>5M</span><span>50M</span><span>100M</span>
-              </div>
-            </div>
-
-            <div class="space-y-3">
-              <div class="flex justify-between items-center text-[15px]">
-                <span class="font-medium text-charcoal-700" data-i18n="calc.cacheLabel">缓存命中率</span>
-                <span id="calc-c-val" class="font-mono text-xs font-semibold text-tealcta-700 bg-teal-50 px-3 py-1 rounded-md tabular-nums">70%</span>
-              </div>
-              <input id="calc-c-slider" type="range" min="0" max="90" step="5" value="70" class="w-full" />
-              <div class="flex justify-between text-xs text-charcoal-400 font-mono">
-                <span>0%</span><span>45%</span><span>90%</span>
-              </div>
-            </div>
-
-            <p class="text-[13.5px] text-charcoal-400 leading-[1.8]" data-i18n="calc.note">按当前公开价目估算输入和缓存读取费用。输出和缓存写入另计，实际费用以账单为准。</p>
+        <div id="monthly-cost" class="claude-card rounded-3xl">
+          <div class="ob-presets">
+            <button type="button" data-scenario="0" aria-pressed="false"><i data-lucide="coffee"></i><span  data-zh="轻度日常开发" data-en="Light development">轻度日常开发</span></button>
+            <button type="button" data-scenario="1" aria-pressed="true"><i data-lucide="code-2"></i><span  data-zh="全职主力编码" data-en="Full-time coding">全职主力编码</span></button>
+            <button type="button" data-scenario="2" aria-pressed="false"><i data-lucide="layers"></i><span  data-zh="高频 Agent 重度使用" data-en="Heavy agent use">高频 Agent 重度使用</span></button>
           </div>
-
-          <div class="lg:col-span-6 grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div class="claude-well rounded-2xl p-5 flex flex-col justify-between">
-              <span class="text-xs font-medium text-charcoal-500" data-i18n="calc.official">未命中缓存</span>
-              <div id="res-official" class="text-2xl sm:text-[28px] font-bold text-charcoal-400 line-through mt-4 tabular-nums">—</div>
-              <span class="text-xs text-charcoal-400 mt-3 whitespace-nowrap shrink-0" data-i18n="calc.perMonth">/ 月（人民币）</span>
+          <div class="ob-estimator">
+            <div>
+              <h3  data-zh="常用工具" data-en="Your tool">常用工具</h3>
+              <div id="estimate-tools" class="ob-picks"></div>
+              <div class="ob-model-label"><h3  data-zh="主力模型" data-en="Preferred model">主力模型</h3><button type="button" data-refresh-catalog data-zh="刷新价目" data-en="Refresh prices">刷新价目</button></div>
+              <div id="estimate-models" class="ob-picks"></div>
+              <p id="estimate-prices" hidden></p>
+              <details id="custom-usage">
+                <summary><span  data-zh="高级自定义" data-en="Custom usage">高级自定义</span><span id="estimate-summary"></span></summary>
+                <label for="calc-m-slider"><span  data-zh="输入量" data-en="Input">输入量</span><output id="calc-m-val"></output></label>
+                <input type="range" id="calc-m-slider" min="1" max="200" step="1" value="12">
+                <label for="calc-out-slider"><span  data-zh="输出量" data-en="Output">输出量</span><output id="calc-out-val"></output></label>
+                <input type="range" id="calc-out-slider" min="0" max="20" step="0.1" value="1.2">
+                <label for="calc-c-slider"><span  data-zh="缓存命中率" data-en="Cache hit rate">缓存命中率</span><output id="calc-c-val"></output></label>
+                <input type="range" id="calc-c-slider" min="0" max="100" step="1" value="75">
+                <label for="calc-fx-slider"><span  data-zh="示例汇率（每美元）" data-en="Example exchange rate per dollar">示例汇率（每美元）</span><output id="calc-fx-val"></output></label>
+                <input id="calc-fx-slider" type="range" min="5" max="10" value="7" step="0.05">
+              </details>
             </div>
-            <div class="rounded-2xl p-5 border border-cream-300 bg-white flex flex-col justify-between">
-              <span class="text-xs font-semibold text-charcoal-700" data-i18n="calc.ours">计入缓存读取</span>
-              <div id="res-ours" class="text-2xl sm:text-[28px] font-bold text-charcoal-950 mt-4 tabular-nums">—</div>
-              <span class="text-xs text-charcoal-500 mt-3" data-i18n="calc.payg">输入费用估算</span>
-            </div>
-            <div class="rounded-2xl p-5 bg-clay-50 border border-clay-200/80 flex flex-col justify-between">
-              <span class="text-xs font-semibold text-clay-700" data-i18n="calc.saved">预计每月节省</span>
-              <div id="res-saved" class="text-2xl sm:text-[28px] font-bold text-clay-600 mt-4 tabular-nums">—</div>
-              <span class="text-xs font-medium text-clay-700 mt-3" data-i18n="calc.savedTag">同一模型和输入量</span>
+            <div class="ob-result">
+              <h3  data-zh="预估每月费用" data-en="Estimated monthly cost">预估每月费用</h3>
+              <strong id="res-ours" aria-live="polite">—</strong>
+              <div id="res-detail"></div>
+              <div class="ob-compare">
+                <h3  data-zh="对比官方月付订阅" data-en="Compare a monthly subscription">对比官方月付订阅</h3>
+                <div class="ob-plans"><button type="button" data-plan="20" aria-pressed="false">$20</button><button type="button" data-plan="100" aria-pressed="true">$100</button><button type="button" data-plan="200" aria-pressed="false">$200</button></div>
+              </div>
+              <div class="ob-amount"><span  data-zh="每月费用差额" data-en="Monthly difference">每月费用差额</span><strong id="res-official">—</strong></div>
+              <div class="ob-amount"><span  data-zh="粘性缓存额外省下" data-en="Saved by cache reads">粘性缓存额外省下</span><strong id="res-saved">—</strong></div>
+              <small id="estimate-note"></small>
+              <a href="/pricing"><span  data-zh="查看完整价目" data-en="View all prices">查看完整价目</span> ↗</a>
             </div>
           </div>
         </div>
@@ -419,19 +471,19 @@
                 <span class="text-base font-bold text-charcoal-950" data-i18n="plan.t2Name">个人按量直充</span>
                 <span class="skill-tag px-2.5 py-0.5 rounded-full bg-clay-500 text-white text-xs font-medium" data-i18n="plan.t2Tag">主力推荐</span>
               </div>
-              <div class="text-3xl font-extrabold text-charcoal-950 tabular-nums">¥20 <span class="text-xs font-normal text-charcoal-400" data-i18n="plan.t2Unit">起充 · 永久有效</span></div>
+              <div class="text-3xl font-extrabold text-charcoal-950 tabular-nums">¥25 <span class="text-xs font-normal text-charcoal-400" data-i18n="plan.t2Unit">起充 · 永久有效</span></div>
               <p class="prose-measure text-charcoal-500" data-i18n="plan.t2Desc">微信 / 支付宝原生扫码直充，余额永不过期。</p>
             </div>
             <ul class="space-y-3.5 pt-4 border-t border-cream-200 text-[14.5px] text-charcoal-700">
-              <li class="flex items-start gap-2.5"><i data-lucide="check" class="w-4 h-4 text-tealcta-600 shrink-0 mt-1"></i><span data-i18n="plan.t2L1">解锁全速并发与无输出长度截断</span></li>
-              <li class="flex items-start gap-2.5"><i data-lucide="check" class="w-4 h-4 text-tealcta-600 shrink-0 mt-1"></i><span data-i18n="plan.t2L2">多台电脑独立设备 Key 与一键吊销</span></li>
+              <li class="flex items-start gap-2.5"><i data-lucide="check" class="w-4 h-4 text-tealcta-600 shrink-0 mt-1"></i><span data-i18n="plan.t2L1">单笔实付满 ¥200，可在网页控制台申请电子发票。</span></li>
+              <li class="flex items-start gap-2.5"><i data-lucide="check" class="w-4 h-4 text-tealcta-600 shrink-0 mt-1"></i><span data-i18n="plan.t2L2">邀请好友享 10% 算力返佣</span></li>
             </ul>
           </article>
 
           <article class="claude-card lift-card reveal-on-scroll reveal-delay-2 rounded-3xl p-8 space-y-6 flex flex-col justify-between">
             <div class="space-y-5">
               <div class="flex items-center justify-between">
-                <span class="text-base font-bold text-charcoal-950" data-i18n="plan.t3Name">专业极客自定义</span>
+                <span class="text-base font-bold text-charcoal-950" data-i18n="plan.t3Name">自定义线路</span>
                 <span class="skill-tag px-2.5 py-0.5 rounded-full bg-cream-100 text-charcoal-700 text-xs font-medium" data-i18n="plan.t3Tag">自带 Key</span>
               </div>
               <div class="text-3xl font-extrabold text-charcoal-950 tabular-nums">¥0 <span class="text-xs font-normal text-charcoal-400" data-i18n="plan.t3Unit">客户端永久免费</span></div>
@@ -562,7 +614,7 @@
         'stage.hint': "桌面客户端使用场景",
         'why.c1m3Value': '0 进程',
         'why.c2Mode': '公开价目 · 实时结算',
-        'why.c3Example': '每百万 Token 示例价 · 输入 ¥3.20 / 读取 ¥0.16',
+        'why.c3Example': '示例按缓存命中率 75%、读取单价为输入单价的 10% 计算。实际节省以账单为准。',
         'why.local': '本地原生配置直连',
         'why.gateway': 'OneBridge 智能网关',
         'why.gatewayDetail': '粘性缓存 · 实时透明计费',
@@ -581,29 +633,29 @@
         'why.c2Title': '逐笔可查的透明账单',
         'why.c2Desc': '按 OneBridge 官方价目表计费。每笔账单都能查到输入、缓存读取和输出的用量及费用。',
         'why.c2Row1': '当前可用余额',
-        'why.c2Row2': '实时结算中',
+        'why.c2Row2': '今日用量',
         'why.c2Row3': '计费模式',
-        'why.c3Title': '粘性会话，稳守 Prompt Cache',
+        'why.c3Title': '粘性缓存，减少重复输入开销',
         'why.c3Desc': '在长对话中重复使用相同的内容时，命中缓存的部分按更低的读取单价计费。每次节省的金额都能在账单里查看。',
         'why.c3StatLabel': '长对话缓存命中自动降本',
-        'why.c3Tag': '命中部分省 95%',
+        'why.c3Tag': '粘性缓存省 60%+',
         'why.c4Title': '直写原生配置，退出桌面端不断连',
         'why.c4Desc': '将专属设备密钥安全直写原生配置文件。退出桌面客户端后，终端依然可以独立连接。',
         'why.c4Pill1': 'macOS Keychain 托管',
         'why.c4Pill2': 'Windows 凭据管理器',
         'why.c4Pill3': '单设备一键轮换 / 吊销',
         'pricing.eyebrow': '透明价目与实时测算',
-        'pricing.title': '拒绝汇率暗箱，每一分钱花在刀刃上',
-        'pricing.subtitle': "按人民币查看 OneBridge 官方价目表。调整输入量和缓存命中率，可估算相同输入在两种情况下的费用。",
-        'calc.tokensLabel': '每月预估输入 Token 量',
-        'calc.cacheLabel': '缓存命中率',
-        'calc.note': "按当前公开价目估算输入和缓存读取费用。输出和缓存写入另计，实际费用以账单为准。",
-        'calc.official': "未命中缓存",
-        'calc.perMonth': '/ 月（人民币）',
-        'calc.ours': "计入缓存读取",
-        'calc.payg': "输入费用估算",
-        'calc.saved': '预计每月节省',
-        'calc.savedTag': "同一模型和输入量",
+        'pricing.title': '你每月写代码，大约花多少？',
+        'pricing.subtitle': "选一个常用场景，按实时价目估算输入、缓存读取与输出费用。",
+
+
+
+
+
+
+
+
+
         'plan.t1Name': '新用户零门槛体验',
         'plan.t1Tag': '免费赠送',
         'plan.t1Headline': '免费',
@@ -615,9 +667,9 @@
         'plan.t2Tag': '主力推荐',
         'plan.t2Unit': '起充 · 永久有效',
         'plan.t2Desc': '微信 / 支付宝原生扫码直充，余额永不过期。',
-        'plan.t2L1': '解锁全速并发与无输出长度截断',
-        'plan.t2L2': '多台电脑独立设备 Key 与一键吊销',
-        'plan.t3Name': '专业极客自定义',
+        'plan.t2L1': '单笔实付满 ¥200，可在网页控制台申请电子发票。',
+        'plan.t2L2': '邀请好友享 10% 算力返佣',
+        'plan.t3Name': '自定义线路',
         'plan.t3Tag': '自带 Key',
         'plan.t3Unit': '客户端永久免费',
         'plan.t3Desc': '按需配置模型与工具。',
@@ -648,11 +700,15 @@
           },
           {
             q: '微信 / 支付宝充值有月费或有效期吗？',
-            a: '没有月费、也没有过期清零。充值余额以人民币面值入账，按实际消耗 Token 实时结算，用多少扣多少。'
+            a: '¥25 起充，无月费，余额永久有效。单笔实付满 ¥200，可在网页控制台申请电子发票。'
           },
           {
-            q: '在「简洁版」和「专业版」之间切换会破坏我现有的配置吗？',
-            a: '不会。experienceMode 仅控制桌面端界面呈现的复杂度，切换模式绝不会改动你的本地配置文件或设备 Key。'
+            q: '我可以恢复原来的配置吗？',
+            a: '可以。写入前自动快照备份，打开配置对比即可查看改动，随时一键切回官方。'
+          },
+          {
+            q: '邀请好友有什么奖励？',
+            a: '从「邀请返佣」复制专属链接。好友通过链接注册并充值后，可获得实付金额 10% 的算力返佣。'
           },
           {
             q: 'Codex 桌面端和 Codex CLI 都需要单独配置吗？',
@@ -665,7 +721,7 @@
         ],
         modals: {
           dlTitle: '下载 OneBridge 桌面客户端',
-          dlSub: '原生 Tauri 轻量内核（< 12 MB），自动托管系统钥匙串凭证。',
+          dlSub: '写入前自动快照备份，随时一键切回官方。',
           dlMac: 'macOS (Apple Silicon / Intel)',
           dlMacSub: 'v0.1.0-beta · .dmg 签名安装包',
           dlWin: 'Windows 10 / 11 (x64)',
@@ -723,7 +779,7 @@
         'stage.hint': "Desktop app scenarios",
         'why.c1m3Value': '0',
         'why.c2Mode': 'Public rates · Real-time billing',
-        'why.c3Example': 'Example per million tokens at ¥3.20 for input and ¥0.16 for cache reads.',
+        'why.c3Example': 'Example with a 75% hit rate and reads priced at 10% of input. Actual savings vary.',
         'why.local': 'Connect with native settings',
         'why.gateway': 'OneBridge smart gateway',
         'why.gatewayDetail': 'Session caching · Live billing',
@@ -742,29 +798,29 @@
         'why.c2Title': 'Itemized billing for every request',
         'why.c2Desc': 'See how much you paid for input, cache reads and output at the published OneBridge rates.',
         'why.c2Row1': 'Available Balance',
-        'why.c2Row2': 'Settling now',
+        'why.c2Row2': 'Spent today',
         'why.c2Row3': 'Billing',
         'why.c3Title': 'Sticky sessions protect Prompt Cache',
         'why.c3Desc': 'In longer conversations, repeated input can be billed at a lower cache read rate. See the savings on each request in your bill.',
         'why.c3StatLabel': 'Save automatically on long conversations',
-        'why.c3Tag': 'Save 95% on cached input',
+        'why.c3Tag': 'Save 60%+ on repeated input',
         'why.c4Title': 'Direct config write, works even when closed',
         'why.c4Desc': 'Your device key is written securely to each tool’s own configuration file. Your terminal stays connected after you close the desktop app.',
         'why.c4Pill1': 'macOS Keychain Vault',
         'why.c4Pill2': 'Windows Credential Manager',
         'why.c4Pill3': '1-Click Per-Device Key Rotation',
         'pricing.eyebrow': 'Transparent Pricing & Calculator',
-        'pricing.title': 'Published prices for measured token usage.',
-        'pricing.subtitle': "View the OneBridge price list in CNY. Adjust input volume and cache hits to compare costs.",
-        'calc.tokensLabel': 'Estimated Monthly Input Tokens',
-        'calc.cacheLabel': 'Cache hit rate',
-        'calc.note': "Estimates use current input and cache read rates. Output and cache writes are billed separately.",
-        'calc.official': "Without cache",
-        'calc.perMonth': '/ month (CNY equiv.)',
-        'calc.ours': "With cache reads",
-        'calc.payg': "Estimated input cost",
-        'calc.saved': 'Est. Monthly Savings',
-        'calc.savedTag': "Same model and input",
+        'pricing.title': 'What will a month of coding cost?',
+        'pricing.subtitle': "Pick a workflow to estimate input, cache reads and output at current prices.",
+
+
+
+
+
+
+
+
+
         'plan.t1Name': 'Zero-Risk Starter Trial',
         'plan.t1Tag': 'Free Credit',
         'plan.t1Headline': 'Free',
@@ -776,9 +832,9 @@
         'plan.t2Tag': 'Most Popular',
         'plan.t2Unit': 'min top-up · never expires',
         'plan.t2Desc': 'Instant WeChat / Alipay QR top-ups with permanent balance.',
-        'plan.t2L1': 'Full concurrency with uncapped outputs',
-        'plan.t2L2': 'Per-device isolated keys & 1-click revoke',
-        'plan.t3Name': 'Pro BYOK Workspace',
+        'plan.t2L1': 'Request an e-invoice for a single net payment of ¥200 or more.',
+        'plan.t2L2': 'Earn 10% in referral credits',
+        'plan.t3Name': 'Custom connections',
         'plan.t3Tag': 'Bring Your Key',
         'plan.t3Unit': 'desktop app free forever',
         'plan.t3Desc': 'Configure your own models and tools.',
@@ -809,11 +865,15 @@
           },
           {
             q: 'Are there monthly subscriptions or expiring credits?',
-            a: 'No. Top-ups via WeChat Pay or Alipay are credited in CNY face value, never expire, and settle strictly based on actual token usage.'
+            a: 'Top up from ¥25. Your balance never expires. Request an e-invoice in the web console for single net payments of ¥200 or more.'
           },
           {
-            q: 'Does switching between Simple Mode and Pro Mode overwrite my CLI configs?',
-            a: 'Never. Experience mode only changes the desktop UI density—your local configuration files and device keys remain untouched.'
+            q: 'Can I restore my original setup?',
+            a: 'Yes. Review the changes and restore an automatic snapshot or return to your original service in one click.'
+          },
+          {
+            q: 'What do I earn for referrals?',
+            a: 'Invite friends using your link to earn 10% of eligible payments in service credits.'
           },
           {
             q: 'Do I need separate configs for Codex CLI and the Codex Desktop App?',
@@ -826,7 +886,7 @@
         ],
         modals: {
           dlTitle: 'Download OneBridge Desktop',
-          dlSub: 'Lightweight native Tauri binary (< 12 MB) with OS Keychain integration.',
+          dlSub: 'Automatic snapshots and one-click restore.',
           dlMac: 'macOS (Apple Silicon / Intel)',
           dlMacSub: 'v0.1.0-beta · Signed .dmg installer',
           dlWin: 'Windows 10 / 11 (x64)',
@@ -862,10 +922,10 @@
 
     const state = {
       lang: 'zh',
-      toolsConnected: true,
-      proActiveNode: 1,
+
+
       openFaq: 0,
-      activeModel: '',
+
       isLoggedIn: null
     };
 
@@ -928,121 +988,12 @@
         btn.innerHTML = `<span>${label}</span>${isAct ? '<span class="w-1.5 h-1.5 rounded-full bg-tealcta-600"></span>' : ''}`;
       });
 
-      renderDesktopMockup();
       renderFaq();
-      updateCalculator();
+      estimator?.refresh();
       if (window.lucide) lucide.createIcons();
     }
 
-    let syncDesktopPreview;
-    function renderDesktopMockup() {
-      const frame = document.getElementById('desktop-example');
-      if (frame.hasAttribute('src')) {
-        syncDesktopPreview?.();
-        return;
-      }
-      frame.onload = () => {
-        const doc = frame.contentDocument;
-        const win = doc?.getElementById('desktop-window');
-        if (!win) return;
-        const style = doc.createElement('style');
-        style.textContent = '#desktop-window main{min-height:max(420px,var(--preview-panel-height,0px))}';
-        doc.head.append(style);
-        let lastWidth, lastLanguage;
-        const show = (tab, lang) => doc.dispatchEvent(new CustomEvent('onebridge-preview-view', {detail:{tab,lang,model:modelRates.find(m=>m.model_id===state.activeModel)}}));
-        syncDesktopPreview = (remeasure = false) => {
-          const {lang} = state;
-          const width = frame.clientWidth;
-          if (width !== lastWidth || lang !== lastLanguage || remeasure) {
-            lastWidth = width;
-            lastLanguage = lang;
-            const tab = win.querySelector('[data-tab][aria-pressed="true"]').dataset.tab;
-            const focused = doc.activeElement;
-            win.style.removeProperty('--preview-panel-height');
-            show(tab === 'tools' ? 'billing' : 'tools', lang);
-            const otherHeight = win.querySelector('main').getBoundingClientRect().height;
-            show(tab, lang);
-            const height = Math.ceil(Math.max(otherHeight, win.querySelector('main').getBoundingClientRect().height));
-            win.style.setProperty('--preview-panel-height', height + 'px');
-            frame.height = String(Math.ceil(win.getBoundingClientRect().height) + 2);
-            if (focused?.id) doc.getElementById(focused.id)?.focus({preventScroll:true});
-            else if (focused?.dataset?.tab) win.querySelector('[data-tab="' + focused.dataset.tab + '"]')?.focus({preventScroll:true});
-          }
-        };
-        syncDesktopPreview();
-        const resized = new ResizeObserver(() => syncDesktopPreview());
-        resized.observe(frame);
-        const fontsReady = () => syncDesktopPreview(true);
-        doc.fonts.addEventListener('loadingdone', fontsReady);
-        frame.contentWindow.addEventListener('pagehide', () => {
-          resized.disconnect();
-          doc.fonts.removeEventListener('loadingdone', fontsReady);
-        }, {once:true});
-      };
-      frame.src = '/site-assets/window/index.html?preview=tools&lang=' + state.lang;
-    }
-
-    let modelRates = [], catalogStatus='loading';
-    window.addEventListener("onebridge-pricing", ({detail}) => {
-      const group=document.getElementById("estimate-models"); if(!group)return;
-      catalogStatus=detail?'ready':'error';
-      modelRates=detail?.items||[];
-      if(!modelRates.some(m=>m.model_id===state.activeModel))state.activeModel=modelRates[0]?.model_id||"";
-      group.replaceChildren(...modelRates.map(row=>{
-        const b=document.createElement("button");
-        b.type="button";b.dataset.model=row.model_id;b.textContent=row.display_name||row.model_id;
-        b.onclick=()=>{state.activeModel=row.model_id;updateCalculator();syncDesktopPreview?.(true);};
-        return b;
-      }));
-      updateCalculator();
-      syncDesktopPreview?.(true);
-    });
-    function updateCalculator() {
-      const mSlider = document.getElementById('calc-m-slider');
-      const cSlider = document.getElementById('calc-c-slider');
-      const mVal = Number(mSlider.value);
-      const cVal = Number(cSlider.value);
-
-      document.getElementById('calc-m-val').textContent = `${mVal}M Tokens`;
-      document.getElementById('calc-c-val').textContent = `${cVal}%`;
-
-      const price=modelRates.find(model=>model.model_id===state.activeModel);
-      if(!price){
-        const group=document.getElementById('estimate-models'),zh=state.lang==='zh';
-        const title=document.createElement('span');
-        title.textContent=catalogStatus==='ready'?(zh?'精选模型接入中':'Selected models coming soon'):
-          catalogStatus==='error'?(zh?'价目暂时无法加载':'Prices unavailable'):(zh?'正在加载价目…':'Loading prices…');
-        const chat=document.createElement('button');
-        chat.type='button';chat.dataset.catalogChat='';chat.className='text-tealcta-700 font-semibold';
-        chat.textContent=zh?'在线咨询':'Live chat';
-        group.replaceChildren(title,chat);
-        document.getElementById('estimate-prices').hidden=true;
-        mSlider.disabled=cSlider.disabled=true;
-        for(const id of ['res-official','res-ours','res-saved'])document.getElementById(id).textContent='—';
-        return;
-      }
-      mSlider.disabled=cSlider.disabled=false;
-      const line=document.getElementById('estimate-prices');
-      line.hidden=false;
-      line.textContent=(state.lang==='zh'?['输入','缓存读取','输出']:['Input','Cache read','Output'])
-        .map((name,i)=>name+' ¥'+[price.input_price_cny,price.cache_read_price_cny,price.output_price_cny][i]).join(' · ')+
-        (state.lang==='zh'?' / 百万 Token':' / 1M tokens');
-      const band={input:Number(price.input_price_cny),read:Number(price.cache_read_price_cny)};
-      document.querySelectorAll('[data-model]').forEach(btn => {
-        const isAct = btn.getAttribute('data-model') === state.activeModel;
-        btn.className = isAct
-          ? 'px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-charcoal-950 text-cream-50 shadow-sm'
-          : 'px-3.5 py-1.5 rounded-lg text-xs font-medium bg-cream-100 text-charcoal-700 hover:bg-cream-200';
-      });
-
-      const official = mVal * band.input;
-      const ours = mVal * ((1 - cVal / 100) * band.input + cVal / 100 * band.read);
-      const saved = Math.max(0, official - ours);
-
-      document.getElementById('res-official').textContent = `¥${official.toFixed(1)}`;
-      document.getElementById('res-ours').textContent = `¥${ours.toFixed(1)}`;
-      document.getElementById('res-saved').textContent = `¥${saved.toFixed(1)}`;
-    }
+    /* monthly estimator */
 
     function renderFaq() {
       const list = document.getElementById('faq-list');
@@ -1178,8 +1129,7 @@
       });
     });
 
-    document.getElementById('calc-m-slider').addEventListener('input', updateCalculator);
-    document.getElementById('calc-c-slider').addEventListener('input', updateCalculator);
+
 
     const apiOrigin = 'https://api.onebridge.site';
     document.getElementById('btn-header-console').addEventListener('click', () => location.assign(apiOrigin + '/dashboard'));

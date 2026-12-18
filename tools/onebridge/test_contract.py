@@ -54,6 +54,26 @@ class ContractTests(unittest.TestCase):
         for field in ("routes", "cost_cny", "upstream_model", "account_id", "group_id"):
             self.assertFalse(validator.is_valid({**page, "items": [{**model, field: "private"}]}))
 
+    def test_account_sync_contract(self):
+        spec = json.loads((OAS.parents[1] / "account-sync.openapi.json").read_text(), object_pairs_hook=unique_fields)
+        OpenAPIV31SpecValidator(spec).validate()
+        self.assertEqual(spec["security"], [{"UserSession": []}])
+        health = spec["paths"]["/health"]["get"]
+        self.assertEqual(health["security"], [])
+        self.assertEqual(health["responses"]["200"]["headers"]["Cache-Control"]["schema"]["const"], "no-store")
+        self.assertEqual(spec["paths"]["/api/v1/public/desktop-version"]["get"]["security"], [])
+        patch = Draft202012Validator(spec["components"]["schemas"]["ProfilePatch"])
+        patch.validate({"nickname": "OneBridge", "avatar": None})
+        for invalid in ({}, {"avatar": "data:image/svg+xml;base64,PHN2Zz4="}, {"avatar": "https://example.invalid"},
+                        {"nickname": "A", "user_id": 42}):
+            self.assertFalse(patch.is_valid(invalid))
+        for path in ("/api/v1/user/profile", "/api/v1/client/account/profile"):
+            op = spec["paths"][path]["patch"]
+            self.assertIn("204", op["responses"])
+            self.assertNotIn("security", op)
+        inbox = spec["paths"]["/api/v1/client/notifications"]
+        self.assertEqual(set(inbox), {"get", "delete"})
+
     def test_commercial_console_contract(self):
         spec = json.loads((OAS.parents[1] / "console-operations.openapi.json").read_text(), object_pairs_hook=unique_fields)
         OpenAPIV31SpecValidator(spec).validate()

@@ -481,7 +481,9 @@ func (h *AuthHandler) GetCurrentUser(c *gin.Context) {
 
 	type UserResponse struct {
 		userProfileResponse
-		RunMode string `json:"run_mode"`
+		Nickname string `json:"nickname"`
+		Avatar   string `json:"avatar"`
+		RunMode  string `json:"run_mode"`
 	}
 
 	runMode := config.RunModeStandard
@@ -498,7 +500,9 @@ func (h *AuthHandler) GetCurrentUser(c *gin.Context) {
 	if h.bridge != nil {
 		view.AllowedGroups, view.APIKeys, view.Subscriptions = nil, nil, nil
 	}
+	c.Header("Cache-Control", "private, no-store")
 	response.Success(c, UserResponse{
+		Nickname: user.Username, Avatar: user.AvatarURL,
 		userProfileResponse: view,
 		RunMode:             runMode,
 	})
