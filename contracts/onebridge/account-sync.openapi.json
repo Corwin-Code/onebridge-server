@@ -258,6 +258,7 @@
           {
             "name": "desktop_version",
             "in": "query",
+            "example": "1.0.0",
             "schema": {
               "type": "string",
               "maxLength": 64
@@ -326,6 +327,7 @@
           {
             "name": "desktop_version",
             "in": "query",
+            "example": "1.0.0",
             "schema": {
               "type": "string",
               "maxLength": 64
@@ -361,6 +363,7 @@
           {
             "name": "desktop_version",
             "in": "query",
+            "example": "1.0.0",
             "schema": {
               "type": "string",
               "maxLength": 64
@@ -391,6 +394,7 @@
           {
             "name": "desktop_version",
             "in": "query",
+            "example": "1.0.0",
             "schema": {
               "type": "string",
               "maxLength": 64
@@ -568,7 +572,8 @@
         "type": "object",
         "properties": {
           "latest_version": {
-            "type": "string"
+            "type": "string",
+            "examples": ["1.0.0"]
           },
           "highlights": {
             "type": "array",

@@ -572,6 +572,7 @@ try {
     await page.locator('#os-'+os).click();
     const link=page.locator('#active-installer');
     await link.waitFor({state:'visible'});
+    assert.equal(await page.locator('#dl-file-meta').innerText(), 'v1.0.0 · '+filenames[i]);
     const [file]=await Promise.all([page.waitForEvent('download'),link.click()]);
     assert.equal(file.suggestedFilename(),filenames[i]);
     assert.deepEqual(await readFile(await file.path()),payload);
@@ -583,7 +584,7 @@ try {
   const rejected=page.waitForResponse(r=>r.request().method()==='HEAD' && r.url().endsWith(filenames[1]));
   await page.reload();await rejected;
   assert.equal(await page.locator('#active-installer[href]').count(),0);
-  assert.ok(await page.locator('#dl-file-meta').innerText().then(s=>/公证|prepared/.test(s)));
+  assert.match(await page.locator('#dl-file-meta').innerText(), /^v1\.0\.0 · .*?(公证|prepared)/);
   assert.deepEqual(await page.locator('#app-download a:visible').evaluateAll(links=>links.map(a=>a.getAttribute('href'))),['#tools-install','https://api.onebridge.site/dashboard']);
   } finally { fixture.closeAllConnections();await new Promise(resolve=>fixture.close(resolve)); }
   assert.deepEqual(errors,[]);

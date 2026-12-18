@@ -454,7 +454,7 @@
       root.querySelectorAll('[data-u-tab]').forEach(b => b.addEventListener('click', () => { state.userTab = b.getAttribute('data-u-tab'); render(); }));
       const tBtn = document.getElementById('u-btn-topup'); if (tBtn) tBtn.addEventListener('click', () => openModal('topup'));
       const kBtn = document.getElementById('u-btn-newkey') || document.getElementById('u-btn-newkey-2'); if (kBtn) kBtn.addEventListener('click', () => openModal('newkey'));
-      const dBtn = document.getElementById('u-dl-desk'); if (dBtn) dBtn.addEventListener('click', () => showToast('OneBridge-0.1.0-universal.dmg'));
+      const dBtn = document.getElementById('u-dl-desk'); if (dBtn) dBtn.addEventListener('click', () => showToast('OneBridge-1.0.0-universal.dmg'));
       const sBtn = document.getElementById('u-back-site'); if (sBtn) sBtn.addEventListener('click', () => showToast('https://onebridge.site/'));
       const refBtn = document.getElementById('u-copy-ref'); if (refBtn) refBtn.addEventListener('click', () => showToast('https://onebridge.site/?ref=DEV2026'));
       root.querySelectorAll('[data-rot-k]').forEach(b => b.addEventListener('click', () => {
@@ -564,7 +564,7 @@
           <article class="claude-card rounded-3xl p-6 sm:p-8 space-y-6 fade-in">
             <div><h2 class="font-heading text-xl font-bold text-charcoal-950">${a.syncTitle}</h2><p class="text-sm text-charcoal-500 mt-1">${a.syncSub}</p></div>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div class="claude-well rounded-2xl p-5 space-y-2"><div class="text-xs text-charcoal-500">Desktop Release Channel</div><div class="font-mono font-bold text-lg text-charcoal-950">v0.1.0-beta</div><div class="text-xs text-charcoal-500">macOS (.dmg) · Windows (.exe)</div></div>
+              <div class="claude-well rounded-2xl p-5 space-y-2"><div class="text-xs text-charcoal-500">Desktop Release Channel</div><div class="font-mono font-bold text-lg text-charcoal-950">v1.0.0</div><div class="text-xs text-charcoal-500">macOS (.dmg) · Windows (.exe)</div></div>
               <div class="claude-well rounded-2xl p-5 space-y-2"><div class="text-xs text-charcoal-500">Active Global Tariff</div><div class="font-mono font-bold text-lg text-clay-600">tariff_v1.2</div><div class="text-xs text-charcoal-500">Default Trial Grant: ¥5.00</div></div>
             </div>
             <button id="a-btn-publish" type="button" class="px-5 py-2.5 rounded-xl btn-primary text-xs font-semibold">${state.lang === 'zh' ? '校验并推送配置更新' : 'Validate & Push Update'}</button>

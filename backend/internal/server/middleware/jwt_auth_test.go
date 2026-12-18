@@ -170,7 +170,7 @@ func TestJWTAuth_ValidToken_TouchesLastActive(t *testing.T) {
 		active              bool
 	}{
 		{http.MethodGet, "/api/v1/client/announcements", "", false},
-		{http.MethodGet, "/api/v1/client/notifications", "?desktop_version=3.5.1", false},
+		{http.MethodGet, "/api/v1/client/notifications", "?desktop_version=1.0.0", false},
 		{http.MethodPost, "/api/v1/client/notifications/model-1/read", "", true},
 		{http.MethodPost, "/api/v1/client/notifications/read-all", "", true},
 		{http.MethodDelete, "/api/v1/client/notifications", "", true},

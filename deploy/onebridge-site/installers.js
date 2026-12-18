@@ -10,7 +10,8 @@ function renderInstaller() {
   link.hidden = !ready;
   document.getElementById('btn-to-cli').hidden = ready;
   document.getElementById('release-soon').hidden = ready;
-  document.getElementById('dl-file-meta').textContent = ready ? path.split('/').pop() : I18N[state.lang]['app.pending'];
+  const details = ready ? path.split('/').pop() : I18N[state.lang]['app.pending'];
+  document.getElementById('dl-file-meta').textContent = `v1.0.0 · ${details}`;
 }
 
 async function checkInstallers() {

@@ -62,6 +62,8 @@ class ContractTests(unittest.TestCase):
         self.assertEqual(health["security"], [])
         self.assertEqual(health["responses"]["200"]["headers"]["Cache-Control"]["schema"]["const"], "no-store")
         self.assertEqual(spec["paths"]["/api/v1/public/desktop-version"]["get"]["security"], [])
+        version = spec["components"]["schemas"]["DesktopVersion"]["properties"]["latest_version"]
+        self.assertEqual(version["examples"], ["1.0.0"])
         patch = Draft202012Validator(spec["components"]["schemas"]["ProfilePatch"])
         patch.validate({"nickname": "OneBridge", "avatar": None})
         for invalid in ({}, {"avatar": "data:image/svg+xml;base64,PHN2Zz4="}, {"avatar": "https://example.invalid"},
