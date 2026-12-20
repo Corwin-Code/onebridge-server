@@ -62,7 +62,7 @@ CREATE TABLE groups(id BIGINT PRIMARY KEY,platform text DEFAULT 'openai',fallbac
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, file := range []string{"033_add_promo_codes.sql", "045_add_announcements.sql", "068_add_announcement_notify_mode.sql", "253_onebridge_wallet.sql", "254_onebridge_devices.sql", "255_onebridge_import.sql", "256_onebridge_native_evidence.sql", "257_onebridge_payments.sql", "258_onebridge_new_user_trial.sql", "259_onebridge_workbuddy.sql", "260_onebridge_account_services.sql", "261_onebridge_support_catalog.sql", "262_onebridge_account_preferences.sql", "263_onebridge_reference_prices.sql", "264_onebridge_console_operations.sql", "265_onebridge_console_v3.sql", "266_onebridge_admin_v3.sql", "267_onebridge_private_routes.sql", "268_onebridge_pilot_ledger.sql", "269_onebridge_model_catalog.sql", "270_onebridge_surface_sync.sql"} {
+	for _, file := range []string{"033_add_promo_codes.sql", "045_add_announcements.sql", "068_add_announcement_notify_mode.sql", "253_onebridge_wallet.sql", "254_onebridge_devices.sql", "255_onebridge_import.sql", "256_onebridge_native_evidence.sql", "257_onebridge_payments.sql", "258_onebridge_new_user_trial.sql", "259_onebridge_workbuddy.sql", "260_onebridge_account_services.sql", "261_onebridge_support_catalog.sql", "262_onebridge_account_preferences.sql", "263_onebridge_reference_prices.sql", "264_onebridge_console_operations.sql", "265_onebridge_console_v3.sql", "266_onebridge_admin_v3.sql", "267_onebridge_private_routes.sql", "268_onebridge_pilot_ledger.sql", "269_onebridge_model_catalog.sql", "270_onebridge_surface_sync.sql", "271_onebridge_workbuddy_models.sql"} {
 		raw, e := migrations.FS.ReadFile(file)
 		if e != nil {
 			t.Fatal(e)

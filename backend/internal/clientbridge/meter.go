@@ -63,6 +63,16 @@ func NewMeter(r NativeRequest, start time.Time) *Meter { return &Meter{request: 
 // Validate the actual model first. Rewrite only protocol metadata, never
 // text, tool arguments, or other user-generated strings in the payload.
 func (m *Meter) PublicPayload(raw []byte) ([]byte, error) {
+	if m.request.Rules.ChatCompletions && m.request.Stream && !m.request.IncludeUsage && gjson.GetBytes(raw, "usage").IsObject() {
+		if len(gjson.GetBytes(raw, "choices").Array()) == 0 {
+			return nil, nil
+		}
+		var err error
+		raw, err = sjson.DeleteBytes(raw, "usage")
+		if err != nil {
+			return nil, err
+		}
+	}
 	if m.request.PublicModel == "" || m.request.PublicModel == m.request.Model {
 		return raw, nil
 	}
@@ -95,6 +105,9 @@ func (m *Meter) object(o *meterObject) bool {
 	return true
 }
 func (m *Meter) JSON(data []byte) error {
+	if m.request.Rules.ChatCompletions {
+		return m.chatResponse(data, false)
+	}
 	var o meterObject
 	if m.request.Rules.PilotBinding != "" {
 		if _, err := decodeObject(data); err != nil {
@@ -108,6 +121,9 @@ func (m *Meter) JSON(data []byte) error {
 	return nil
 }
 func (m *Meter) Event(raw []byte) error {
+	if m.request.Rules.ChatCompletions {
+		return m.chatResponse(raw, true)
+	}
 	if string(raw) == "[DONE]" {
 		return nil
 	}

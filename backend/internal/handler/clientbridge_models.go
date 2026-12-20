@@ -124,6 +124,18 @@ func (h *ClientBridgeHandler) RegisterModelAdmin(operator *gin.RouterGroup, audi
 	models.PUT("/:id/routes", audit, edit("routes"))
 	models.DELETE("/:id", audit, edit("delete"))
 	models.POST("/:id/unpublish", audit, edit("unpublish"))
+	models.POST("/workbuddy", audit, func(c *gin.Context) {
+		user, ok := bridgeUser(c)
+		if !ok {
+			return
+		}
+		in := clientbridge.WorkBuddyPublication{Expected: -1}
+		if !decodePricePublication(c, &in) {
+			return
+		}
+		v, err := h.store.PublishWorkBuddy(c.Request.Context(), user, in)
+		portalReply(c, gin.H{"catalog_version": v}, err)
+	})
 	models.POST("/publish", audit, func(c *gin.Context) {
 		user, ok := bridgeUser(c)
 		if !ok {

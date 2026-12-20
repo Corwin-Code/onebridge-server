@@ -140,7 +140,11 @@ func (h *ClientBridgeHandler) sendCommercial(c *gin.Context, n clientbridge.Nati
 
 func (h *ClientBridgeHandler) callModel(c *gin.Context, n clientbridge.NativeRequest, t clientbridge.Target, a clientbridge.Attempt, session string, sendSession bool) (*http.Response, error) {
 	ctx := service.WithHTTPUpstreamRedirectsDisabled(service.WithHTTPUpstreamPublicHostsOnly(c.Request.Context()))
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, t.Origin+"/v1/"+n.Protocol, bytes.NewReader(a.Body))
+	path := n.Protocol
+	if n.Rules.ChatCompletions {
+		path = "chat/completions"
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, t.Origin+"/v1/"+path, bytes.NewReader(a.Body))
 	if err != nil {
 		return nil, err
 	}

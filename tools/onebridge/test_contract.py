@@ -44,6 +44,15 @@ class ContractTests(unittest.TestCase):
             self.assertEqual(headers["Cache-Control"]["schema"]["const"], "no-cache")
             self.assertTrue(headers["ETag"]["required"])
         self.assertNotIn("content", public["responses"]["304"])
+        operation = spec["paths"]["/api/admin/models/workbuddy"]["post"]
+        self.assertEqual(operation.get("security", spec["security"]), [{"OperatorSession": []}])
+        batch = Draft202012Validator(spec["components"]["schemas"]["WorkBuddyPublication"])
+        publish = dict(action="publish", expected_version=1, gemini_group_id=5, deepseek_group_id=6)
+        batch.validate(publish)
+        batch.validate(dict(action="withdraw", expected_version=2))
+        self.assertFalse(batch.is_valid({**publish, "gemini_group_id": 0}))
+        self.assertFalse(batch.is_valid({**publish, "action": "withdraw"}))
+        self.assertFalse(batch.is_valid(dict(action="publish", expected_version=1)))
         validator = Draft202012Validator({"components": spec["components"], "$ref": "#/components/schemas/PublicCatalog"})
         model = dict(model_id="demo", display_name="Demo", family="Examples", sort_order=1,
                      protocol="responses", tools=["codex_cli"], input_price_cny="1.00",

@@ -24,8 +24,36 @@ input:focus, textarea:focus, select:focus {
 :is(#price-table,#pricing-table) td {overflow-wrap:anywhere}
 :is(#price-table,#pricing-table) :is(td,th) {white-space:normal}
 :is(#price-empty,#price-table,#pricing-table,#price-families,#pricing-empty)[hidden] {display:none}
-#estimate-models button, #price-filters button,#proto-filters button {max-width:100%;overflow-wrap:anywhere;white-space:normal}
-@media(max-width:860px) {
+#estimate-models button {max-width:100%;overflow-wrap:anywhere;white-space:normal}
+#price-families, #view-pricing>div, #price-table, #pricing-table {container-type:inline-size}
+:is(#proto-filters,#price-filters):not([hidden]) {
+  display:flex; align-items:center; flex-wrap:wrap; gap:4px; width:fit-content; max-width:100%;
+  padding:4px; border:1px solid #e8e6df; background:#f4f3ee; border-radius:14px;
+}
+:is(#proto-filters,#price-filters) button {
+  font-size:13px; font-weight:550; line-height:20px; white-space:nowrap;
+  border-radius:10px; padding:7px 14px; color:#5a5954; transition:background-color .15s;
+}
+:is(#proto-filters,#price-filters) button span {font-variant-numeric:tabular-nums; opacity:.75}
+:is(#proto-filters,#price-filters) button:hover {background:#fff;color:#0f766e}
+:is(#proto-filters,#price-filters) button[aria-pressed=true] {background:#141413;color:#fff}
+:is(#proto-filters,#price-filters) button:focus-visible {outline:2px solid #0f766e;outline-offset:2px}
+@container (max-width:600px) {
+  :is(#proto-filters,#price-filters):not([hidden]) {width:100%;gap:2px;padding:3px}
+  :is(#proto-filters,#price-filters) button {flex:auto;font-size:12px;padding:6px 3px}
+}
+@container (max-width:418px) {
+  :is(#proto-filters,#price-filters) button {
+    padding:8px 1px;font-size:clamp(10px,3.4cqi,12px);line-height:18px;letter-spacing:-.02em;
+  }
+  :is(#proto-filters,#price-filters) button span {font-size:.94em}
+}
+@container (max-width:275px) {
+  #price-filters:not([hidden]) {
+    margin-inline:-10px;max-width:none;width:calc(100% + 20px);gap:1px;
+  }
+}
+@container (max-width:779px) {
   :is(#price-table,#pricing-table) :is(table,tbody,tr) {display:block;min-width:0}
   :is(#price-table,#pricing-table) :is(thead,colgroup) {display:none}
   :is(#price-table,#pricing-table) tr {padding:12px}

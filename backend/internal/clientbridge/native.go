@@ -20,8 +20,9 @@ import (
 )
 
 type NativeRules struct {
-	CatalogVersion int64  `json:"catalog_version,omitempty"`
-	PilotBinding   string `json:"pilot_binding,omitempty"`
+	ChatCompletions bool   `json:"chat_completions,omitempty"`
+	CatalogVersion  int64  `json:"catalog_version,omitempty"`
+	PilotBinding    string `json:"pilot_binding,omitempty"`
 	OutputPolicy
 	AllowedBetas    []string `json:"allowed_anthropic_betas"`
 	Bearer          bool     `json:"messages_bearer"`
@@ -39,7 +40,7 @@ type NativeRequest struct {
 	Rules                                                NativeRules
 	Body                                                 []byte
 	Cap                                                  int64
-	Stream                                               bool
+	Stream, IncludeUsage                                 bool
 	Tariff                                               Tariff
 }
 
@@ -210,7 +211,27 @@ func validateInputs(protocol string, obj map[string]json.RawMessage) (tools bool
 	}
 	return
 }
-func (s *Store) PrepareNative(ctx context.Context, d DeviceIdentity, protocol string, raw []byte) (out NativeRequest, err error) {
+func (s *Store) PrepareNative(ctx context.Context, d DeviceIdentity, protocol string, raw []byte) (NativeRequest, error) {
+	return s.prepareNative(ctx, d, protocol, raw, nil)
+}
+
+// GPT continues to use the Responses adapter. For direct Chat routes keep the
+// original validated messages with this request until the locked tariff selects
+// the wire format. Never re-query the catalog between the hold and the send.
+func (s *Store) PrepareWorkBuddy(ctx context.Context, d DeviceIdentity, raw []byte) (NativeRequest, error) {
+	if d.Tool != "workbuddy" {
+		return NativeRequest{}, fault(403, "wrong_device_tool")
+	}
+	converted, include, err := WorkBuddyRequest(raw)
+	if err != nil {
+		return NativeRequest{}, err
+	}
+	n, err := s.prepareNative(ctx, d, "responses", converted, raw)
+	n.IncludeUsage = include
+	return n, err
+}
+
+func (s *Store) prepareNative(ctx context.Context, d DeviceIdentity, protocol string, raw, chat []byte) (out NativeRequest, err error) {
 	if !validTool(d.Tool) || (d.Tool == "claude_code" && protocol != "messages") || (d.Tool != "claude_code" && protocol != "responses") {
 		return out, fault(403, "wrong_device_tool")
 	}
@@ -255,6 +276,15 @@ func (s *Store) PrepareNative(ctx context.Context, d DeviceIdentity, protocol st
 		return out, fault(503, "route_budget_unverified")
 	}
 	r := out.Rules
+	if r.ChatCompletions {
+		if chat == nil || d.Tool != "workbuddy" || r.CatalogVersion == 0 || r.PilotBinding != "" {
+			return out, fault(403, "wrong_device_tool")
+		}
+		raw, opaque, e = directChatBody(chat, out.Stream)
+		if e != nil {
+			return out, e
+		}
+	}
 	if r.PilotBinding != "" {
 		if r.PilotBinding != d.ID || protocol != "responses" || obj["prompt_cache_retention"] != nil {
 			return out, fault(422, "unsupported_budget_profile")
@@ -327,6 +357,9 @@ func (s *Store) PrepareNative(ctx context.Context, d DeviceIdentity, protocol st
 	}
 	out.Cap = cap
 	// Preserve the original prompt, cache annotations and tool order byte-for-byte.
+	if r.ChatCompletions {
+		field = "max_tokens"
+	}
 	out.Body, e = sjson.SetBytes(raw, field, cap)
 	if e != nil {
 		return out, e

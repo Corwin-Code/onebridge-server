@@ -139,17 +139,16 @@ func (h *ClientBridgeHandler) ManagedGateway(c *gin.Context) {
 		return
 	}
 	var stream *apicompat.ResponsesEventToChatState
+	var prepared clientbridge.NativeRequest
 	if chat {
-		var includeUsage bool
-		raw, includeUsage, err = clientbridge.WorkBuddyRequest(raw)
-		if err != nil {
-			bridgeNativeError(c, err)
-			return
+		prepared, err = h.store.PrepareWorkBuddy(ctx, identity, raw)
+		if err == nil && !prepared.Rules.ChatCompletions {
+			stream = apicompat.NewResponsesEventToChatState()
+			stream.IncludeUsage = prepared.IncludeUsage
 		}
-		stream = apicompat.NewResponsesEventToChatState()
-		stream.IncludeUsage = includeUsage
+	} else {
+		prepared, err = h.store.PrepareNative(ctx, identity, protocol, raw)
 	}
-	prepared, err := h.store.PrepareNative(ctx, identity, protocol, raw)
 	if err != nil {
 		bridgeNativeError(c, err)
 		return
@@ -357,6 +356,9 @@ func (h *ClientBridgeHandler) deliverNative(c *gin.Context, prepared clientbridg
 		if err == nil {
 			body, err = meter.PublicPayload(body)
 		}
+		if err == nil && prepared.Rules.ChatCompletions {
+			_, err = meter.Receipt()
+		}
 		if err == nil && chat {
 			var response apicompat.ResponsesResponse
 			if _, err = meter.Receipt(); err == nil {
@@ -407,6 +409,11 @@ func copyNativeEvents(w gin.ResponseWriter, body io.Reader, meter *clientbridge.
 			public, err := meter.PublicPayload(payload)
 			if err != nil {
 				return err
+			}
+			if public == nil {
+				// An internal usage-only chat chunk is not a client delta.
+				lines, data, size = nil, nil, 0
+				continue
 			}
 			if !bytes.Equal(public, payload) {
 				data = []string{string(public)}

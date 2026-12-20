@@ -46,6 +46,7 @@
 | `GET /api/admin/support/sessions` | 运营席位按最近活动读取会话，列表包含未读数和最新消息预览。读写消息、已读、关闭、重新打开分别使用 `/:session/messages`、`/:session/read`、`/:session/close`、`/:session/reopen`。 |
 | `GET /api/admin/models` | 运营席位读取可编辑行。`published_model_ids` 来自当前生效快照，`pending_model_ids` 标记有待发布修改的模型。同一模型可能同时出现在两个集合。 |
 | `GET /api/admin/model-route-options` | 返回可绑定分组、协议类型与可用账号数。 |
+| `POST /api/admin/models/workbuddy` | [指定分组发布或按版本撤回 Gemini 和 DeepSeek](workbuddy-models.md)，不修改其他模型。 |
 | `POST /api/admin/models/publish` | 使用列表的 `catalog_version` 作为 `expected_version`，一次提交所有待发布修改。版本过期返回 `409`，需刷新后重新核对。 |
 
 输入、缓存读取、输出分别按启用分组去重计算。美元采购价按计费版本锁定汇率换算，人民币采购价按面值计算。每项以十进制定点数求均值、乘二，再四舍五入到分。管理员确认价格后，数据库在同一事务写入展示价与发布版本，并为开放且具备可售线路的模型写入实际计费快照，账本继续使用每元一亿单位。冻结、流式结算与历史对账引用各自的不可变计费版本。暂停或隐藏模型保留历史账目。
