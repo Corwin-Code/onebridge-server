@@ -321,6 +321,18 @@ func publishModels(ctx context.Context, tx *sql.Tx, operator, v int64, models []
 				protocol = "messages / responses"
 			}
 		}
+		// The desktop contract keeps its existing billing protocol enum. Freeze
+		// the actual wire format alongside each version, including admin reprices.
+		var chat bool
+		if err = tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT FROM ob_workbuddy_chat_models WHERE model_id=$1)", m.ID).Scan(&chat); err != nil {
+			return err
+		}
+		if chat {
+			if !slices.Equal(m.Tools, []string{"workbuddy"}) {
+				return fault(422, "invalid_tool")
+			}
+			protocol = "chat/completions"
+		}
 		if _, err = tx.ExecContext(ctx, `UPDATE public_pricing_catalog SET display_name=$2,family=$3,tools=$4,sort_order=$5,
       input_price_cny=$6,cache_read_price_cny=$7,output_price_cny=$8,cache_write_price_cny=$9,protocol=$10,
       is_public=$11,pricing_version=$12,draft=NULL,updated_at=now(),deleted_at=CASE WHEN $13 THEN now() END WHERE model_id=$1`,
@@ -350,7 +362,7 @@ func publishModels(ctx context.Context, tx *sql.Tx, operator, v int64, models []
 				continue
 			}
 			for _, tool := range m.Tools {
-				if err = createModelTariff(ctx, tx, m, r, tool, v, quote); err != nil {
+				if err = createModelTariff(ctx, tx, m, r, tool, v, quote, chat); err != nil {
 					return err
 				}
 			}
@@ -374,7 +386,7 @@ func rateUnits(p string) string {
 	whole, frac, _ := strings.Cut(p, ".")
 	return strings.TrimLeft(whole+(frac + "00000000")[:8], "0")
 }
-func createModelTariff(ctx context.Context, tx *sql.Tx, m Model, r ModelRoute, tool string, v int64, quote []byte) error {
+func createModelTariff(ctx context.Context, tx *sql.Tx, m Model, r ModelRoute, tool string, v int64, quote []byte, chat bool) error {
 	protocol := "responses"
 	if tool == "claude_code" {
 		protocol = "messages"
@@ -392,7 +404,7 @@ func createModelTariff(ctx context.Context, tx *sql.Tx, m Model, r ModelRoute, t
 		return err
 	}
 	overhead := int64(64)
-	rules, err := json.Marshal(NativeRules{CatalogVersion: v, InputOverhead: &overhead, InputPerByte: 1, MaxInput: 1 << 25, OpaqueAllowance: 1,
+	rules, err := json.Marshal(NativeRules{CatalogVersion: v, ChatCompletions: chat, InputOverhead: &overhead, InputPerByte: 1, MaxInput: 1 << 25, OpaqueAllowance: 1,
 		OutputPolicy: OutputPolicy{Maximum: 65536, MinimumToolCap: 2048, Supports2048: true}})
 	if err != nil {
 		return err

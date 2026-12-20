@@ -37,6 +37,11 @@
 .ob-model-label {margin-top:22px}
 .ob-model-label button,.ob-result a {font-size:13px;font-weight:600;color:#0f766e}
 .ob-picks {margin-top:12px}
+#estimate-models:has(button:nth-child(3)) {
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+}
+#estimate-models:has(button:nth-child(3)) button {padding-inline:5px}
 .ob-picks button {overflow-wrap:anywhere;font-size:13px;padding:8px 12px}
 #estimate-prices,#estimate-summary,.ob-result small {color:#666861;font-size:12px;line-height:1.75}
 #estimate-prices {margin-top:14px}

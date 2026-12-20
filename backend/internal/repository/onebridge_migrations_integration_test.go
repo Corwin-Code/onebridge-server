@@ -87,6 +87,10 @@ func TestOneBridgeFullMigrations(t *testing.T) {
 			if e = db.QueryRow("SELECT count(*) FROM schema_migrations").Scan(&after); e != nil || after != before {
 				t.Fatal(before, after, e)
 			}
+			var definitions, storefront int
+			if e = db.QueryRow("SELECT (SELECT count(*) FROM ob_workbuddy_chat_models),(SELECT count(*) FROM public_pricing_catalog)").Scan(&definitions, &storefront); e != nil || definitions != 4 || storefront != 0 {
+				t.Fatal(definitions, storefront, e)
+			}
 			var exists bool
 			if e = db.QueryRow("SELECT to_regclass('public.ob_payment_events') IS NOT NULL").Scan(&exists); e != nil || !exists {
 				t.Fatal(e)

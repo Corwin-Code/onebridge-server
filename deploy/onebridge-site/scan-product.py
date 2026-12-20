@@ -20,7 +20,7 @@ PUBLIC_WORDS = re.compile(
 # Match release labels in copy, not SVG path coordinates, framework banners,
 # provider URL segments or minifier-generated variable names.
 INTERNAL_LABEL = re.compile(
-    r"(?:阶段\s*|版本\s*|[>\"'“])(?:4C|v4|v7)(?=[\s<\"'”·，。]|$)"
+    r"(?:阶段\s*|版本\s*|[Ss]tage\s*|[>\"'“])(?:4C|v4|v7|v8)(?=[\s<\"'”·，。]|$)"
 )
 
 # Check first-party pages and UI scripts, excluding packaged library

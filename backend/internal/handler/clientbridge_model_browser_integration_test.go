@@ -18,6 +18,33 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// Exercise a live six-model storefront and its rollback without reloading
+// any window. The isolated database, wallet and group IDs belong to the test.
+func TestModelCatalogWorkBuddyBrowser(t *testing.T) {
+	dist := os.Getenv("ONEBRIDGE_MODEL_E2E_DIST")
+	if dist == "" || os.Getenv("ONEBRIDGE_E2E_DESKTOP") == "" {
+		t.Skip("set the offline Vue, website and desktop renderer directories")
+	}
+	f := workBuddyCatalog(t)
+	replayChatMigration(t, f)
+	shell := http.FileServer(http.Dir(dist))
+	f.api.NoRoute(func(c *gin.Context) {
+		if c.Request.URL.Path == "/dashboard" {
+			http.ServeFile(c.Writer, c.Request, filepath.Join(dist, "index.html"))
+			return
+		}
+		shell.ServeHTTP(c.Writer, c.Request)
+	})
+	server := httptest.NewServer(f.api)
+	defer server.Close()
+	defer server.CloseClientConnections()
+	cmd := exec.Command("node", "../../../deploy/onebridge-site/workbuddy-catalog-test.mjs", server.URL)
+	output, err := cmd.CombinedOutput()
+	t.Logf("%s", output)
+	require.NoError(t, err)
+	require.EqualValues(t, 0, f.scalar("SELECT count(*) FROM ob_reservations"))
+}
+
 // Serve the compiled Vue app and real operator endpoints on loopback. Only the
 // account identity and unrelated shell services are fixtures. Each viewport
 // uses its own disposable database schema and starts with an empty catalog.

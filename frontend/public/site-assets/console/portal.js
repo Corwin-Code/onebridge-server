@@ -103,6 +103,28 @@
     document.addEventListener('visibilitychange',()=>{clearTimeout(timer);if(!document.hidden)void poll();});
   }
   document.addEventListener('keydown',e=>{if(e.key==='Escape'){menuOpen(false);if(open)toggleChat(false);}});
+  // Both the site and the console derive every pill from the same live rows.
+  // Keep catalog order on ties and reset a retired selection on the next read.
+  window.onebridgeFamilyFilters = (container, rows, current, key, allLabel) => {
+    const counts = new Map();
+    for (const {family} of rows) counts.set(family, (counts.get(family) || 0) + 1);
+    if (!counts.has(current)) current = 'all';
+    const options = [...counts].sort((a,b) => b[1] - a[1]);
+    options.unshift(['all', rows.length]);
+    container.replaceChildren(...options.map(([family, count]) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.dataset[key] = family;
+      button.setAttribute('aria-pressed', String(current === family));
+      const name = family === 'all' ? allLabel : family === 'other' ? t('其他','Other') : family;
+      const total = document.createElement('span');
+      total.textContent = '(' + count + ')';
+      button.append(name + ' ', total);
+      return button;
+    }));
+    return current;
+  };
+
   function drawPrices(){
     const body=by('pricing-tbody');if(!body)return;
     const all=prices?.items||[];
@@ -126,16 +148,8 @@
       }
       return;
     }
-    const families=[...new Set(all.map(p=>p.family))];
-    if(filter!=='all'&&!families.includes(filter))filter='all';
+    filter = window.onebridgeFamilyFilters(filters, all, filter, 'filter', t('全部','All'));
     const items=all.filter(p=>filter==='all'||p.family===filter);
-    const name=f=>f==='all'?t('全部模型','All models'):f==='other'?t('其他','Other'):f;
-    filters.replaceChildren(...['all',...families].map(f=>{
-      const b=document.createElement('button'),selected=f===filter;
-      b.type='button';b.dataset.filter=f;b.textContent=name(f);
-      b.className='no-scale whitespace-nowrap px-3.5 py-1.5 rounded-lg text-xs font-semibold transition '+(selected?'bg-charcoal-950 text-cream-50 shadow-sm':'text-charcoal-500 hover:text-charcoal-950');
-      b.setAttribute('aria-pressed',String(selected));return b;
-    }));
     for(const p of items){
       const row=body.insertRow();row.className='hover:bg-cream-50/80 transition';
       function cell(text,classes){const td=row.insertCell();td.className=classes;td.textContent=text;

@@ -552,6 +552,57 @@
           }
         }
       }
+    },
+    "/api/admin/models/workbuddy": {
+      "post": {
+        "operationId": "publishWorkBuddySelection",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "const": 0
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/Revision"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Revision or identity conflict"
+          },
+          "422": {
+            "description": "Invalid price, selection or route"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkBuddyPublication"
+              }
+            }
+          }
+        },
+        "description": "Publish the WorkBuddy selection with explicitly chosen Chat Completions groups, or withdraw it at the returned revision. Changes are atomic."
+      }
     }
   },
   "components": {
@@ -974,6 +1025,54 @@
             "minItems": 1
           }
         }
+      },
+      "WorkBuddyPublication": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "action",
+              "expected_version",
+              "gemini_group_id",
+              "deepseek_group_id"
+            ],
+            "properties": {
+              "action": {
+                "const": "publish"
+              },
+              "expected_version": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "gemini_group_id": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "deepseek_group_id": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "action",
+              "expected_version"
+            ],
+            "properties": {
+              "action": {
+                "const": "withdraw"
+              },
+              "expected_version": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        ]
       }
     }
   }

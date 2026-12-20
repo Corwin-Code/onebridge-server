@@ -102,7 +102,7 @@ export async function consoleRegression(browser,configure,origin) {
       await pg.evaluate(()=>window.setCatalog([{model_id:'deepseek-example',display_name:'deepseek-example',family:'DeepSeek',tools:['workbuddy'],
         input_price_cny:'1.00',cache_read_price_cny:'0.10',output_price_cny:'2.00'}]));
       await f.locator('[data-price-filter="DeepSeek"]').click();
-      assert.deepEqual(await f.locator('[data-price-filter]').allInnerTexts(),['全部模型','DeepSeek']);
+      assert.deepEqual(await f.locator('[data-price-filter]').allInnerTexts(),['全部 (1)','DeepSeek (1)']);
       assert.deepEqual(await f.locator('#console-pricing-body tr td:first-child').allInnerTexts(),['deepseek-example']);
       assert.doesNotMatch(await f.locator('#view-pricing').innerText(),/暂未开放调用|单一透明人民币单价|粘性缓存自动省费|在线开具电子发票/);
       assert.equal(await f.locator('#view-pricing>div').evaluate(el=>el.getBoundingClientRect().bottom),height-24);

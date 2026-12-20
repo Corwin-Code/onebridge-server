@@ -298,8 +298,7 @@ function renderKeys() {
   labelRows('keys-table-body');
 }
 
-let page = 0,
-  family = 'all';
+let family = 'all';
 
 window.addEventListener('onebridge-pricing',({detail})=>{
   state.catalog=detail;
@@ -314,10 +313,8 @@ function pricing() {
   $('price-filters').hidden = $('price-table').hidden = !rows.length;
   if (!rows.length) {
     family = 'all';
-    page = 0;
     $('price-filters').replaceChildren();
     $('console-pricing-body').replaceChildren();
-    $('price-pages').hidden = true;
     empty.textContent = catalog === null ? label('价目暂时无法加载，请刷新重试。', 'Prices could not be loaded. Refresh to retry.') :
       catalog ? label('精选模型接入中', 'Selected models coming soon') : label('正在获取价目…', 'Loading prices…');
     if(catalog!==undefined){
@@ -330,21 +327,13 @@ function pricing() {
     }
     return;
   }
-  const series = new Set(rows.map(m => m.family));
-  if (!series.has(family)) family = 'all';
-  const options = ['all', ...series];
-  $('price-filters').innerHTML = [...new Set(options)].filter(x => x === 'all' || series.has(x)).map(x =>
-    `<button type="button" data-price-filter="${esc(x)}" class="price-filter-btn px-3.5 py-1.5 rounded-xl border text-xs font-medium ${x===family?'bg-[#141413] text-white border-[#141413]':'bg-white border-[#E5E3DC] text-[#5A5954] hover:bg-[#FAF9F5]'}">${x==='all'?label('全部模型','All models'):esc(x)}</button>`
-    ).join('');
-  const visible = rows.filter(m => family === 'all' || m.family === family),
-    size = 6;
-  const total = Math.ceil(visible.length / size);
-  page = Math.max(0, Math.min(page, total - 1));
+  family = window.onebridgeFamilyFilters($('price-filters'), rows, family, 'priceFilter', label('全部', 'All'));
+  const visible = rows.filter(m => family === 'all' || m.family === family);
 
   function price(value, accent = false) {
     return `<td class="py-3.5 px-3 text-right font-mono-num whitespace-nowrap ${accent?'text-[#0F766E]':'text-[#141413]'}">${value==null?'—':'¥'+esc(value)}</td>`;
   }
-  $('console-pricing-body').innerHTML = visible.slice(page * size, (page + 1) * size).map(m => `
+  $('console-pricing-body').innerHTML = visible.map(m => `
   <tr class="hover:bg-[#FAF9F5]/80">
     <td class="py-3.5 pr-3 font-medium text-[#141413] break-words">${esc(m.display_name||m.model_id)}</td>
     <td class="py-3.5 px-3 text-xs text-[#6E6D68]">${esc(m.family)}</td>
@@ -353,9 +342,7 @@ function pricing() {
   </tr>`).join('');
   const headings=all('#price-table th');
   for(const td of all('#console-pricing-body td')) td.dataset.label=headings[td.cellIndex].textContent;
-  $('price-pages').hidden = total < 2;
-  $('price-pages').innerHTML =
-    `<button data-page="-1" ${page===0?'disabled':''}>${label('上一页','Previous')}</button>${page+1} / ${total}<button data-page="1" ${page+1>=total?'disabled':''}>${label('下一页','Next')}</button>`;
+
 }
 
 function referrals() {
@@ -850,11 +837,6 @@ document.addEventListener('click', event => {
   }
   if (d.priceFilter) {
     family = d.priceFilter;
-    page = 0;
-    pricing();
-  }
-  if (d.page) {
-    page += Number(d.page);
     pricing();
   }
   if (d.rotK) {

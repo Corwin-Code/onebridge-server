@@ -27,6 +27,8 @@ function desktopIPC() {
       if(action==='local')return {signed_in:false};
       if(action==='environment'||action==='workspace')return {};
       if(action==='bindings')return {items:[]};
+      if(window.__nativeCatalog && (action==='catalog'||action==='watch_catalog'))
+        return window.__nativeCatalog(action,action==='catalog'?etag:version);
       if(action==='catalog'){
         const res=await fetch(url,{cache:'no-cache',credentials:'omit',headers:etag?{'If-None-Match':etag}:{}});
         if(res.status===304)return {unchanged:true};
@@ -42,12 +44,12 @@ function desktopIPC() {
   };
 }
 
-export async function openSurfaces(browser,origin,width,height,output){
+export async function openCatalogPages(browser,origin,width,height,deviceScaleFactor=1,readCatalog){
   assert.match(origin,/^http:\/\/127\.0\.0\.1:\d+$/);
   const errors=[], clients=[];
   const site=process.env.ONEBRIDGE_E2E_SITE, desktop=process.env.ONEBRIDGE_E2E_DESKTOP;
   async function open(name,pathname,dir){
-    const ctx=await browser.newContext({viewport:{width,height},locale:'zh-CN',serviceWorkers:'block',colorScheme:'light'});
+    const ctx=await browser.newContext({viewport:{width,height},deviceScaleFactor,locale:'zh-CN',serviceWorkers:'block',colorScheme:'light'});
     const page=await ctx.newPage();
     page.setDefaultTimeout(12000);
     const state={page,name,reads:0,hits:0,events:0};
@@ -63,7 +65,10 @@ export async function openSurfaces(browser,origin,width,height,output){
       }
       if(url.pathname===path+'/events')state.events++;
     });
-    if(name==='desktop')await ctx.addInitScript(desktopIPC);
+    if(name==='desktop'){
+      if(readCatalog)await ctx.exposeFunction('__nativeCatalog',readCatalog);
+      await ctx.addInitScript(desktopIPC);
+    }
     if(name==='console')await ctx.addInitScript(()=>{
       localStorage.setItem('auth_token','offline-user');
       localStorage.setItem('auth_user',JSON.stringify({id:7,role:'user',username:'Example',email:'user@example.invalid',status:'active',onebridge_managed:true}));
@@ -98,6 +103,11 @@ export async function openSurfaces(browser,origin,width,height,output){
   const [pricing,home,user,app]=await Promise.all([open('pricing','/pricing',site),open('home','/',site),
     open('console','/dashboard?tab=tariffs'),open('desktop','/',desktop)]);
   const consoleFrame=user.frameLocator('iframe[title=OneBridge]').first();
+  return {pricing,home,user,app,consoleFrame,clients,errors};
+}
+
+export async function openSurfaces(browser,origin,width,height,output){
+  const {pricing,home,user,app,consoleFrame,clients,errors}=await openCatalogPages(browser,origin,width,height);
   const desk=app;
   const showPrices=()=>app.locator('.v-nav[aria-label="模型与价目"]').click();
   await showPrices();
