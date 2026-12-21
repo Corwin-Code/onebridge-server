@@ -415,8 +415,7 @@ describe('EmailVerifyView', () => {
     })
 
     await flushPromises()
-    await wrapper.get('#code').setValue('123456')
-    await wrapper.get('form').trigger('submit.prevent')
+    await wrapper.get('input[autocomplete="one-time-code"]').setValue('123456')
     await flushPromises()
 
     expect(registerMock).toHaveBeenCalled()
@@ -585,8 +584,7 @@ describe('EmailVerifyView', () => {
     })
 
     await flushPromises()
-    await wrapper.get('#code').setValue('123456')
-    await wrapper.get('form').trigger('submit.prevent')
+    await wrapper.get('input[autocomplete="one-time-code"]').setValue('123456')
     await flushPromises()
 
     expect(apiClientPostMock).toHaveBeenCalledWith('/auth/oauth/pending/create-account', {
@@ -661,14 +659,12 @@ describe('EmailVerifyView', () => {
       turnstile_token: 'send-code-token',
     })
 
-    await wrapper.get('#code').setValue('123456')
-    expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeDefined()
+    await wrapper.get('input[autocomplete="one-time-code"]').setValue('123456')
+    expect(apiClientPostMock).not.toHaveBeenCalled()
 
     await wrapper.get('[data-testid="create-turnstile"]').trigger('click')
-    expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeUndefined()
-
-    await wrapper.get('form').trigger('submit.prevent')
     await flushPromises()
+    expect(apiClientPostMock).toHaveBeenCalledTimes(1)
 
     expect(apiClientPostMock).toHaveBeenCalledWith('/auth/oauth/pending/create-account', {
       email: 'fresh@example.com',
@@ -719,12 +715,10 @@ describe('EmailVerifyView', () => {
     })
 
     await flushPromises()
-    await wrapper.get('#code').setValue('123456')
+    await wrapper.get('input[autocomplete="one-time-code"]').setValue('123456')
     await wrapper.get('[data-testid="create-turnstile"]').trigger('click')
-    expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeUndefined()
-
-    await wrapper.get('form').trigger('submit.prevent')
     await flushPromises()
+    expect(apiClientPostMock).toHaveBeenCalledTimes(1)
 
     expect(apiClientPostMock).toHaveBeenCalledWith('/auth/oauth/pending/create-account', {
       email: 'fresh@example.com',
@@ -733,7 +727,7 @@ describe('EmailVerifyView', () => {
       turnstile_token: 'create-token',
     })
     expect(createTurnstileResetMock).toHaveBeenCalled()
-    expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.get<HTMLInputElement>('input[autocomplete="one-time-code"]').element.value).toBe('')
   })
 
   it('returns to the oauth callback flow when pending account creation becomes bind-login', async () => {
@@ -778,8 +772,7 @@ describe('EmailVerifyView', () => {
     })
 
     await flushPromises()
-    await wrapper.get('#code').setValue('123456')
-    await wrapper.get('form').trigger('submit.prevent')
+    await wrapper.get('input[autocomplete="one-time-code"]').setValue('123456')
     await flushPromises()
 
     expect(apiClientPostMock).toHaveBeenCalledWith('/auth/oauth/pending/create-account', {
@@ -824,8 +817,7 @@ describe('EmailVerifyView', () => {
     })
 
     await flushPromises()
-    await wrapper.get('#code').setValue('654321')
-    await wrapper.get('form').trigger('submit.prevent')
+    await wrapper.get('input[autocomplete="one-time-code"]').setValue('654321')
     await flushPromises()
 
     expect(registerMock).toHaveBeenCalledWith({
@@ -888,8 +880,7 @@ describe('EmailVerifyView', () => {
       password: 'secret-456',
     })
 
-    await wrapper.get('#code').setValue('654321')
-    await wrapper.get('form').trigger('submit.prevent')
+    await wrapper.get('input[autocomplete="one-time-code"]').setValue('654321')
     await flushPromises()
 
     expect(registerMock).toHaveBeenCalledWith(expect.objectContaining({

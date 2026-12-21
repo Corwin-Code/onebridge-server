@@ -186,7 +186,7 @@ export async function consoleRegression(browser,configure,origin) {
       const nav=await f.locator('.admin-nav-btn > span:first-child').evaluateAll(spans=>spans.map(el=>{
         const icon=el.querySelector('svg').getBoundingClientRect();
         const label=new Range();
-        label.selectNodeContents(el.lastChild);
+        label.selectNodeContents(el.querySelector(".truncate"));
         return [icon.left,label.getBoundingClientRect().left-icon.right];
       }));
       assert.equal(nav.length,5);
@@ -218,8 +218,73 @@ export async function consoleRegression(browser,configure,origin) {
       assert.equal(await f.locator('#kpi-profit').innerText(),'¥0.00');
       assert.match(await f.locator('#kpi-margin').innerText(),/0\.0%/);
     }
+    await checkConsoleLayout(pg,f);
     assert.equal(errors.length,0);
   } finally {
     await ctx.close();
+  }
+}
+
+// Measure the active panel, not just its wrapper. Force scroll between tabs
+// so that long and short pages exercise the same scrollbar reservation.
+async function checkConsoleLayout(page, frame) {
+  const main = frame.locator('#main-content');
+  await main.evaluate(() => document.fonts.ready.then(() => true));
+  for (const width of [1440,1280,1024,900,768,640,414,375,320]) {
+    await page.setViewportSize({width,height:width===1440 ? 900 : 800});
+    let baseline;
+    for (const lang of ['zh','en']) {
+      await frame.locator('#btn-lang-toggle').click();
+      await frame.locator('[data-web-lang='+lang+']').click();
+      const chat = await frame.locator('#chat-drawer').textContent();
+      assert.ok(chat.includes(lang==='zh'?'官方技术支持 · 通常几分钟内回复':'Official Support · Typically replies in minutes'));
+      assert.doesNotMatch(chat, /@/);
+      for (const role of ['user','admin']) {
+        await frame.locator('#role-'+role).click();
+        await frame.locator('#role-'+role+'[aria-selected=true]').waitFor();
+        const buttons = frame.locator('#sidebar-'+role+' nav button');
+        assert.equal(await buttons.count(), role==='user'?6:5);
+        const labels = await buttons.locator('.truncate').evaluateAll(spans => spans.map(el => {
+          const style = getComputedStyle(el);
+          return [el.textContent,style.whiteSpace,style.textAlign,el.scrollWidth-el.clientWidth];
+        }));
+        assert.equal(labels.length,await buttons.count());
+        if (lang==='en' && role==='admin') {
+          assert.equal(labels[0][0],'Conversations');
+          assert.equal(labels[3][0],'Codes & coupons');
+        }
+        for (const [label,wrap,align,over] of labels) {
+          assert.deepEqual([wrap,align,over],['nowrap','left',0],width+' '+label);
+        }
+        for (const button of await buttons.all()) {
+          await button.click();
+          const result = await main.evaluate(el => {
+            const rect = selector => document.querySelector(selector).getBoundingClientRect();
+            const fixed = () => {
+              const header = rect('body>header'), roleSwitch = rect('#role-switch');
+              const sidebar = rect('aside:not(.hidden)'), status = rect('aside:not(.hidden) nav+div');
+              return [header.left,header.top,header.bottom,roleSwitch.left,roleSwitch.top,sidebar.left,sidebar.top,status.bottom];
+            };
+            const panel = rect('.user-view:not(.hidden),.admin-view');
+            const before = fixed(), top = el.scrollTop;
+            const overflow = Math.max(document.documentElement.scrollWidth - innerWidth,el.scrollWidth - el.clientWidth);
+            el.scrollTop = 80;
+            return {
+              page:el.dataset.page, before, after:fixed(), top, overflow,
+              axes:[...before,el.getBoundingClientRect().left,panel.left,panel.top],
+              gutter:getComputedStyle(el).scrollbarGutter
+            };
+          });
+          const id = [width,lang,result.page].join('/');
+          baseline ??= result.axes;
+          assert.deepEqual(result.axes,baseline,'page shift '+id);
+          assert.deepEqual(result.after,result.before,'scroll shift '+id);
+          assert.equal(result.top,0,id);
+          assert.equal(result.overflow,0,id);
+          assert.equal(result.gutter,'stable',id);
+        }
+        await main.evaluate(el=>{el.scrollTop=0;});
+      }
+    }
   }
 }

@@ -3,7 +3,7 @@
   const en=()=>document.documentElement.lang.startsWith('en');
   const t=(zh,english)=>en()?english:zh;
   const copy={
-    status:['服务运行正常','Service operational'],chatLink:['在线咨询','Live chat'],billing:['透明账单','Billing'],supportLabel:['官方技术支持 ·','Official support ·'],
+    status:['服务运行正常','Service operational'],chatLink:['在线咨询','Live chat'],billing:['透明账单','Billing'],supportLabel:['官方技术支持 · 通常几分钟内回复','Official Support · Typically replies in minutes'],
     console:['进入控制台','Open console'],account:['账号与安全','Account & security'],logout:['退出登录','Sign out'],
     chatTitle:['OneBridge 在线咨询','OneBridge support'],send:['发送','Send'],chat:['在线咨询','Live chat']
   };

@@ -23,6 +23,8 @@
       color: var(--ink-primary);
       -webkit-font-smoothing: antialiased;
     }
+    #role-switch {width:190px}
+    #role-switch > button {flex:1;justify-content:center;white-space:nowrap;padding-inline:6px}
     /* Reserve the center only when the operator switch is visible. */
     @media (min-width:640px) and (max-width:1151px) {
       #role-switch:not([hidden]) + div :is(#btn-lang-toggle, #btn-account-menu) {
@@ -40,8 +42,9 @@
       #role-switch:not([hidden]) + div #btn-topup-header svg { display: none }
     }
     @media (max-width:639px) {
-      body > header {height:auto}
-      body > header > div {padding:10px 14px;flex-wrap:wrap;gap:8px}
+      body > header.h-16 {height:56px}
+      body > header.h-16:has(#role-switch:not([hidden])) {height:98px}
+      body > header.h-16 > div {padding:10px 12px;flex-wrap:wrap;gap:4px}
       body > header > div > div:first-child > span {display:none}
       #role-switch:not([hidden]) {display:flex;order:3;width:100%;justify-content:center}
       #role-switch + div {gap:4px}
@@ -50,12 +53,6 @@
       #btn-topup-header {padding-inline:9px}
       #current-lang-label,#header-nickname {position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden}
       #notice-panel {position:fixed;top:54px;right:12px;width:min(320px,calc(100vw - 24px))}
-      :is(#sidebar-user,#sidebar-admin)>div {padding:10px}
-      :is(#sidebar-user,#sidebar-admin) nav {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px}
-      :is(#sidebar-user,#sidebar-admin) nav button {margin:0;padding:8px 7px;gap:6px;font-size:12px}
-      #sidebar-user nav+div {margin-top:8px;padding-top:8px}
-      #sidebar-user nav+div>div:first-child {display:none}
-      #sidebar-user nav+div>div.grid {grid-template-columns:repeat(2,minmax(0,1fr));margin-top:0}
       #view-pricing>div {padding:16px;min-height:360px}
     }
     .font-mono-num {
@@ -238,7 +235,6 @@
     }
     #activity-list .font-mono-num {white-space:nowrap}
     @media(max-width:639px){
-      body > header > div {gap:4px;padding-inline:12px}
       #role-switch + div {gap:3px}
       header button[data-action=overview] {gap:6px}
       header button[data-action=overview] span {font-size:14px}
@@ -272,12 +268,50 @@
       #edit-profile-modal form {min-width:0}
       #trend-panel {padding:14px}
     }
+    /* Both roles share one scrollport. Never reset it on a background refresh. */
+    html {overflow:hidden}
+    body.h-screen {height:100dvh}
+    #main-content {scrollbar-gutter:stable;overscroll-behavior:contain}
+    #admin-unread-badge {line-height:16px}
+    #console-shell aside nav svg {flex-shrink:0}
+    @media (min-width:1024px) {
+      #console-shell aside nav {min-height:0;overflow-y:auto}
+    }
+    @media (max-width:1023px) {
+      #console-shell {gap:12px;padding:12px}
+      #console-shell aside {max-height:40dvh;overflow-y:auto}
+      #console-shell aside>div {height:auto;padding:10px}
+      #console-shell nav {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px}
+      #console-shell nav button {margin:0;padding:6px 7px;font-size:12px}
+      #console-shell nav button,#console-shell nav button>span {gap:6px}
+      #console-shell nav+div {margin-top:6px;padding-top:6px;display:flex;gap:8px;align-items:center}
+      #console-shell nav+div>* {margin-top:0}
+      #console-shell nav+div>div:first-child {display:none}
+      #console-shell nav+div>div.grid {grid-template-columns:repeat(2,minmax(0,1fr));width:100%}
+      #console-shell nav+div :is(#u-download,#u-open-chat,a:first-of-type) {height:34px;padding:0 8px}
+    }
+    @media (max-width:639px) {
+      #console-shell nav {grid-template-columns:repeat(2,minmax(0,1fr))}
+      #console-shell nav+div {flex-direction:column;gap:3px}
+      #console-shell nav+div>div.grid button {font-size:11px}
+      #console-shell nav+div>div.grid svg {display:none}
+      #billing-model-filter {min-width:0}
+      #view-billing div:has(> #billing-model-filter) {max-width:100%}
+      #view-referral div:has(> #transfer-commission),#low-balance-config>div {flex-wrap:wrap}
+      #low-balance-config>div {max-width:100%}
+    }
+    @media (max-width:370px) {
+      #console-shell nav svg {display:none}
+      #main-content .user-view .p-6 {padding:14px}
+      #view-billing .mb-4:has(>button) {flex-wrap:wrap}
+      #view-referral .p-5 {padding:12px}
+    }
   </style>
   <link rel="stylesheet" href="./utilities.css">
 </head>
-<body class="min-h-screen flex flex-col">
+<body class="h-screen flex flex-col overflow-hidden">
 
-  <header class="sticky top-0 z-30 h-16 bg-[#FAF9F5]/95 backdrop-blur border-b border-[#E8E6DF]">
+  <header class="relative shrink-0 z-30 h-16 bg-[#FAF9F5]/95 backdrop-blur border-b border-[#E8E6DF]">
     <div class="relative max-w-[1380px] mx-auto h-full px-5 lg:px-8 flex items-center justify-between gap-4">
 
       <div class="flex items-center gap-3 min-w-0">
@@ -371,34 +405,34 @@
     </div>
   </header>
 
-  <div class="flex-1 max-w-[1380px] w-full mx-auto px-5 lg:px-8 py-6 flex flex-col lg:flex-row gap-6 items-stretch">
+  <div id="console-shell" class="flex-1 min-h-0 max-w-[1380px] w-full mx-auto px-5 lg:px-8 py-6 flex flex-col lg:flex-row gap-6 items-stretch">
 
     <aside id="sidebar-user" class="w-full lg:w-[232px] shrink-0">
-      <div class="lg:sticky lg:top-[88px] lg:min-h-[calc(100vh-112px)] bg-white rounded-2xl border border-[#E8E6DF] p-3.5 flex flex-col justify-between shadow-[0_1px_2px_rgba(20,20,19,0.03)]">
+      <div class="h-full bg-white rounded-2xl border border-[#E8E6DF] p-3.5 flex flex-col justify-between shadow-[0_1px_2px_rgba(20,20,19,0.03)]">
         <nav class="space-y-1" aria-label="用户控制台导航">
-          <button data-u-tab="overview" type="button" data-user-tab="overview" class="user-nav-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors bg-[#F4F3EE] text-[#0F766E]">
+          <button data-u-tab="overview" type="button" data-user-tab="overview" class="user-nav-btn text-left whitespace-nowrap w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors bg-[#F4F3EE] text-[#0F766E]">
             <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg>
-            账户总览
+            <span class="truncate">账户总览</span>
           </button>
-          <button data-u-tab="ledger" type="button" data-user-tab="billing" class="user-nav-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors text-[#5A5954] hover:bg-[#FAF9F5] hover:text-[#141413]">
+          <button data-u-tab="ledger" type="button" data-user-tab="billing" class="user-nav-btn text-left whitespace-nowrap w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors text-[#5A5954] hover:bg-[#FAF9F5] hover:text-[#141413]">
             <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
-            透明账单
+            <span class="truncate">透明账单</span>
           </button>
-          <button data-u-tab="keys" type="button" data-user-tab="keys" class="user-nav-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors text-[#5A5954] hover:bg-[#FAF9F5] hover:text-[#141413]">
+          <button data-u-tab="keys" type="button" data-user-tab="keys" class="user-nav-btn text-left whitespace-nowrap w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors text-[#5A5954] hover:bg-[#FAF9F5] hover:text-[#141413]">
             <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>
-            设备与密钥
+            <span class="truncate">设备与密钥</span>
           </button>
-          <button data-u-tab="tariffs" type="button" data-user-tab="pricing" class="user-nav-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors text-[#5A5954] hover:bg-[#FAF9F5] hover:text-[#141413]">
+          <button data-u-tab="tariffs" type="button" data-user-tab="pricing" class="user-nav-btn text-left whitespace-nowrap w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors text-[#5A5954] hover:bg-[#FAF9F5] hover:text-[#141413]">
             <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>
-            公开价目
+            <span class="truncate">公开价目</span>
           </button>
-          <button data-u-tab="referral" type="button" data-user-tab="referral" class="user-nav-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors text-[#5A5954] hover:bg-[#FAF9F5] hover:text-[#141413]">
+          <button data-u-tab="referral" type="button" data-user-tab="referral" class="user-nav-btn text-left whitespace-nowrap w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors text-[#5A5954] hover:bg-[#FAF9F5] hover:text-[#141413]">
             <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><polyline points="20 12 20 22 4 22 4 12"/><rect x="2" y="7" width="20" height="5"/><line x1="12" y1="22" x2="12" y2="7"/><path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z"/><path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"/></svg>
-            邀请返佣
+            <span class="truncate">邀请返佣</span>
           </button>
-          <button data-u-tab="account" type="button" data-user-tab="account" class="user-nav-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors text-[#5A5954] hover:bg-[#FAF9F5] hover:text-[#141413]">
+          <button data-u-tab="account" type="button" data-user-tab="account" class="user-nav-btn text-left whitespace-nowrap w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors text-[#5A5954] hover:bg-[#FAF9F5] hover:text-[#141413]">
             <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-            账号与安全
+            <span class="truncate">账号与安全</span>
           </button>
         </nav>
 
@@ -426,37 +460,37 @@
     </aside>
 
     <aside id="sidebar-admin" class="hidden w-full lg:w-[232px] shrink-0">
-      <div class="lg:sticky lg:top-[88px] lg:min-h-[calc(100vh-112px)] bg-white rounded-2xl border border-[#E8E6DF] p-3.5 flex flex-col justify-between shadow-[0_1px_2px_rgba(20,20,19,0.03)]">
+      <div class="h-full bg-white rounded-2xl border border-[#E8E6DF] p-3.5 flex flex-col justify-between shadow-[0_1px_2px_rgba(20,20,19,0.03)]">
         <nav class="space-y-1" aria-label="管理员端导航">
-          <button type="button" data-admin-tab="support" data-a-tab="chats" class="admin-nav-btn w-full flex items-center px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors bg-[#F4F3EE] text-[#141413]">
-            <span class="flex items-center gap-2.5">
+          <button type="button" data-admin-tab="support" data-a-tab="chats" class="admin-nav-btn text-left whitespace-nowrap w-full flex items-center px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors bg-[#F4F3EE] text-[#141413]">
+            <span class="min-w-0 flex items-center gap-2.5">
               <svg class="w-4 h-4 text-[#D97757] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
-              客户咨询会话
+              <span class="truncate">客户咨询会话</span>
             </span>
             <span id="admin-unread-badge" hidden class="ml-auto shrink-0 px-1.5 py-0.5 rounded-full bg-[#D97757] text-white text-[10px] font-semibold"></span>
           </button>
-          <button type="button" data-admin-tab="pricing" data-a-tab="prices" class="admin-nav-btn w-full flex items-center px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors text-[#5A5954] hover:bg-[#FAF9F5] hover:text-[#141413]">
-            <span class="flex items-center gap-2.5">
+          <button type="button" data-admin-tab="pricing" data-a-tab="prices" class="admin-nav-btn text-left whitespace-nowrap w-full flex items-center px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors text-[#5A5954] hover:bg-[#FAF9F5] hover:text-[#141413]">
+            <span class="min-w-0 flex items-center gap-2.5">
               <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>
-              模型与价目管理
+              <span class="truncate">模型与价目管理</span>
             </span>
           </button>
-          <button type="button" data-admin-tab="announcements" data-a-tab="notices" class="admin-nav-btn w-full flex items-center px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors text-[#5A5954] hover:bg-[#FAF9F5] hover:text-[#141413]">
-            <span class="flex items-center gap-2.5">
+          <button type="button" data-admin-tab="announcements" data-a-tab="notices" class="admin-nav-btn text-left whitespace-nowrap w-full flex items-center px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors text-[#5A5954] hover:bg-[#FAF9F5] hover:text-[#141413]">
+            <span class="min-w-0 flex items-center gap-2.5">
               <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
-              公告管理
+              <span class="truncate">公告管理</span>
             </span>
           </button>
-          <button type="button" data-admin-tab="codes" data-a-tab="codes" class="admin-nav-btn w-full flex items-center px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors text-[#5A5954] hover:bg-[#FAF9F5] hover:text-[#141413]">
-            <span class="flex items-center gap-2.5">
+          <button type="button" data-admin-tab="codes" data-a-tab="codes" class="admin-nav-btn text-left whitespace-nowrap w-full flex items-center px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors text-[#5A5954] hover:bg-[#FAF9F5] hover:text-[#141413]">
+            <span class="min-w-0 flex items-center gap-2.5">
               <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg>
-              兑换码与优惠码
+              <span class="truncate">兑换码与优惠码</span>
             </span>
           </button>
-          <button type="button" data-admin-tab="revenue" data-a-tab="profit" class="admin-nav-btn w-full flex items-center px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors text-[#5A5954] hover:bg-[#FAF9F5] hover:text-[#141413]">
-            <span class="flex items-center gap-2.5">
+          <button type="button" data-admin-tab="revenue" data-a-tab="profit" class="admin-nav-btn text-left whitespace-nowrap w-full flex items-center px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors text-[#5A5954] hover:bg-[#FAF9F5] hover:text-[#141413]">
+            <span class="min-w-0 flex items-center gap-2.5">
               <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg>
-              营收与毛利
+              <span class="truncate">营收与毛利</span>
             </span>
           </button>
         </nav>
@@ -480,7 +514,7 @@
       </div>
     </aside>
 
-    <main id="main-content" class="flex-1 min-w-0">
+    <main id="main-content" class="flex-1 min-w-0 min-h-0 overflow-y-auto">
 
       <section id="view-overview" class="user-view space-y-6">
 
@@ -959,7 +993,7 @@
           <span class="w-2 h-2 rounded-full bg-[#10B981]"></span>
           <h3 class="text-sm font-semibold">OneBridge 在线咨询</h3>
         </div>
-        <p class="text-xs text-white/75 mt-1">官方技术支持 · <a href="mailto:superagi.ai@gmail.com" class="hover:underline text-white/90">superagi.ai@gmail.com</a></p>
+        <p class="text-xs text-white/75 mt-1">官方技术支持 · 通常几分钟内回复</p>
       </div>
       <button id="chat-close" type="button" class="w-8 h-8 rounded-lg hover:bg-white/10 text-white/75 hover:text-white flex items-center justify-center transition-colors" aria-label="关闭在线咨询">
         <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>

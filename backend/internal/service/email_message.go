@@ -6,9 +6,12 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"mime"
+	"mime/multipart"
 	"mime/quotedprintable"
 	"net/mail"
+	"net/textproto"
 	"strings"
 	"time"
 )
@@ -20,6 +23,10 @@ type smtpMessage struct {
 }
 
 func buildSMTPMessage(config *SMTPConfig, to, subject, body string) (smtpMessage, error) {
+	return buildSMTPAlternatives(config, to, subject, "", body)
+}
+
+func buildSMTPAlternatives(config *SMTPConfig, to, subject, plain, html string) (smtpMessage, error) {
 	if config == nil {
 		return smtpMessage{}, errors.New("missing SMTP configuration")
 	}
@@ -57,16 +64,31 @@ func buildSMTPMessage(config *SMTPConfig, to, subject, body string) (smtpMessage
 	fmt.Fprintf(&message, "Date: %s\r\n", time.Now().UTC().Format(time.RFC1123Z))
 	fmt.Fprintf(&message, "Message-ID: %s\r\n", messageID)
 	fmt.Fprintf(&message, "Subject: %s\r\n", subjectHeader)
-	fmt.Fprint(&message, "MIME-Version: 1.0\r\n"+
-		"Content-Type: text/html; charset=UTF-8\r\n"+
-		"Content-Transfer-Encoding: quoted-printable\r\n\r\n")
-
-	bodyWriter := quotedprintable.NewWriter(&message)
-	if _, err := bodyWriter.Write([]byte(body)); err != nil {
-		return smtpMessage{}, fmt.Errorf("encode email body: %w", err)
-	}
-	if err := bodyWriter.Close(); err != nil {
-		return smtpMessage{}, fmt.Errorf("close email body encoder: %w", err)
+	fmt.Fprint(&message, "MIME-Version: 1.0\r\n")
+	if plain == "" {
+		fmt.Fprint(&message, "Content-Type: text/html; charset=UTF-8\r\n"+
+			"Content-Transfer-Encoding: quoted-printable\r\n\r\n")
+		if err := writeEmailBody(&message, html); err != nil {
+			return smtpMessage{}, err
+		}
+	} else {
+		parts := multipart.NewWriter(&message)
+		fmt.Fprintf(&message, "Content-Type: multipart/alternative; boundary=%q\r\n\r\n", parts.Boundary())
+		for _, part := range []struct{ kind, body string }{{"text/plain", plain}, {"text/html", html}} {
+			header := make(textproto.MIMEHeader)
+			header.Set("Content-Type", part.kind+"; charset=UTF-8")
+			header.Set("Content-Transfer-Encoding", "quoted-printable")
+			w, err := parts.CreatePart(header)
+			if err != nil {
+				return smtpMessage{}, err
+			}
+			if err := writeEmailBody(w, part.body); err != nil {
+				return smtpMessage{}, err
+			}
+		}
+		if err := parts.Close(); err != nil {
+			return smtpMessage{}, err
+		}
 	}
 
 	return smtpMessage{
@@ -74,6 +96,14 @@ func buildSMTPMessage(config *SMTPConfig, to, subject, body string) (smtpMessage
 		envelopeTo:   recipientAddress.Address,
 		data:         message.Bytes(),
 	}, nil
+}
+
+func writeEmailBody(w io.Writer, body string) error {
+	encoder := quotedprintable.NewWriter(w)
+	if _, err := io.WriteString(encoder, body); err != nil {
+		return fmt.Errorf("encode email body: %w", err)
+	}
+	return encoder.Close()
 }
 
 func parseSMTPAddress(value, field string) (*mail.Address, error) {

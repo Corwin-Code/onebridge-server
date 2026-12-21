@@ -30,6 +30,7 @@ type nativeFixture struct {
 	db           *dbent.Client
 	cache        *miniredis.Miniredis
 	mailed       map[string]string
+	mailLocale   string
 	bindingOwner int64
 }
 
@@ -44,7 +45,11 @@ func newNativeFixture(t *testing.T) *nativeFixture {
 	cache, server := testutil.NewTestRedis(t)
 	f := &nativeFixture{router: gin.New(), db: db, cache: server, mailed: map[string]string{}}
 	h.desktopAuth = &desktopLogin{origin: nativeOrigin, store: authflow.New(cache, []byte("test-key")), mailReady: func(context.Context) bool { return true },
-		deliver: func(_ context.Context, email, code string) error { f.mailed[email] = code; return nil },
+		deliver: func(_ context.Context, email, code, locale string) error {
+			f.mailed[email] = code
+			f.mailLocale = locale
+			return nil
+		},
 		verifiedProfile: func(_ context.Context, provider string, _ config.EmailOAuthProviderConfig, code string) (*emailOAuthProfile, error) {
 			require.Equal(t, "provider-fixture", code)
 			return &emailOAuthProfile{Subject: provider + "-user", Email: provider + "@example.test", EmailVerified: true, Username: provider}, nil
@@ -134,6 +139,18 @@ func testData(t *testing.T, r *httptest.ResponseRecorder, status int) map[string
 	require.NoError(t, json.Unmarshal(r.Body.Bytes(), &envelope))
 	return envelope.Data
 }
+func TestDesktopEmailRequestLanguage(t *testing.T) {
+	f := newNativeFixture(t)
+	r := httptest.NewRequest(http.MethodPost, "/api/v1/client/auth/email/send", strings.NewReader(`{"email":"local@example.test"}`))
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Accept-Language", "en-US,zh;q=0.5")
+	rec := httptest.NewRecorder()
+	f.router.ServeHTTP(rec, r)
+	data := testData(t, rec, http.StatusAccepted)
+	require.Equal(t, "en-US,zh;q=0.5", f.mailLocale)
+	require.Equal(t, authflow.TransactionTTL.Seconds(), data["expires_in"])
+}
+
 func TestDesktopEmailAccountAndOptionalTOTP(t *testing.T) {
 	f := newNativeFixture(t)
 	methods := testData(t, f.call(t, "/api/v1/client/auth/methods", nil, nil), 200)

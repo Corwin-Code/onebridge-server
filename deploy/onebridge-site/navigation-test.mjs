@@ -429,7 +429,7 @@ try {
       assert.equal(await page.locator('#btn-open-privacy').innerText(),privacy);
       assert.equal(await page.locator('#btn-open-terms').innerText(),terms);
       const legal = path === '/privacy' || path === '/terms';
-      assert.equal(await page.locator('a[href="mailto:superagi.ai@gmail.com"]').count(),legal ? 3 : 2);
+      assert.equal(await page.locator('a[href="mailto:superagi.ai@gmail.com"]').count(),legal ? 2 : 1);
       assert.equal(await page.locator('#legal-open-chat').count(),0);
       if(legal){
         const contact = page.locator('main article:last-child a');
@@ -440,7 +440,7 @@ try {
       const footerStyles=await page.locator('#btn-open-privacy,#btn-open-terms,#footer-open-chat').evaluateAll(nodes=>
         nodes.map(n=>[getComputedStyle(n).color,getComputedStyle(n).fontWeight]));
       assert.deepEqual(footerStyles,[footerStyles[0],footerStyles[0],footerStyles[0]]);
-      assert.equal(await page.locator('#footer-copy-mail[href^="mailto:"],#chat-drawer a[href^="mailto:"]').count(),2);
+      assert.equal(await page.locator('#footer-copy-mail').getAttribute('href'),'mailto:superagi.ai@gmail.com');
       const opener={'/':'#btn-cta-support','/guide':'#guide-open-chat'}[path];
       if(opener && (path!=='/guide' || await page.locator(opener).isVisible())){
         await page.locator(opener).click();
@@ -452,10 +452,11 @@ try {
       await page.locator('#chat-fab').waitFor({state:'hidden'});
       await page.locator('#footer-open-chat').click();
       await page.locator('#chat-input').waitFor();
-      const support = page.locator('#chat-drawer a[href^="mailto:"]');
-      assert.equal(await support.evaluate(a=>a.parentNode.textContent.trim()),
-        (lang==='en'?'Official support':'官方技术支持')+' · superagi.ai@gmail.com');
-      assert.equal(await support.evaluate(a=>getComputedStyle(a).textDecorationLine),'none');
+      assert.equal(await page.locator('#chat-drawer a[href^="mailto:"]').count(),0);
+      assert.doesNotMatch(await page.locator('footer').innerText(),/¥25|¥200/);
+      assert.doesNotMatch(await page.locator('#chat-drawer').innerText(),/@/);
+      const support = page.locator('#chat-drawer [data-portal-copy=supportLabel]');
+      assert.equal(await support.innerText(), lang==='en'?'Official Support · Typically replies in minutes':'官方技术支持 · 通常几分钟内回复');
       assert.ok(await support.evaluate(a=>a.getBoundingClientRect().right+10 <= document.querySelector('#chat-close').getBoundingClientRect().left));
       await page.locator('#chat-close').click();
       await page.evaluate(()=>scrollTo({top:0,behavior:'instant'}));
