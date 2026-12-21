@@ -12,11 +12,13 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/clientbridge"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/Wei-Shaw/sub2api/internal/testutil/onebridgefixture"
 	"github.com/Wei-Shaw/sub2api/migrations"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 	"github.com/tidwall/gjson"
+	"github.com/tidwall/sjson"
 )
 
 const (
@@ -157,7 +159,7 @@ func TestModelCatalogWorkBuddyRelease(t *testing.T) {
 		require.True(t, news()[p.name].Get("read").Bool())
 		f.request("POST", "/v1/responses", fmt.Sprintf(`{"model":%q,"input":"hello"}`, p.id), 503)
 		f.request("POST", "/v1/messages", fmt.Sprintf(`{"model":%q,"messages":[{"role":"user","content":"hello"}],"max_tokens":10}`, p.id), 503)
-		f.exerciseDirectChat(p, i%2 != 0)
+		f.exerciseDirectChat(p, i%2 != 0, "")
 	}
 	require.EqualValues(t, 4, f.scalar("SELECT count(*) FROM ob_wallet_entries WHERE kind='settle'"))
 	require.EqualValues(t, 0, f.scalar("SELECT held_paid+held_grant FROM ob_wallets WHERE user_id=1"))
@@ -203,7 +205,40 @@ func TestModelCatalogWorkBuddyDraftConflict(t *testing.T) {
 	require.EqualValues(t, 6, f.scalar("SELECT count(*) FROM public_pricing_catalog WHERE status='published'"))
 }
 
-func (f *catalogFixture) exerciseDirectChat(p wbPrice, stream bool) {
+func TestModelCatalogWorkBuddyThinkingRequiresDirectChat(t *testing.T) {
+	f := newCatalogFixture(t)
+	_, err := f.db.Exec(`INSERT INTO ob_tariff_versions
+		SELECT 'legacy-pro',group_id,'workbuddy',protocol,'deepseek-v4-pro',purchase_unit,
+			source_quote,exchange_rate,multiplier,retail_bands,rules,effective_at
+		FROM ob_tariff_versions WHERE version='c1'`)
+	require.NoError(t, err)
+	onebridgefixture.PublishFixture(t, f.db, "deepseek-v4-pro")
+	f.request("POST", wbChat, `{"model":"deepseek-v4-pro","messages":[{"role":"user","content":"hello"}],"thinking":{"type":"enabled"}}`, 422)
+	require.Zero(t, f.scalar("SELECT count(*) FROM ob_reservations"))
+}
+
+func TestModelCatalogWorkBuddyDeepSeekThinking(t *testing.T) {
+	f := workBuddyCatalog(t)
+	f.request("POST", wbBatch, launchRequest(1), 200)
+	for _, body := range []string{
+		`{"model":"deepseek-v4-pro","messages":[{"role":"user","content":"hello"}],"thinking":{"type":"enabled","budget_tokens":8192}}`,
+		`{"model":"deepseek-v4.1-flash","messages":[{"role":"user","content":"hello"}],"thinking":{"type":"enabled"}}`,
+	} {
+		f.request("POST", wbChat, body, 422)
+	}
+	require.Zero(t, f.scalar("SELECT count(*) FROM ob_reservations"))
+	require.Zero(t, f.scalar("SELECT count(*) FROM ob_route_attempts"))
+
+	pro := wbPrices[2]
+	require.Equal(t, "deepseek-v4-pro", pro.id)
+	f.exerciseDirectChat(pro, true, "enabled")
+	f.exerciseDirectChat(pro, false, "disabled")
+	require.EqualValues(t, 2, f.scalar("SELECT count(*) FROM ob_wallet_entries WHERE kind='settle'"))
+	require.EqualValues(t, 2, f.scalar("SELECT count(*) FROM ob_route_attempts WHERE outcome='completed'"))
+	require.Zero(t, f.scalar("SELECT held_paid+held_grant FROM ob_wallets WHERE user_id=1"))
+}
+
+func (f *catalogFixture) exerciseDirectChat(p wbPrice, stream bool, thinking string) {
 	t := f.t
 	calls := 0
 	f.h.http = nativeRoundTrip{send: func(req *http.Request) (*http.Response, error) {
@@ -214,6 +249,12 @@ func (f *catalogFixture) exerciseDirectChat(p wbPrice, stream bool) {
 		require.NoError(t, err)
 		obj := gjson.ParseBytes(b)
 		require.Equal(t, p.id, obj.Get("model").String())
+		if thinking == "" {
+			require.False(t, obj.Get("thinking").Exists())
+		} else {
+			require.JSONEq(t, fmt.Sprintf(`{"type":%q}`, thinking), obj.Get("thinking").Raw)
+			require.Equal(t, "lookup", obj.Get("tools.0.function.name").String())
+		}
 		require.Equal(t, "hello", obj.Get("messages.0.content").String())
 		require.Equal(t, "shared", obj.Get("prompt_cache_key").String())
 		require.False(t, obj.Get("input").Exists())
@@ -231,15 +272,32 @@ func (f *catalogFixture) exerciseDirectChat(p wbPrice, stream bool) {
 		chunk := func(fields string) string {
 			return fmt.Sprintf(`data: {"object":"chat.completion.chunk","id":%q,"model":%q,%s}`+"\n\n", ref, p.id, fields)
 		}
-		return nativeReply("text/event-stream", chunk(`"choices":[{"delta":{"content":"OK"},"finish_reason":null}]`)+
+		var reasoning string
+		if thinking == "enabled" {
+			reasoning = chunk(`"choices":[{"delta":{"reasoning_content":"fixture"},"finish_reason":null}]`)
+			// Reasoning tokens are already included in completion_tokens.
+			usage, err = sjson.Set(usage, "completion_tokens_details.reasoning_tokens", 120)
+			require.NoError(t, err)
+		}
+		return nativeReply("text/event-stream", reasoning+chunk(`"choices":[{"delta":{"content":"OK"},"finish_reason":null}]`)+
 			chunk(`"choices":[{"delta":{},"finish_reason":"stop"}]`)+chunk(`"choices":[],"usage":`+usage)+"data: [DONE]\n\n", 200), nil
 	}}
 	body := fmt.Sprintf(`{"model":%q,"stream":%t,"messages":[{"role":"user","content":"hello"}],"max_completion_tokens":256,"prompt_cache_key":"shared"}`, p.id, stream)
+	if thinking != "" {
+		var err error
+		body, err = sjson.Set(body, "thinking.type", thinking)
+		require.NoError(t, err)
+		body, err = sjson.SetRaw(body, "tools", `[{"type":"function","function":{"name":"lookup","parameters":{"type":"object"}}}]`)
+		require.NoError(t, err)
+	}
 	w := f.request("POST", wbChat, body, 200)
 	require.Contains(t, w.Body.String(), "OK")
 	if stream {
 		require.Contains(t, w.Body.String(), "[DONE]")
 		require.NotContains(t, w.Body.String(), "prompt_tokens")
+		if thinking == "enabled" {
+			require.Contains(t, w.Body.String(), "reasoning_content")
+		}
 	}
 	require.Equal(t, 1, calls)
 	require.Equal(t, p.debit, f.scalar("SELECT captured_units FROM ob_reservations WHERE request_id=$1 AND state='settled'", w.Header().Get("x-request-id")))
