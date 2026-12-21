@@ -29,24 +29,17 @@
       </div>
 
       <!-- Verification Form -->
-      <form v-else @submit.prevent="handleVerify" class="space-y-5">
+      <form v-else @submit.prevent class="space-y-5">
         <!-- Verification Code Input -->
         <div>
-          <label for="code" class="input-label text-center">
-            {{ t('auth.verificationCode') }}
-          </label>
-          <input
-            id="code"
-            v-model="verifyCode"
-            type="text"
-            required
-            autocomplete="one-time-code"
-            inputmode="numeric"
-            maxlength="6"
-            :disabled="isLoading"
-            class="input py-3 text-center font-mono text-xl tracking-[0.5em]"
-            :class="{ 'input-error': errors.code }"
-            placeholder="000000"
+          <span class="input-label text-center">{{ t('auth.verificationCode') }}</span>
+          <EmailOtpInput
+            ref="otp"
+            :label="t('auth.verificationCode')"
+            :disabled="isLoading || isSendingCode"
+            :invalid="!!errors.code || !!errorMessage"
+            @edit="clearCode"
+            @complete="onComplete"
           />
           <p class="input-hint text-center">{{ t('auth.verificationCodeHint') }}</p>
         </div>
@@ -105,35 +98,10 @@
           />
         </div>
 
-        <!-- Submit Button -->
-        <button
-          type="submit"
-          :disabled="isLoading || !verifyCode || (pendingOAuthCreateTurnstileRequired && !createAccountTurnstileToken)"
-          class="btn btn-primary w-full"
-        >
-          <svg
-            v-if="isLoading"
-            class="-ml-1 mr-2 h-4 w-4 animate-spin text-white"
-            fill="none"
-            viewBox="0 0 24 24"
-          >
-            <circle
-              class="opacity-25"
-              cx="12"
-              cy="12"
-              r="10"
-              stroke="currentColor"
-              stroke-width="4"
-            ></circle>
-            <path
-              class="opacity-75"
-              fill="currentColor"
-              d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-            ></path>
-          </svg>
-          <Icon v-else name="checkCircle" size="md" class="mr-2" />
-          {{ isLoading ? t('auth.verifying') : t('auth.verifyAndCreate') }}
-        </button>
+        <p v-if="isLoading" role="status" class="text-center text-sm text-[#0F766E]">
+          {{ t('auth.verifying') }}
+        </p>
+        <p v-else-if="errorMessage" role="alert" class="text-sm text-red-600">{{ errorMessage }}</p>
 
         <!-- Resend Code -->
         <div class="text-center">
@@ -150,7 +118,7 @@
             type="button"
             @click="handleResendCode"
             :disabled="
-              isSendingCode || (turnstileEnabled && showResendTurnstile && !resendTurnstileToken)
+              isLoading || isSendingCode || (turnstileEnabled && showResendTurnstile && !resendTurnstileToken)
             "
             class="text-sm text-primary-600 transition-colors hover:text-primary-500 disabled:cursor-not-allowed disabled:opacity-50 dark:text-primary-400 dark:hover:text-primary-300"
           >
@@ -182,6 +150,7 @@ import { computed, ref, onMounted, onUnmounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { AuthLayout } from '@/components/layout'
+import EmailOtpInput from '@/components/auth/EmailOtpInput.vue'
 import Icon from '@/components/icons/Icon.vue'
 import TurnstileWidget from '@/components/CaptchaChallenge.vue'
 import { useAuthStore, useAppStore } from '@/stores'
@@ -221,6 +190,7 @@ const isLoading = ref<boolean>(false)
 const isSendingCode = ref<boolean>(false)
 const errorMessage = ref<string>('')
 const codeSent = ref<boolean>(false)
+const otp = ref<InstanceType<typeof EmailOtpInput>>()
 const verifyCode = ref<string>('')
 const countdown = ref<number>(0)
 let countdownTimer: ReturnType<typeof setInterval> | null = null
@@ -439,6 +409,7 @@ function onCreateAccountTurnstileVerify(token: string, randstr = ''): void {
   createAccountTurnstileToken.value = token
   createAccountTencentCaptchaRandstr.value = randstr
   errors.value.turnstile = ''
+  if (pendingOAuthCreateTurnstileRequired.value && verifyCode.value) void handleVerify()
 }
 
 function onCreateAccountTurnstileExpire(): void {
@@ -577,6 +548,7 @@ async function sendCode(): Promise<void> {
       return
     }
 
+    clearCode()
     codeSent.value = true
     startCountdown(response.countdown)
 
@@ -598,6 +570,7 @@ async function sendCode(): Promise<void> {
       }
     }
     isSendingCode.value = false
+    if (requestSucceeded) otp.value?.reset()
   }
 }
 
@@ -653,7 +626,20 @@ function validateForm(): boolean {
   return true
 }
 
+function clearCode() {
+  verifyCode.value = ''
+  errors.value.code = ''
+  errorMessage.value = ''
+}
+
+function onComplete(code: string) {
+  verifyCode.value = code
+  if (pendingOAuthCreateTurnstileRequired.value && !createAccountTurnstileToken.value) return
+  void handleVerify()
+}
+
 async function handleVerify(): Promise<void> {
+  if (isLoading.value || isSendingCode.value) return
   errorMessage.value = ''
 
   if (!validateForm()) {
@@ -666,13 +652,13 @@ async function handleVerify(): Promise<void> {
     return
   }
 
-  if (!(await acquireCreateAccountActionProof())) {
-    return
-  }
-
   isLoading.value = true
-
+  let reset = false
   try {
+    if (!(await acquireCreateAccountActionProof())) {
+      reset = true
+      return
+    }
     if (isPendingOAuthFlow()) {
       const payload: Record<string, unknown> = {
         email: email.value,
@@ -745,6 +731,7 @@ async function handleVerify(): Promise<void> {
     // Redirect to dashboard
     await router.push(pendingRedirect.value || '/dashboard')
   } catch (error: unknown) {
+    reset = true
     errorMessage.value = buildRegistrationErrorMessage(error, t('auth.verifyFailed'))
 
     appStore.showError(errorMessage.value)
@@ -755,6 +742,10 @@ async function handleVerify(): Promise<void> {
       resetCreateAccountTurnstile()
     }
     isLoading.value = false
+    if (reset) {
+      verifyCode.value = ''
+      otp.value?.reset()
+    }
   }
 }
 

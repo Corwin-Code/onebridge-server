@@ -23,7 +23,7 @@ type desktopLogin struct {
 	store           *authflow.Store
 	origin          string
 	mailReady       func(context.Context) bool
-	deliver         func(context.Context, string, string) error
+	deliver         func(context.Context, string, string, string) error
 	verifiedProfile func(context.Context, string, config.EmailOAuthProviderConfig, string) (*emailOAuthProfile, error)
 }
 
@@ -135,7 +135,7 @@ func (h *AuthHandler) DesktopEmailSend(c *gin.Context) {
 		desktopStoreError(c, err)
 		return
 	}
-	if err = h.desktopAuth.deliver(ctx, email, code); err != nil {
+	if err = h.desktopAuth.deliver(ctx, email, code, c.GetHeader("Accept-Language")); err != nil {
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
 		defer cancel()
 		_ = h.desktopAuth.store.CancelEmail(cleanup, email, id)

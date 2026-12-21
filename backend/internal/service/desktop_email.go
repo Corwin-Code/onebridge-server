@@ -3,7 +3,6 @@ package service
 import (
 	"context"
 	"errors"
-	"fmt"
 	"strings"
 )
 
@@ -15,11 +14,20 @@ func (s *AuthService) LoginEmailAvailable(ctx context.Context) bool {
 	cfg, err := s.emailService.GetSMTPConfig(ctx)
 	return err == nil && cfg != nil && cfg.From != ""
 }
-func (s *AuthService) SendDesktopLoginEmail(ctx context.Context, email, code string) error {
+
+func (s *AuthService) SendDesktopLoginEmail(ctx context.Context, email, code, locale string) error {
 	if s.emailService == nil {
 		return ErrServiceUnavailable
 	}
-	return s.emailService.SendEmail(ctx, email, "OneBridge 登录验证码", fmt.Sprintf("<p>你的 OneBridge 登录验证码为 <strong>%s</strong>，5 分钟内有效。</p>", code))
+	cfg, err := s.emailService.GetSMTPConfig(ctx)
+	if err != nil {
+		return err
+	}
+	message, err := buildLoginEmail(cfg, email, code, locale)
+	if err != nil {
+		return err
+	}
+	return s.emailService.sendSMTPMessage(cfg, message)
 }
 
 // ResolveDesktopEmail is called only after consuming an independent mailbox proof.

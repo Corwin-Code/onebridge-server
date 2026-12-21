@@ -441,11 +441,16 @@ function navigate(tab) {
     return;
   }
   renderTab();
-  window.scrollTo(0, 0);
 }
 
 function renderTab() {
   const admin = state.role === 'admin' && state.isAdmin;
+  const main = $('main-content');
+  const page = admin ? 'admin-' + state.adminTab : state.userTab;
+  if (main.dataset.page !== page) {
+    main.dataset.page = page;
+    main.scrollTop = 0;
+  }
   for (const section of all('.user-view')) section.classList.toggle('hidden', admin || section.id !== 'view-' + state.userTab);
   $('sidebar-user').classList.toggle('hidden', admin);
   $('sidebar-admin').classList.toggle('hidden', !admin);
@@ -567,10 +572,10 @@ const english = {
   "在线咨询": "Live chat",
   "返回官网 onebridge.site ↗": "Back to onebridge.site ↗",
   "切换至用户端": "Switch to user view",
-  "客户咨询会话": "Customer conversations",
+  "客户咨询会话": "Conversations",
   "模型与价目管理": "Models & pricing",
   "公告管理": "Announcements",
-  "兑换码与优惠码": "Redemptions & coupons",
+  "兑换码与优惠码": "Codes & coupons",
   "营收与毛利": "Revenue & margin",
   "高级运维后台": "Advanced operations",
   "可用余额（人民币）": "Available balance (CNY)",
@@ -670,7 +675,7 @@ const english = {
   "显示昵称": "Display name",
   "保存资料": "Save profile",
   "OneBridge 在线咨询": "OneBridge live chat",
-  "官方技术支持 ·": "Official support ·",
+  "官方技术支持 · 通常几分钟内回复": "Official Support · Typically replies in minutes",
   "你好！关于工具接入、充值开票或模型计费有任何问题，都可以直接在这里咨询。": "How can we help with setup, top-ups, invoices or pricing?",
   "发送": "Send"
 };
@@ -832,7 +837,6 @@ document.addEventListener('click', event => {
   if (d.aTab && state.isAdmin) {
     if (d.aTab === state.adminTab && state.role === 'admin') return;
     state.adminTab = d.aTab;
-    window.scrollTo(0,0);
     renderTab();
   }
   if (d.priceFilter) {

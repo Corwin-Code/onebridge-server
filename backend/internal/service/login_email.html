@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="{{.Lang}}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>OneBridge {{.Title}}</title>
+</head>
+<body style="margin:0;padding:0;background-color:#F5F4F0">
+<table role="presentation" width="100%" border="0" cellpadding="0" cellspacing="0" bgcolor="#F5F4F0">
+  <tr><td align="center" style="padding:40px 12px;font-family:Arial,'PingFang SC','Microsoft YaHei',sans-serif;color:#141413">
+    <!--[if mso]><table role="presentation" width="520" cellpadding="0" cellspacing="0"><tr><td><![endif]-->
+    <table role="presentation" width="100%" border="0" cellpadding="0" cellspacing="0" bgcolor="#FFFFFF" style="max-width:520px;border-radius:20px;border:1px solid #E8E6DF">
+      <tr><td style="padding:32px 6%">
+        <table role="presentation" width="100%" border="0" cellpadding="0" cellspacing="0">
+          <tr>
+            <td align="left" style="font-size:24px;font-weight:700;line-height:30px;color:#141413">
+              OneBridge<br><span style="font-size:15px;line-height:24px;color:#6E6D68;font-weight:400">{{.Title}}</span>
+            </td>
+            <td align="right" width="44" style="font-size:0;line-height:0">
+              {{/* 02-window: table cells follow brand.svg at half scale, even with external images blocked. */}}
+              <table role="presentation" aria-hidden="true" width="44" border="0" cellpadding="0" cellspacing="0" style="font-size:0;line-height:0;mso-line-height-rule:exactly">
+                <tr><td width="8" height="8"></td><td width="1"></td><td colspan="4" bgcolor="#D97757"></td></tr>
+                <tr><td colspan="4" height="4"></td><td width="4"></td><td width="8" rowspan="3" bgcolor="#D97757"></td></tr>
+                <tr><td colspan="4" height="8" bgcolor="#141413"></td><td></td></tr>
+                <tr><td width="8" rowspan="2" bgcolor="#141413"></td><td colspan="2" width="16" height="10"></td><td width="8" rowspan="2" bgcolor="#141413"></td><td></td></tr>
+                <tr><td colspan="2" height="5"></td><td colspan="2"></td></tr>
+                <tr><td colspan="4" height="8" bgcolor="#141413"></td><td colspan="2"></td></tr>
+              </table>
+            </td>
+          </tr>
+          <tr><td colspan="2" style="padding:34px 0 8px;font-size:16px;line-height:24px;color:#141413">{{.Greeting}}</td></tr>
+          <tr><td colspan="2" style="padding:0 0 22px;font-size:15px;line-height:26px;color:#494944">{{.Before}}<strong style="color:#0F766E">{{.Validity}}</strong>{{.After}}</td></tr>
+          <tr><td colspan="2" align="center" bgcolor="#FAF3E4" dir="ltr" style="padding:22px 0 22px 6px;border-radius:12px;font:bold 34px/44px 'Courier New',monospace;letter-spacing:6px;color:#141413">{{.Code}}</td></tr>
+          <tr><td colspan="2" height="30"></td></tr>
+          <tr><td colspan="2" style="border-top:1px solid #E8E6DF;padding-top:18px;font-size:13px;line-height:21px;color:#6E6D68">{{.Notice}}</td></tr>
+        </table>
+      </td></tr>
+    </table>
+    <!--[if mso]></td></tr></table><![endif]-->
+    <table role="presentation" border="0" cellpadding="0" cellspacing="0">
+      <tr><td align="center" style="padding-top:22px;font-size:14px;line-height:26px;font-weight:bold;color:#4A4945">OneBridge</td></tr>
+      <tr><td align="center" style="font-size:12px;line-height:20px;color:#6E6D68">© 2026 OneBridge. All rights reserved.</td></tr>
+    </table>
+  </td></tr>
+</table>
+</body>
+</html>
