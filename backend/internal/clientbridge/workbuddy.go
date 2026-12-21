@@ -11,14 +11,16 @@ import (
 	"github.com/tidwall/sjson"
 )
 
-// Convert before reservation: pricing, hashing and dispatch all see the exact
-// Responses body sent upstream. The caller's explicit output ceiling is preserved.
+const deepSeekPro = "deepseek-v4-pro"
+
+// WorkBuddyRequest validates the Chat body and builds the Responses projection
+// used for route selection. Direct Chat routes send the original validated body.
 func WorkBuddyRequest(raw []byte) ([]byte, bool, error) {
 	obj, err := decodeObject(raw)
 	if err != nil {
 		return nil, false, err
 	}
-	fields := strings.Fields("model messages stream stream_options max_tokens max_completion_tokens tools tool_choice parallel_tool_calls temperature top_p reasoning_effort response_format n cache_control prompt_cache_key prompt_cache_retention")
+	fields := strings.Fields("model messages stream stream_options max_tokens max_completion_tokens tools tool_choice parallel_tool_calls temperature top_p reasoning_effort thinking response_format n cache_control prompt_cache_key prompt_cache_retention")
 	for k := range obj {
 		if !slices.Contains(fields, k) {
 			return nil, false, fault(422, "unsupported_budget_profile")
@@ -30,6 +32,15 @@ func WorkBuddyRequest(raw []byte) ([]byte, bool, error) {
 	var chat apicompat.ChatCompletionsRequest
 	if json.Unmarshal(raw, &chat) != nil || len(chat.Messages) == 0 || chat.Model == "" {
 		return nil, false, fault(422, "invalid_request")
+	}
+	if v, ok := obj["thinking"]; ok {
+		// DeepSeek's Chat switch has no token budget. Keep it out of the
+		// Responses projection and never interpret it as Messages thinking.
+		var toggle map[string]string
+		if chat.Model != deepSeekPro || json.Unmarshal(v, &toggle) != nil || len(toggle) != 1 ||
+			(toggle["type"] != "enabled" && toggle["type"] != "disabled") {
+			return nil, false, fault(422, "unsupported_budget_profile")
+		}
 	}
 	if (chat.MaxTokens != nil && *chat.MaxTokens <= 0) || (chat.MaxCompletionTokens != nil && *chat.MaxCompletionTokens <= 0) ||
 		(chat.MaxTokens != nil && chat.MaxCompletionTokens != nil && *chat.MaxTokens != *chat.MaxCompletionTokens) {

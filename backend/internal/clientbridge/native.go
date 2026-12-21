@@ -276,6 +276,10 @@ func (s *Store) prepareNative(ctx context.Context, d DeviceIdentity, protocol st
 		return out, fault(503, "route_budget_unverified")
 	}
 	r := out.Rules
+	// A legacy Responses route would silently lose the Chat-only switch.
+	if !r.ChatCompletions && out.Model == deepSeekPro && gjson.GetBytes(chat, "thinking").Exists() {
+		return out, fault(422, "unsupported_budget_profile")
+	}
 	if r.ChatCompletions {
 		if chat == nil || d.Tool != "workbuddy" || r.CatalogVersion == 0 || r.PilotBinding != "" {
 			return out, fault(403, "wrong_device_tool")

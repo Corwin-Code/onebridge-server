@@ -19,6 +19,12 @@
 
 公开目录使用 `protocol=chat/completions`。设备请求带 `OneBridge-Contract: 0.1.0-draft.4`，兼容既有计费协议枚举。十个模型对应十二条工具路由，Claude Code 四条、Codex 两条、WorkBuddy 六条。同一模型的通知已读状态跨撤回和恢复保留。
 
+## WorkBuddy 的 DeepSeek Pro 思考开关
+
+`POST /v1/chat/completions` 仅对 `deepseek-v4-pro` 的原生 Chat 路由接受可选的顶层 `thinking`。按 [DeepSeek Chat 协议](https://api-docs.deepseek.com/guides/thinking_mode/) 传 `{"type":"enabled"}` 或 `{"type":"disabled"}`。省略时保留原行为。其他模型、旧 Responses 路由、重复键、额外属性（包括 `budget_tokens`）或未知模式均在冻结前返回 422。
+
+原生请求保留开关、工具和缓存字段。输出上限仍由 `max_tokens` 或 `max_completion_tokens` 指定，结算使用最终返回的 `completion_tokens`，不重复累加其中的思考用量。配置本地测试数据库后，执行 `go test -race -tags=integration ./internal/clientbridge ./internal/handler -run '^(TestWorkBuddyDeepSeekThinking|TestModelCatalogWorkBuddy.*)$'`（在 `backend/` 内运行）。测试使用合成回执，不需要真实凭据。
+
 ## 构建和备份
 
 在受信构建机准备获准的合并提交 `REV`、目标 `IMAGE` 和新的输出目录 `OUT`。以下各段使用 Bash，保持失败即停。用既有安全发布通道传输产物，核对清单和镜像摘要。禁止将私有材料放进构建上下文。
