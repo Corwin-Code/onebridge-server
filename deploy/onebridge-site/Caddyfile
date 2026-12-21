@@ -1,5 +1,9 @@
 {
+	servers :80 {
+		protocols h1
+	}
 	servers :443 {
+		protocols h1 h2
 		expected_underscore_headers session_id
 	}
 }

@@ -47,6 +47,28 @@ python3 -B deploy/onebridge-site/verify.py --live --dir deploy/onebridge-site/di
 
 在 1440×900 和 390×844、DPR 1 下覆盖首屏、桌面预览、Bento、模型估算和页脚。高于视口的区域继续分段。待字体和入场动画就绪，无限动画对齐到同一帧，再比较整张截图的 RGBA 与滚动位置。任一像素差异都须排查，浏览器异常和资源失败同样会导致验收失败。截图和线上回执归入受 Git 忽略的私有目录。
 
+## HTTP 协议与双路径 TLS 验收
+
+官网、API 和 www 共用 [OneBridge Caddyfile](../../deploy/onebridge-site/Caddyfile)。80 端口只启用 HTTP/1.1，443 端口启用 HTTP/1.1 与 HTTP/2。当前部署仅发布 TCP 端口，保持 HTTP/3 关闭。切换后以新的 HTTPS 响应为准，客户端可能仍缓存此前的 `Alt-Svc`。
+
+**本地及 CI** 使用 Caddy 2.11.9、Python 3.11、OpenSSL 和支持 HTTP/2 的 curl 7.83 及以上版本。在仓库根目录执行以下命令。
+
+```sh
+python3 -B deploy/onebridge-site/test_edge_tls.py -v
+```
+
+测试通过 `caddy adapt --validate` 检查真实配置，随后在回环地址加载临时证书，验证两个站点的路由与握手。无需访问生产服务或安装信任根。
+
+**获准上线后**，从受信任的运维记录取得源站 IP 并设置 `ORIGIN_IP`。两个参数缺一时脚本不会联网。
+
+```sh
+python3 -B deploy/onebridge-site/verify_tls.py --live --origin-ip "$ORIGIN_IP"
+```
+
+正常解析和指定 IP 两组都保留原域名、SNI 及证书校验。脚本忽略 curl 配置和显式代理环境变量，不改动系统代理、DNS 或路由。每组分别校验 TLS 1.2 和 1.3、ALPN 及同域证书指纹，再用 curl 独立检查 HTTP/1.1 和 HTTP/2。只读取两域名的中文手册、手册引用的带摘要样式表及 API 的 `/health`，禁止重定向和自动重试。
+
+完整通过时输出 8 条 TLS 握手和 20 条 HTTP 检查记录，每行一个 JSON 对象。脚本只记录时间、路径、协议、摘要、耗时和脱敏错误。任何失败、协议回退、摘要差异或响应宣告 h3 都会导致非零退出。仅正常解析失败时先复查本地 DNS 和网络路径。两组同时失败时对照 UTC 时间核验边缘日志、证书链和运行配置。
+
 ## 加州部署与回滚
 
 1. 核对当前生产 Caddyfile 摘要、静态软链接及应用镜像。在节点受限备份目录保存旧 Caddyfile 与旧链接目标。
