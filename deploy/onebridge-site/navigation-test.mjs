@@ -14,7 +14,8 @@ const { values } = parseArgs({options:{dir:{type:'string'},target:{type:'string'
 if (Boolean(values.dir) === Boolean(values.target)) throw new Error('Supply either --dir or --target');
 const origin = values.target ? new URL(values.target).origin : 'https://onebridge.site';
 const browser = await chromium.launch({executablePath:values.browser,headless:true,args:values.dir?['--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']:[]});
-const widths = [320,360,375,389,390,414,640,767,768,800,853,900,960,1023,1024,1025,1080,1152,1180,1260,1279,1280,1440];
+const mobileWidths = [320,360,375,389,390,414,439,440,479,480,519,520];
+const widths = [...mobileWidths,640,767,768,800,853,900,960,1023,1024,1025,1080,1152,1180,1260,1279,1280,1440];
 const mime={'.html':'text/html','.css':'text/css','.js':'application/javascript','.woff2':'font/woff2','.svg':'image/svg+xml','.png':'image/png','.webp':'image/webp'};
 let checked=0;
 try {
@@ -101,6 +102,17 @@ try {
     await native.close();
     await rm(standalone,{recursive:true});
   }
+  async function checkLanguageMenu() {
+    await page.locator('#btn-lang-toggle,#btn-lang').click();
+    const dropdown = page.locator('#landing-lang-menu,#lang-menu');
+    await dropdown.waitFor();
+    assert.ok(await dropdown.evaluate(menu=>{
+      const rect = menu.getBoundingClientRect();
+      return rect.left >= 0 && rect.right <= document.documentElement.clientWidth;
+    }), 'Language menu clipped at '+page.url());
+    await page.keyboard.press('Escape');
+    await dropdown.waitFor({state:'hidden'});
+  }
   const menu=page.locator('#btn-site-nav'), panel=page.locator('#site-nav-menu');
   const destinations=page.locator('#site-nav-inline a:visible, #site-nav-destinations a:visible');
   for (const lang of ['zh','en']) {
@@ -150,6 +162,7 @@ try {
         assert.equal(await header.locator('a[href$="#faq"]').count(),0);
         assert.equal(await page.locator('footer a[href="/pricing"]').count(),1);
         assert.ok(await header.locator('a,button').evaluateAll(items=>items.every(el=>el.classList.contains('whitespace-nowrap') && el.classList.contains('shrink-0'))));
+        if (width===320) await checkLanguageMenu();
         if (width<1024) {
           await menu.click();
           assert.equal(await menu.getAttribute('aria-expanded'),'true');
@@ -185,15 +198,41 @@ try {
     await page.locator('#btn-lang-toggle').click();
     assert.deepEqual(await page.locator('#landing-lang-menu button').allTextContents(),['简体中文','English']);
     await page.keyboard.press('Escape');
-    await page.setViewportSize({width:390,height:844});
-    await page.goto(origin+'/downloads?lang='+lang);
-    await page.waitForFunction(expected=>document.documentElement.dataset.session===expected,member?'member':'guest');
-    for (const signedIn of [false,true]) {
-      member=signedIn;
-      await page.reload();
-      await page.waitForFunction(expected=>document.documentElement.dataset.session===expected,member?'member':'guest');
-      assert.ok(await page.locator('header').evaluate(el=>[...el.querySelectorAll('a,button')].filter(n=>n.offsetWidth).every(n=>n.getBoundingClientRect().right<=innerWidth)));
+    // Check both sides of the brand and account breakpoints. Continue on
+    // Downloads for the tool installation and guide navigation checks below.
+    for (const path of ['/pricing','/privacy','/terms','/guide','/downloads']) {
+      for (member of [false,true]) {
+        await page.goto(origin+path+'?lang='+lang);
+        const role = member ? 'member' : 'guest';
+        await page.waitForFunction(expected=>document.documentElement.dataset.session===expected,role);
+        await page.evaluate(()=>document.fonts.ready);
+        for (const width of mobileWidths) {
+          await page.setViewportSize({width,height:844});
+          const layout = await page.locator('body > header').evaluate(header=>{
+            const row = header.firstElementChild;
+            const frame = row.getBoundingClientRect();
+            const style = getComputedStyle(row);
+            const visible = selector => Boolean(header.querySelector(selector)?.offsetWidth);
+            const controls = [...header.querySelectorAll('a,button')].filter(el=>el.offsetWidth)
+              .map(el=>el.getBoundingClientRect()).sort((a,b)=>a.left-b.left);
+            return {
+              overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+              fits: controls.every((r,i)=>r.left >= frame.left + parseFloat(style.paddingLeft) - 1 &&
+                r.right <= frame.right - parseFloat(style.paddingRight) + 1 &&
+                r.top >= frame.top && r.bottom <= frame.bottom && (!i || r.left >= controls[i-1].right - 1)),
+              signup: visible('#btn-signup,#btn-header-signup'),
+              login: visible('#btn-login,#btn-header-login'),
+              account: visible('#btn-user-menu')
+            };
+          });
+          assert.deepEqual(layout,{overflow:0,fits:true,signup:!member,login:!member,account:member},
+            [path,lang,role,width,JSON.stringify(layout)].join(' '));
+          if (width===320) await checkLanguageMenu();
+          checked++;
+        }
+      }
     }
+    await page.setViewportSize({width:390,height:844});
     assert.equal(await page.locator('#claude-desktop-download').count(),0);
     assert.equal(await page.locator('#tool-tabs button').count(),3);
     await page.locator('[data-select-tool="claude"]').click();
