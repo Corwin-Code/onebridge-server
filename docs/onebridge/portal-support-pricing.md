@@ -12,7 +12,7 @@
 - `GET /api/v1/public/models/events` 是匿名事件流，首次连接和发布版本变化时只发送版本号。接收方发现版本变化后立即重新校验价目。连接中断时保留定时刷新并重连。下架或删除后，网关依据当前发布状态拒绝新调用，在途请求沿用已冻结的价格。
 - 运营席位可从 `GET /api/admin/models` 读取版本与草稿，从 `GET /api/admin/model-route-options` 读取可用分组。`POST /api/admin/models` 新增，`PUT /api/admin/models/{id}` 编辑，`PUT /api/admin/models/{id}/routes` 替换绑定。优先级 1 为主力，其他按数字升序备用。每条映射可记录内部成本，仅运营席位可见。
 - `POST /api/admin/models/publish` 提交 `expected_version`，指定 `model_ids` 时上架选中模型，省略时按草稿状态统一发布。发布在单个事务中生成绑定和价格快照、递增版本并在提交后通知各实例清理内存缓存。版本过期返回 409。`POST /api/admin/models/{id}/unpublish` 与 `DELETE /api/admin/models/{id}` 在查询参数中传入 `expected_version`。
-- 商业请求先冻结余额，按发起时的价格与最终 usage 结算。实际输出超出请求上限时，额外费用最多使用尚未冻结的可用资金，差额留痕，线路继续服务。回执缺失的请求单独保留冻结，其他请求可用剩余余额。独享验证线路仍隔离运行。
+- 商业请求先冻结余额，按发起时的价格与最终 usage 结算。冻结额是预估上界，不是扣款上限。回执金额超过冻结额时，超出部分只从尚未冻结的可用余额补扣，赠额仅在开放试用的线路上动用，其他在途请求的冻结不受影响。可用余额不足时差额由平台承担，线路继续服务，预留记 `insufficient_available_balance` 并写入 `ob_receipt_discrepancies`。补扣额记入 `additional_units`，回执原值记入 `reported_units`，单笔由平台承担的差额为 `reported_units - captured_units`。回执缺失的请求单独保留冻结，其他请求可用剩余余额。独享验证线路仍隔离运行，扣款封顶于冻结额，回执超界时停用线路。[独享线路的结算](private-routes.md)
 - 客户端中途断开不取消已派发的上游调用。网关停止向客户端转发，继续读取到终态 usage 并照常结算。断开后最多再读 10 分钟（`orphanedSendLimit`），到时仍无终态才转入待核。同一账户最多 10 个商业请求同时在途（`openSendLimit`），超出时在冻结前返回 429 `concurrency_limited`。在途只统计近一小时内创建、尚未结束的预留，待核预留不占名额。
 - Redis 按用户、模型和会话绑定分组与账号，优先采用 `prompt_cache_key`，其次采用会话标识，缺省按用户与模型区分。两级绑定每次续期 15 分钟。先在组内更换繁忙账号，分组连续 3 次 5xx、429 或超时后冷却 60 秒。对应配置为 `onebridge.breaker_failures` 和 `onebridge.breaker_cooldown_seconds`。未输出且无副作用的请求允许安全重试，多个发送记录共用一次冻结。冷却结束后已有会话保持原绑定。
 
