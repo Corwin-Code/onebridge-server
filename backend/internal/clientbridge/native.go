@@ -127,6 +127,8 @@ func consumeClientMetadata(protocol string, obj map[string]json.RawMessage, raw 
 
 // Native tool traffic may include function definitions and explicit history.
 // Inputs with external or server-side cost require a separately verified tariff.
+// History the supplier would load by reference is such an input: the byte bound
+// only covers what travels in the request.
 func inspectValue(value any, opaque *int64) error {
 	switch v := value.(type) {
 	case []any:
@@ -138,7 +140,7 @@ func inspectValue(value any, opaque *int64) error {
 	case map[string]any:
 		if typ, ok := v["type"].(string); ok {
 			switch typ {
-			case "image", "document", "input_image", "input_file", "computer_use_preview", "web_search", "web_search_preview", "code_interpreter", "file_search", "mcp", "server_tool_use", "tool_search_tool_regex_20251119", "tool_search_tool_bm25_20251119":
+			case "image", "document", "input_image", "input_file", "computer_use_preview", "web_search", "web_search_preview", "code_interpreter", "file_search", "mcp", "server_tool_use", "tool_search_tool_regex_20251119", "tool_search_tool_bm25_20251119", "item_reference":
 				return fault(422, "unsupported_budget_profile")
 			}
 		}
@@ -155,6 +157,24 @@ func inspectValue(value any, opaque *int64) error {
 		}
 	}
 	return nil
+}
+
+// An item reference may omit its type, leaving only an id. An item without a
+// type therefore has to be a message that carries its own content.
+func inlineHistory(items []any) bool {
+	for _, item := range items {
+		m, ok := item.(map[string]any)
+		if !ok {
+			return false
+		}
+		if typ, _ := m["type"].(string); typ != "" {
+			continue
+		}
+		if role, _ := m["role"].(string); role == "" || m["content"] == nil {
+			return false
+		}
+	}
+	return true
 }
 func validateInputs(protocol string, obj map[string]json.RawMessage) (tools bool, thinking, opaque int64, err error) {
 	allowed := " model stream tools tool_choice temperature top_p metadata "
@@ -188,6 +208,9 @@ func validateInputs(protocol string, obj map[string]json.RawMessage) (tools bool
 		}
 		if e := inspectValue(val, &opaque); e != nil {
 			return false, 0, 0, e
+		}
+		if items, ok := val.([]any); ok && k == "input" && protocol == "responses" && !inlineHistory(items) {
+			return false, 0, 0, fault(422, "unsupported_budget_profile")
 		}
 	}
 	if v := obj["thinking"]; v != nil {
@@ -367,6 +390,13 @@ func (s *Store) prepareNative(ctx context.Context, d DeviceIdentity, protocol st
 	out.Body, e = sjson.SetBytes(raw, field, cap)
 	if e != nil {
 		return out, e
+	}
+	// Responses are stored unless the request says otherwise. Stored output
+	// keeps customer content at the supplier and can be referenced as input.
+	if protocol == "responses" && !r.ChatCompletions {
+		if out.Body, e = sjson.SetBytes(out.Body, "store", false); e != nil {
+			return out, e
+		}
 	}
 	if int64(len(out.Body)) > wireBound {
 		return out, fault(503, "route_budget_unverified")
