@@ -23,6 +23,15 @@
 
 试算对比原余额、在途冻结、尚在使用的旧 Key、订阅和订单。需要迁移原有限额和主动消费凭据的账户进入人工核对，继续使用旧系统。已确认来源及分桶的账户才进入迁移名单。维护窗口排空旧写入和在途请求，备份后才对已验证的清单使用 `-apply`。每个账户的期初流水、旧余额归零与导入记录在同一事务内提交。重复执行验证原快照。已经产生新流水的账户通过追加更正恢复。
 
+钱包与旧凭据不并存。充值、兑换、体验金和返佣转入在开钱包前执行同一项检查，数据库触发器拦截已开钱包账户新增旧 Key、订阅和订单。返佣转入在加入这项检查之前曾直接开钱包，早于该版本转入过返佣的账户需要复查一次。下面的只读查询应返回零行。有结果时先停用该账户的旧 Key，再按上面的人工核对流程处理。
+
+```sql
+SELECT w.user_id FROM ob_wallets w JOIN users u ON u.id=w.user_id
+WHERE u.balance<>0 OR u.frozen_balance<>0
+   OR EXISTS(SELECT 1 FROM api_keys k WHERE k.user_id=w.user_id AND k.deleted_at IS NULL AND k.status='active')
+   OR EXISTS(SELECT 1 FROM user_subscriptions s WHERE s.user_id=w.user_id AND s.deleted_at IS NULL AND s.status='active');
+```
+
 ## 放量与交接
 
 首批外部邀请前，完成两条协议的逐笔采购核验，取得上游并发批准，并签收预付余额告警及至少一条人工冷备的切换演练。V2 路线图保留多上游自动调度和可复用的供货主体、地区授权与对公采购合规模板。[新加坡部署运维手册](singapore-operations.md)

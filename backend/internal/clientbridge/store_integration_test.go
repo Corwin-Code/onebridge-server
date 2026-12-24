@@ -120,6 +120,65 @@ func TestPostgresReservationConcurrencyAndRecovery(t *testing.T) {
 		t.Fatal("ledger projection mismatch", err)
 	}
 }
+
+// A hold that never led to a dispatch is released once its handler is certainly
+// gone. A dispatched one waits for its deadline, and a hold that cannot be
+// released does not keep the others waiting.
+func TestPostgresIdleAndBlockedHolds(t *testing.T) {
+	s := integrationStore(t)
+	onebridgefixture.PublishFixture(t, s.db, "fixture")
+	ctx := context.Background()
+	seedFunds(t, s, 1, 10*UnitsPerYuan, 0)
+	device := testDevice(t, s, 1, "claude_code")
+	a := Admission{UserID: 1, BindingID: device.ID, TariffVersion: "v1", BodyHash: digest("body"), OutputCap: 4096, Hold: UnitsPerYuan, EvidenceDeadline: time.Now().Add(24 * time.Hour)}
+	reserve := func() string {
+		t.Helper()
+		a.RequestID = uuid.NewString()
+		id, err := s.Reserve(ctx, a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := s.db.Exec(query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	state := func(id string) (out string) {
+		t.Helper()
+		if err := s.db.QueryRow("SELECT state FROM ob_reservations WHERE id=$1", id).Scan(&out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	abandoned, recent, sent := reserve(), reserve(), reserve()
+	if err := s.Dispatch(ctx, sent, a.BodyHash, a.OutputCap); err != nil {
+		t.Fatal(err)
+	}
+	exec("UPDATE ob_reservations SET created_at=now()-interval '16 minutes' WHERE id IN ($1,$2)", abandoned, sent)
+	// The dispatched hold is due first and must not take the only place in
+	// the batch.
+	exec("UPDATE ob_reservations SET deadline=now()+interval '1 hour' WHERE id=$1", sent)
+	if err := s.ReleaseExpired(ctx, 1); err != nil {
+		t.Fatal(err)
+	}
+	if got := []string{state(abandoned), state(recent), state(sent)}; got[0] != "released" || got[1] != "reserved" || got[2] != "dispatching" {
+		t.Fatalf("abandoned, recent, sent: %v", got)
+	}
+
+	// The oldest expired hold cannot be released: its ledger entry is taken.
+	exec("UPDATE ob_reservations SET deadline=now()-interval '1 hour' WHERE id=$1", sent)
+	exec("UPDATE ob_reservations SET deadline=now() WHERE id=$1", recent)
+	exec("INSERT INTO ob_wallet_entries(user_id,operation_id,kind,available_grant_delta) VALUES(1,$1,'trial',1)", "terminal/"+sent)
+	if err := s.ReleaseExpired(ctx, 10); err == nil {
+		t.Fatal("a hold that could not be released went unreported")
+	}
+	if got := []string{state(sent), state(recent)}; got[0] != "dispatching" || got[1] != "released" {
+		t.Fatalf("blocked, next: %v", got)
+	}
+}
 func TestPostgresBindingRotationAndCrossToolTrial(t *testing.T) {
 	s := integrationStore(t)
 	onebridgefixture.PublishFixture(t, s.db, "fixture")

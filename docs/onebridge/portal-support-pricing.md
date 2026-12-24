@@ -12,9 +12,11 @@
 - `GET /api/v1/public/models/events` 是匿名事件流，首次连接和发布版本变化时只发送版本号。接收方发现版本变化后立即重新校验价目。连接中断时保留定时刷新并重连。下架或删除后，网关依据当前发布状态拒绝新调用，在途请求沿用已冻结的价格。
 - 运营席位可从 `GET /api/admin/models` 读取版本与草稿，从 `GET /api/admin/model-route-options` 读取可用分组。`POST /api/admin/models` 新增，`PUT /api/admin/models/{id}` 编辑，`PUT /api/admin/models/{id}/routes` 替换绑定。优先级 1 为主力，其他按数字升序备用。每条映射可记录内部成本，仅运营席位可见。
 - `POST /api/admin/models/publish` 提交 `expected_version`，指定 `model_ids` 时上架选中模型，省略时按草稿状态统一发布。发布在单个事务中生成绑定和价格快照、递增版本并在提交后通知各实例清理内存缓存。版本过期返回 409。`POST /api/admin/models/{id}/unpublish` 与 `DELETE /api/admin/models/{id}` 在查询参数中传入 `expected_version`。
-- 商业请求先冻结余额，按发起时的价格与最终 usage 结算。实际输出超出请求上限时，额外费用最多使用尚未冻结的可用资金，差额留痕，线路继续服务。回执缺失的请求单独保留冻结，其他请求可用剩余余额。独享验证线路仍隔离运行。
+- 商业请求先冻结余额，按发起时的价格与最终 usage 结算。冻结额是预估上界，不是扣款上限。回执金额超过冻结额时，超出部分只从尚未冻结的可用余额补扣，赠额仅在开放试用的线路上动用，其他在途请求的冻结不受影响。可用余额不足时差额由平台承担，线路继续服务，预留记 `insufficient_available_balance` 并写入 `ob_receipt_discrepancies`。补扣额记入 `additional_units`，回执原值记入 `reported_units`，单笔由平台承担的差额为 `reported_units - captured_units`。回执缺失的请求单独保留冻结，其他请求可用剩余余额。独享验证线路仍隔离运行，扣款封顶于冻结额，回执超界时停用线路。[独享线路的结算](private-routes.md)
 - 客户端中途断开不取消已派发的上游调用。网关停止向客户端转发，继续读取到终态 usage 并照常结算。断开后最多再读 10 分钟（`orphanedSendLimit`），到时仍无终态才转入待核。同一账户最多 10 个商业请求同时在途（`openSendLimit`），超出时在冻结前返回 429 `concurrency_limited`。在途只统计近一小时内创建、尚未结束的预留，待核预留不占名额。
-- Redis 按用户、模型和会话绑定分组与账号，优先采用 `prompt_cache_key`，其次采用会话标识，缺省按用户与模型区分。两级绑定每次续期 15 分钟。先在组内更换繁忙账号，分组连续 3 次 5xx、429 或超时后冷却 60 秒。对应配置为 `onebridge.breaker_failures` 和 `onebridge.breaker_cooldown_seconds`。未输出且无副作用的请求允许安全重试，多个发送记录共用一次冻结。冷却结束后已有会话保持原绑定。
+- Redis 按用户、模型和会话绑定分组与账号，优先采用 `prompt_cache_key`，其次采用会话标识，缺省按用户与模型区分。两级绑定每次续期 15 分钟。先在组内更换繁忙账号，分组连续 3 次 5xx、429、超时或连接失败后冷却 60 秒。对应配置为 `onebridge.breaker_failures` 和 `onebridge.breaker_cooldown_seconds`。未输出且无副作用的请求允许安全重试，多个发送记录共用一次冻结。冷却结束后已有会话保持原绑定。
+- 未能发出的请求不进入待核。网关把取得上游连接或开始读取请求体视为已发出，域名解析、主机校验、拨号和 TLS 握手阶段的失败都早于这两个信号。这类失败计入分组熔断并换账号重发，带 `store` 的请求同样可以重发。无线路可换时发送记录标为 `failed`，冻结立即释放。已发出但响应丢失的请求也计入熔断，但不重发，冻结保留待核。网关自己结束的发送不计入熔断。
+- 回收任务每 2 秒运行一次，到核账期限的预留照常释放。创建超过 15 分钟（`idleHoldLimit`）且没有在途请求的预留提前释放，包括从未派发的预留，以及目录线路上全部发送记录都是 `failed` 或 `retryable` 的预留。待核预留仍等到期限。单条预留释放失败不影响同批其余预留，错误汇总后返回。
 
 离线验收使用独立 PostgreSQL 和 Redis。`.github/workflows/onebridge-contract.yml` 包含空库和升级迁移、目录生命周期、粘性与故障切换、在途改价、钱包与营收回归。网关测试使用合成的本地响应，不向真实模型发送请求。
 

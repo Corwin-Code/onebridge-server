@@ -7,8 +7,10 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -511,6 +513,100 @@ type modelReadTimeout struct{}
 
 func (modelReadTimeout) Read([]byte) (int, error) { return 0, context.DeadlineExceeded }
 
+func TestModelCatalogUnsentRequests(t *testing.T) {
+	f := newCatalogFixture(t)
+	f.publish()
+	ctx := context.Background()
+	refused := &net.OpError{Op: "dial", Net: "tcp", Err: errors.New("connection refused")}
+	down := map[string]bool{"first.invalid": true}
+	lost := false
+	var hosts []string
+	f.h.http = nativeRoundTrip{send: func(r *http.Request) (*http.Response, error) {
+		hosts = append(hosts, r.URL.Host)
+		if lost {
+			// The request arrived. Its answer did not.
+			_, err := io.ReadAll(r.Body)
+			require.NoError(t, err)
+			return nil, io.ErrUnexpectedEOF
+		}
+		if down[r.URL.Host] {
+			return nil, refused
+		}
+		return modelReply(r, 6), nil
+	}}
+	run := func(body string, want int, sent ...string) {
+		t.Helper()
+		hosts = nil
+		f.request("POST", "/v1/responses", body, want)
+		require.Equal(t, sent, hosts)
+	}
+	held := func() int64 { return f.scalar("SELECT held_grant+held_paid FROM ob_wallets WHERE user_id=1") }
+	count := func(state string) int64 {
+		return f.scalar("SELECT count(*) FROM ob_reservations WHERE state=$1", state)
+	}
+	streak := func(group int64) string {
+		n, _ := f.cache.Get(circuitKey(group) + ":streak")
+		return n
+	}
+
+	// An unreachable account passes the request to the next one in its group.
+	run(modelInput, 200, "first.invalid", "second.invalid")
+	require.EqualValues(t, 1, f.scalar("SELECT count(*) FROM ob_route_attempts WHERE outcome='retryable' AND http_status IS NULL"))
+	require.EqualValues(t, 1, count("settled"))
+
+	// With the whole group unreachable nothing was sent, so nothing stays held.
+	// Stored conversation state does not pin a request that never left.
+	down["second.invalid"] = true
+	stored := strings.Replace(modelInput, `"input":`, `"store":true,"input":`, 1)
+	run(stored, 502, "second.invalid", "first.invalid")
+	require.EqualValues(t, 1, count("released"))
+	require.EqualValues(t, 0, count("pending_evidence"))
+	require.EqualValues(t, 0, held())
+	require.Equal(t, "2", streak(1))
+
+	// The third failure in a row opens the circuit and the backup group answers.
+	run(modelInput, 200, "first.invalid", "backup.invalid")
+	require.Equal(t, time.Minute, f.cache.TTL(circuitKey(1)+":open"))
+	require.EqualValues(t, 2, count("settled"))
+	require.EqualValues(t, 0, held())
+
+	// A request that left without an answer is never sent again. It still
+	// counts against its group, and its hold waits for evidence.
+	lost = true
+	run(modelInput, 502, "backup.invalid")
+	require.Equal(t, "1", streak(2))
+	require.EqualValues(t, 1, count("pending_evidence"))
+	require.Positive(t, held())
+
+	run(modelInput, 502, "backup.invalid")
+	require.Equal(t, "2", streak(2))
+	var older, newer string
+	require.NoError(t, f.db.QueryRow(`SELECT (array_agg(id::text ORDER BY created_at))[1],(array_agg(id::text ORDER BY created_at))[2]
+ FROM ob_reservations WHERE state='pending_evidence'`).Scan(&older, &newer))
+
+	// The sweep leaves a hold alone, however old, while a send is in flight or
+	// unanswered. Once every send is known to have been refused, the hold goes
+	// back as soon as its handler is certainly gone.
+	sweep := func(id, outcome string, age time.Duration, limit int, remaining int64) {
+		t.Helper()
+		_, err := f.db.Exec("UPDATE ob_route_attempts SET outcome=$2 WHERE reservation_id=$1 AND outcome<>'retryable'", id, outcome)
+		require.NoError(t, err)
+		_, err = f.db.Exec("UPDATE ob_reservations SET created_at=now()-make_interval(secs=>$2) WHERE id=$1", id, age.Seconds())
+		require.NoError(t, err)
+		require.NoError(t, f.h.store.ReleaseExpired(ctx, limit))
+		require.EqualValues(t, remaining, count("pending_evidence"))
+	}
+	sweep(older, "uncertain", time.Hour, 10, 2)
+	sweep(newer, "sending", time.Hour, 10, 2)
+	sweep(newer, "failed", time.Minute, 10, 2)
+	// The unanswered hold is due first. It must not take the only place in
+	// the batch from the one that can be released.
+	_, err := f.db.Exec("UPDATE ob_reservations SET deadline=now()+interval '1 hour' WHERE id=$1", older)
+	require.NoError(t, err)
+	sweep(newer, "failed", time.Hour, 1, 1)
+	require.EqualValues(t, 1, f.scalar("SELECT count(*) FROM ob_reservations WHERE id=$1 AND state='released'", newer))
+	require.Positive(t, held())
+}
 func TestModelCatalogBreaker(t *testing.T) {
 	f := newCatalogFixture(t)
 	f.publish()

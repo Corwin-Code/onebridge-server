@@ -93,6 +93,12 @@ func (s *Store) TransferReferral(ctx context.Context, user int64, op string) (st
 			}
 			return fault(409, "commission_below_minimum")
 		}
+		// Commission lands in a wallet, and a wallet ends legacy billing for
+		// the account. One still holding legacy balance, keys or a
+		// subscription has to come through the reviewed import first.
+		if err = enroll(ctx, tx, user); err != nil {
+			return err
+		}
 		if legacy > 0 {
 			if err = transferLegacy(ctx, tx, user, op, amount, currency, rate, legacy); err != nil {
 				return err
