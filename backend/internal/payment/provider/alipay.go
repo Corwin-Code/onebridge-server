@@ -408,9 +408,11 @@ func (a *Alipay) QueryRefund(ctx context.Context, req payment.RefundQueryRequest
 	if err != nil {
 		return nil, err
 	}
+	// Alipay returns the refund time, which the receipt below needs, only on request.
 	result, err := alipayTradeFastPayRefundQuery(ctx, client, alipay.TradeFastPayRefundQuery{
 		OutTradeNo:   orderID,
 		OutRequestNo: outRequestNo,
+		QueryOptions: []string{"gmt_refund_pay"},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("alipay query refund: %w", err)

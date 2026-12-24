@@ -566,14 +566,7 @@ func wxpayRefundID(orderID, amount string) string {
 
 func (w *Wxpay) queryOrderTotalFen(ctx context.Context, c *core.Client, orderID string) (int64, error) {
 	if w.subMerchant() != nil {
-		v, e := w.partnerQuery(ctx, c, orderID)
-		if e != nil {
-			return 0, e
-		}
-		if v.NativeReceipt == nil {
-			return 0, fmt.Errorf("partner payment not confirmed")
-		}
-		return v.NativeReceipt.AmountFen, nil
+		return w.partnerTotalFen(ctx, c, orderID)
 	}
 	svc := native.NativeApiService{Client: c}
 	tx, _, err := svc.QueryOrderByOutTradeNo(ctx, native.QueryOrderByOutTradeNoRequest{
