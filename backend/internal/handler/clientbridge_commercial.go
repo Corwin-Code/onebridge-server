@@ -27,6 +27,27 @@ func modelTimeout(ctx context.Context, err error) bool {
 	return ctx.Err() == nil && errors.As(err, &timeout) && timeout.Timeout()
 }
 
+// How long a dispatched generation may keep running once its client is gone.
+// The supplier bills it either way; reading on to the terminal usage lets the
+// hold settle at the real cost instead of waiting out the evidence deadline.
+const orphanedSendLimit = 10 * time.Minute
+
+// The send ignores client cancellation. It ends on stop, or once the client
+// has been gone for the limit.
+func detachedSend(client context.Context, limit time.Duration) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancel(context.WithoutCancel(client))
+	unwatch := context.AfterFunc(client, func() {
+		timer := time.NewTimer(limit)
+		defer timer.Stop()
+		select {
+		case <-ctx.Done():
+		case <-timer.C:
+			cancel()
+		}
+	})
+	return ctx, func() { unwatch(); cancel() }
+}
+
 func (h *ClientBridgeHandler) sendCommercial(c *gin.Context, n clientbridge.NativeRequest, session string, sendSession bool, stream *apicompat.ResponsesEventToChatState, start time.Time, dispatched, settled *bool) {
 	ctx := c.Request.Context()
 	if n.Protocol == "messages" && c.GetHeader("anthropic-version") != "2023-06-01" {
@@ -66,7 +87,8 @@ func (h *ClientBridgeHandler) sendCommercial(c *gin.Context, n clientbridge.Nati
 			return
 		}
 		*dispatched = true
-		reply, err := h.callModel(c, n, t, a, session, sendSession)
+		call, stop := detachedSend(ctx, orphanedSendLimit)
+		reply, err := h.callModel(call, c, n, t, a, session, sendSession)
 		if err == nil && reply != nil && reply.StatusCode == http.StatusOK {
 			wire := n
 			wire.PublicModel, wire.Model = n.Model, t.Model
@@ -74,14 +96,15 @@ func (h *ClientBridgeHandler) sendCommercial(c *gin.Context, n clientbridge.Nati
 			*settled = err == nil
 			// A read timeout before the first byte can follow the same retry
 			// path as a header timeout. Never replay a visible stream.
-			if !modelTimeout(ctx, err) || !canRetryModel(c, n) {
+			if timeout := modelTimeout(call, err); !timeout || !canRetryModel(c, n) {
 				_ = reply.Body.Close()
+				stop()
 				job, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 				defer cancel()
 				if !*settled {
 					_ = h.store.EndAttempt(job, a.Request, reply.StatusCode, "uncertain")
 				}
-				_, _ = h.router.observe(job, t.Group, modelTimeout(ctx, err))
+				_, _ = h.router.observe(job, t.Group, timeout)
 				if err != nil && !c.Writer.Written() {
 					bridgeNativeError(c, err)
 				}
@@ -100,7 +123,8 @@ func (h *ClientBridgeHandler) sendCommercial(c *gin.Context, n clientbridge.Nati
 				_ = reply.Body.Close()
 			}
 		}
-		qualified := status == 429 || (status >= 500 && status < 600) || modelTimeout(ctx, err)
+		qualified := status == 429 || (status >= 500 && status < 600) || modelTimeout(call, err)
+		stop()
 		job, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		_, observeErr := h.router.observe(job, t.Group, qualified)
 		if qualified && observeErr == nil && canRetryModel(c, n) {
@@ -138,8 +162,8 @@ func (h *ClientBridgeHandler) sendCommercial(c *gin.Context, n clientbridge.Nati
 	}
 }
 
-func (h *ClientBridgeHandler) callModel(c *gin.Context, n clientbridge.NativeRequest, t clientbridge.Target, a clientbridge.Attempt, session string, sendSession bool) (*http.Response, error) {
-	ctx := service.WithHTTPUpstreamRedirectsDisabled(service.WithHTTPUpstreamPublicHostsOnly(c.Request.Context()))
+func (h *ClientBridgeHandler) callModel(ctx context.Context, c *gin.Context, n clientbridge.NativeRequest, t clientbridge.Target, a clientbridge.Attempt, session string, sendSession bool) (*http.Response, error) {
+	ctx = service.WithHTTPUpstreamRedirectsDisabled(service.WithHTTPUpstreamPublicHostsOnly(ctx))
 	path := n.Protocol
 	if n.Rules.ChatCompletions {
 		path = "chat/completions"
