@@ -313,9 +313,20 @@ func (s *Store) Settle(ctx context.Context, id string, receipt *Receipt) error {
 	return err
 }
 
+// How long a hold with nothing outstanding may wait for the handler that owns
+// it. Past this the handler is gone: it crashed, or its release failed.
+const idleHoldLimit = 15 * time.Minute
+
+// ReleaseExpired releases holds that reached their evidence deadline. A hold
+// with nothing outstanding does not wait that long: no request was dispatched
+// for it, or the supplier refused every one, so no evidence can arrive. This
+// only picks candidates. Settle decides whether each may be released.
 func (s *Store) ReleaseExpired(ctx context.Context, limit int) error {
-	rows, err := s.db.QueryContext(ctx, `SELECT id FROM ob_reservations WHERE state IN ('reserved','dispatching','pending_evidence')
-        AND deadline<=now() ORDER BY deadline LIMIT $1`, limit)
+	rows, err := s.db.QueryContext(ctx, `SELECT id FROM ob_reservations r WHERE state IN ('reserved','dispatching','pending_evidence')
+        AND (deadline<=now() OR (created_at<=now()-make_interval(secs=>$2) AND (state='reserved' OR (
+          EXISTS(SELECT FROM ob_tariff_versions t WHERE t.version=r.tariff_version AND t.rules ? 'catalog_version')
+          AND NOT EXISTS(SELECT FROM ob_route_attempts a WHERE a.reservation_id=r.id AND a.outcome NOT IN ('failed','retryable'))))))
+        ORDER BY deadline LIMIT $1`, limit, idleHoldLimit.Seconds())
 	if err != nil {
 		return err
 	}
@@ -332,14 +343,19 @@ func (s *Store) ReleaseExpired(ctx context.Context, limit int) error {
 	if err != nil {
 		return err
 	}
+	// One hold that cannot be released must not keep the others waiting.
+	var failed error
 	for _, id := range ids {
-		if err = s.Settle(ctx, id, nil); err != nil {
-			var f *Fault
-			if !errors.As(err, &f) || f.Reason != "settlement_conflict" {
-				return err
-			}
+		err = s.Settle(ctx, id, nil)
+		var f *Fault
+		if err == nil || (errors.As(err, &f) && (f.Reason == "settlement_conflict" || f.Reason == "awaiting_evidence")) {
+			continue
 		}
+		if ctx.Err() != nil {
+			return err
+		}
+		failed = errors.Join(failed, err)
 	}
 	_, err = s.db.ExecContext(ctx, "UPDATE ob_bind_operations SET sealed_key=NULL WHERE sealed_key IS NOT NULL AND replay_until<=now()")
-	return err
+	return errors.Join(failed, err)
 }
