@@ -12,6 +12,11 @@ import (
 	"github.com/google/uuid"
 )
 
+// One wallet may keep this many commercial sends in flight. Each hold bounds
+// its own request; this bounds how far concurrent sends can outrun the wallet
+// when a settlement exceeds its hold.
+const openSendLimit = 10
+
 // These values are produced by the server's tariff calculator at admission.
 type Admission struct {
 	UserID                              int64
@@ -66,6 +71,19 @@ func (s *Store) Reserve(ctx context.Context, a Admission) (id string, err error)
 				return e
 			}
 			if busy {
+				return fault(429, "concurrency_limited")
+			}
+		}
+		if !pilot {
+			// A send older than an hour has lost its process and no longer
+			// occupies the supplier. The deadline sweep releases its hold.
+			var open int64
+			e = tx.QueryRowContext(ctx, `SELECT count(*) FROM ob_reservations WHERE user_id=$1 AND state IN ('reserved','dispatching')
+                AND created_at>now()-interval '1 hour'`, a.UserID).Scan(&open)
+			if e != nil {
+				return e
+			}
+			if open >= openSendLimit {
 				return fault(429, "concurrency_limited")
 			}
 		}
