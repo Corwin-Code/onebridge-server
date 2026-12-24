@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/clientbridge"
-	"github.com/Wei-Shaw/sub2api/internal/repository"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
 )
@@ -120,18 +119,18 @@ func TestCallModelKnowsWhetherTheRequestLeft(t *testing.T) {
 			t.Fatalf("status %d, sent %v: %v", status, sent, err)
 		}
 	})
-	// The production upstream turns a private address away before it dials.
+	// The production upstream turns a private address away before it dials, for
+	// a request marked as public hosts only. The repository package covers that
+	// side; this one covers the mark and what the refusal counts as.
 	t.Run("refused by the host check", func(t *testing.T) {
-		c, _ := gin.CreateTestContext(httptest.NewRecorder())
-		c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
-		h := &ClientBridgeHandler{http: repository.NewHTTPUpstream(nil)}
-		reply, sent, err := h.callModel(context.Background(), c, clientbridge.NativeRequest{Protocol: "responses"}, clientbridge.Target{Origin: "http://127.0.0.1:9"},
-			clientbridge.Attempt{Request: "attempt", Body: []byte(body), Key: "fixture"}, "", false)
-		if reply != nil {
-			_ = reply.Body.Close()
-		}
-		if err == nil || sent {
-			t.Fatalf("a request the host check refused counted as sent: %v %v", sent, err)
+		refused := errors.New("host not allowed")
+		var marked bool
+		guarded := &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+			marked = service.HTTPUpstreamPublicHostsOnly(r.Context())
+			return nil, refused
+		})}
+		if _, sent, err := call(t, guarded, "http://127.0.0.1:9"); !errors.Is(err, refused) || sent || !marked {
+			t.Fatalf("a request the host check refused counted as sent, or was not marked: %v %v %v", sent, marked, err)
 		}
 	})
 	// Once a connection exists the supplier may have seen the request, even if
