@@ -111,7 +111,7 @@ python3 -B deploy/onebridge-site/verify_tls.py --live --origin-ip "$ORIGIN_IP"
 - 首页估算器、窗口预览、`/pricing` 和控制台公开价目从 `GET /api/v1/public/models` 读取人民币单价。空目录显示「精选模型接入中」和在线咨询。发布、下架与删除触发版本通知，刷新规则见[统一价目表](portal-support-pricing.md)。
 - 签名 DMG 和经过 Authenticode 验证的 NSIS 安装程序 经对应系统安装、签名、公证（macOS）与 SHA-256 复核后，原子放入站点卷的 `installers/OneBridge-macOS-universal.dmg` 或 `installers/OneBridge-windows-x64.exe`。在同目录最后原子替换 `manifest.json`，以完整下载路径为键记录已签名文件的 `sha256` 和字节数 `bytes`。页面核对文件存在、字节数和下载响应头才开放该系统入口。签名包就绪前显示网页控制台和手动接入指南。WorkBuddy 安装入口指向官网的稳定下载页。工具安装入口来自各工具官方文档与包管理器。下载页以系统切换联动三种工具的安装说明。Claude Code 说明区依次提供 Claude 桌面端官方下载入口和手册第 5 节的 Developer Mode 配置指南。发布前从 [Claude 官方下载页](https://claude.com/download) 和 [Homebrew 桌面应用条目](https://formulae.brew.sh/cask/claude) 核对链接。
 - 透明账单支持按订单登记发票。实付净额超过 50,000 分且已结算的无争议订单可提交一次。退款变动转入复核。开票服务接入后由适配器回填真实开具凭据和文件，仅原订单所有者可查看、下载。其他开票问题可经支持邮箱处理。
-- 已结算返佣转入本人可用余额，资金进入不可提现部分。同一操作重复提交只入账一次。旧返佣按逐户已审核的币种与换算率转换；币种待核时在界面提示。领取体验金、充值收款、开票和返佣转入为独立业务操作。
+- 已结算返佣转入本人可用余额，资金进入不可提现部分。同一操作重复提交只入账一次。旧返佣按逐户已审核的币种与换算率转换；币种待核时在界面提示。账户仍有旧余额、生效中的旧 Key、订阅或未完结的旧订单时，返佣转入与充值、兑换一样返回 409 `legacy_balance_requires_review`，完成[逐户核对](rollout.md#旧钱包演练)后再转入。领取体验金、充值收款、开票和返佣转入为独立业务操作。
 
 ### 场景与安装包验收
 
