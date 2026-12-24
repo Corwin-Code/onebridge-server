@@ -324,9 +324,12 @@ func TestModelCatalogProtection(t *testing.T) {
 func TestModelCatalogSafeRetries(t *testing.T) {
 	f := newCatalogFixture(t)
 	f.publish()
-	calls := 0
+	calls, refused := 0, ""
 	f.h.http = nativeRoundTrip{send: func(r *http.Request) (*http.Response, error) {
 		calls++
+		b, e := io.ReadAll(r.Body)
+		require.NoError(t, e)
+		require.Equal(t, "false", gjson.GetBytes(b, "store").Raw)
 		switch calls {
 		case 1:
 			return nil, context.DeadlineExceeded
@@ -334,8 +337,12 @@ func TestModelCatalogSafeRetries(t *testing.T) {
 			require.Equal(t, "second.invalid", r.URL.Host)
 			return modelReply(r, 3), nil
 		case 3:
+			refused = r.URL.Host
 			return nativeReply("application/json", "{}", 503), nil
 		case 4:
+			require.NotEqual(t, refused, r.URL.Host)
+			return modelReply(r, 3), nil
+		case 5:
 			return nativeReply("text/event-stream", "data: {\"type\":\"response.output_text.delta\",\"delta\":\"hello\"}\n\ndata: {\"type\":\"error\"}\n\n", 200), nil
 		}
 		return modelReply(r, 3), nil
@@ -343,15 +350,58 @@ func TestModelCatalogSafeRetries(t *testing.T) {
 	f.request("POST", "/v1/responses", modelInput, 200)
 	require.Equal(t, 2, calls)
 	require.False(t, f.cache.Exists(circuitKey(1)+":streak"))
-	f.request("POST", "/v1/responses", strings.Replace(modelInput, `"input":`, `"store":true,"input":`, 1), 502)
-	require.Equal(t, 3, calls)
+	// Nothing is stored at the supplier, so a request that asked for it is as
+	// safe to send again as any other.
+	f.request("POST", "/v1/responses", strings.Replace(modelInput, `"input":`, `"store":true,"input":`, 1), 200)
+	require.Equal(t, 4, calls)
 	w := f.request("POST", "/v1/responses", strings.Replace(modelInput, `"input":`, `"stream":true,"input":`, 1), 200)
 	require.Contains(t, w.Body.String(), "hello")
-	require.Equal(t, 4, calls)
+	require.Equal(t, 5, calls)
 	require.EqualValues(t, 1, f.scalar("SELECT count(*) FROM ob_reservations WHERE state='pending_evidence'"))
 	f.request("POST", "/v1/responses", modelInput, 200)
-	require.Equal(t, 5, calls)
-	require.EqualValues(t, 2, f.scalar("SELECT count(*) FROM ob_reservations WHERE state='settled'"))
+	require.Equal(t, 6, calls)
+	require.EqualValues(t, 3, f.scalar("SELECT count(*) FROM ob_reservations WHERE state='settled'"))
+}
+
+// The hold is sized from the request's bytes. A reference to an item kept at
+// the supplier would add input no hold has counted, so it is refused before
+// any money is held, and nothing sent through the gateway is kept there.
+func TestModelCatalogStatelessResponses(t *testing.T) {
+	f := newCatalogFixture(t)
+	f.publish()
+	var sent [][]byte
+	f.h.http = nativeRoundTrip{send: func(r *http.Request) (*http.Response, error) {
+		b, e := io.ReadAll(r.Body)
+		require.NoError(t, e)
+		sent = append(sent, b)
+		return modelReply(r, 3), nil
+	}}
+	wallet := f.scalar("SELECT available_paid+available_grant FROM ob_wallets WHERE user_id=1")
+	for _, input := range []string{
+		`[{"type":"item_reference","id":"msg_0123456789abcdef"}]`,
+		`[{"id":"msg_0123456789abcdef"}]`,
+		`[{"role":"user","content":"hello"},{"type":null,"id":"msg_0123456789abcdef"}]`,
+	} {
+		for _, store := range []string{"", `"store":true,`, `"store":false,`} {
+			w := f.request("POST", "/v1/responses", `{"model":"demo",`+store+`"input":`+input+`,"max_output_tokens":2}`, 422)
+			require.Contains(t, w.Body.String(), "unsupported_budget_profile")
+		}
+	}
+	require.Empty(t, sent)
+	require.EqualValues(t, 0, f.scalar("SELECT count(*) FROM ob_reservations"))
+	require.Equal(t, wallet, f.scalar("SELECT available_paid+available_grant FROM ob_wallets WHERE user_id=1"))
+
+	history := `[{"role":"user","content":"hello"},{"role":"assistant","id":"msg_0123456789abcdef","content":[{"type":"output_text","text":"kept  as sent"}]},{"role":"user","content":"again"}]`
+	for _, store := range []string{"", `"store":true,`, `"store":false,`} {
+		f.request("POST", "/v1/responses", `{"model":"demo",`+store+`"input":`+history+`,"max_output_tokens":2}`, 200)
+	}
+	require.Len(t, sent, 3)
+	for _, b := range sent {
+		require.Equal(t, "false", gjson.GetBytes(b, "store").Raw)
+		require.Equal(t, history, gjson.GetBytes(b, "input").Raw)
+		require.EqualValues(t, 1, strings.Count(string(b), `"store"`))
+	}
+	require.EqualValues(t, 3, f.scalar("SELECT count(*) FROM ob_reservations WHERE state='settled'"))
 }
 func TestModelCatalogWorkBuddy(t *testing.T) {
 	f := newCatalogFixture(t)
