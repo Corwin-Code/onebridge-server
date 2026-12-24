@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -640,4 +641,78 @@ func TestModelCatalogConcurrentCalls(t *testing.T) {
 	require.EqualValues(t, n, f.scalar("SELECT count(DISTINCT reservation_id) FROM ob_wallet_entries WHERE kind='settle'"))
 	require.EqualValues(t, n, f.scalar("SELECT count(*) FROM ob_reservations WHERE state='settled' AND captured_units=2400"))
 	require.EqualValues(t, 0, f.scalar("SELECT held_grant+held_paid FROM ob_wallets WHERE user_id=1"))
+}
+
+// A client that leaves mid-stream neither cancels the supplier call nor
+// escapes the charge: the hold settles from the terminal usage.
+func TestModelCatalogAbandonedStream(t *testing.T) {
+	f := newCatalogFixture(t)
+	f.publish()
+	body, supplier := io.Pipe()
+	sent := make(chan *http.Request, 1)
+	f.h.http = nativeRoundTrip{send: func(r *http.Request) (*http.Response, error) {
+		sent <- r
+		return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": []string{"text/event-stream"}}, Body: body}, nil
+	}}
+	client, leave := context.WithCancel(context.Background())
+	defer leave()
+	r := httptest.NewRequest("POST", "/v1/responses", strings.NewReader(strings.Replace(modelInput, `"input":`, `"stream":true,"input":`, 1))).WithContext(client)
+	r.Header.Set("Authorization", "Bearer "+f.key)
+	w := httptest.NewRecorder()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		f.api.ServeHTTP(w, r)
+	}()
+	var out *http.Request
+	select {
+	case out = <-sent:
+	case <-done:
+		t.Fatalf("no supplier call: %d %s", w.Code, w.Body.String())
+	}
+	_, e := io.WriteString(supplier, "data: {\"type\":\"response.output_text.delta\",\"delta\":\"hello\"}\n\n")
+	require.NoError(t, e)
+	leave()
+	require.NoError(t, out.Context().Err())
+	_, e = io.WriteString(supplier, `data: {"type":"response.completed","response":{"id":"abandoned","object":"response","status":"completed","model":"inside-a","usage":{"input_tokens":10,"input_tokens_details":{"cached_tokens":4},"output_tokens":2}}}`+"\n\n")
+	require.NoError(t, e)
+	require.NoError(t, supplier.Close())
+	<-done
+	require.EqualValues(t, 1, f.scalar("SELECT count(*) FROM ob_reservations WHERE state='settled' AND receipt_ref='abandoned' AND captured_units=2400"))
+	require.EqualValues(t, 1, f.scalar("SELECT count(*) FROM ob_route_attempts WHERE outcome='completed'"))
+	require.EqualValues(t, 0, f.scalar("SELECT held_grant+held_paid FROM ob_wallets WHERE user_id=1"))
+}
+
+func TestModelCatalogOpenSendLimit(t *testing.T) {
+	f := newCatalogFixture(t)
+	f.publish()
+	const limit = 10
+	entered := make(chan struct{}, limit)
+	release := make(chan struct{})
+	var sends atomic.Int32
+	f.h.http = nativeRoundTrip{send: func(r *http.Request) (*http.Response, error) {
+		if sends.Add(1) <= limit {
+			entered <- struct{}{}
+			<-release
+		}
+		return modelReply(r, 2), nil
+	}}
+	var group sync.WaitGroup
+	for i := 0; i < limit; i++ {
+		group.Add(1)
+		go func() {
+			defer group.Done()
+			f.request("POST", "/v1/responses", modelInput, 200)
+		}()
+	}
+	for i := 0; i < limit; i++ {
+		<-entered
+	}
+	w := f.request("POST", "/v1/responses", modelInput, 429)
+	require.Equal(t, "concurrency_limited", gjson.Get(w.Body.String(), "error.reason").String())
+	require.EqualValues(t, limit, f.scalar("SELECT count(*) FROM ob_reservations"))
+	close(release)
+	group.Wait()
+	f.request("POST", "/v1/responses", modelInput, 200)
+	require.EqualValues(t, limit+1, f.scalar("SELECT count(*) FROM ob_reservations WHERE state='settled'"))
 }

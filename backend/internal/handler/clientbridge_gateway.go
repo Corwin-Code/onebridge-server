@@ -388,6 +388,20 @@ func copyNativeEvents(w gin.ResponseWriter, body io.Reader, meter *clientbridge.
 	scanner.Buffer(make([]byte, 4096), 1<<20)
 	var lines, data []string
 	size := 0
+	// A client that stops reading ends delivery, never the read. Usage arrives
+	// only with the terminal event, and the supplier bills the generation
+	// whether or not anyone is still listening.
+	gone := false
+	send := func(text string) {
+		if gone {
+			return
+		}
+		if _, err := io.WriteString(w, text); err != nil {
+			gone = true
+			return
+		}
+		w.Flush()
+	}
 	for scanner.Scan() {
 		line := scanner.Text()
 		if line != "" {
@@ -441,16 +455,10 @@ func copyNativeEvents(w gin.ResponseWriter, body io.Reader, meter *clientbridge.
 				if err != nil {
 					return err
 				}
-				if _, err = io.WriteString(w, msg); err != nil {
-					return err
-				}
-				w.Flush()
+				send(msg)
 			}
 		} else if chat == nil && len(lines) > 0 {
-			if _, err := io.WriteString(w, strings.Join(lines, "\n")+"\n\n"); err != nil {
-				return err
-			}
-			w.Flush()
+			send(strings.Join(lines, "\n") + "\n\n")
 		}
 		lines = nil
 		data = nil
@@ -469,10 +477,7 @@ func copyNativeEvents(w gin.ResponseWriter, body io.Reader, meter *clientbridge.
 		if _, err := meter.Receipt(); err != nil {
 			return err
 		}
-		if _, err := io.WriteString(w, "data: [DONE]\n\n"); err != nil {
-			return err
-		}
-		w.Flush()
+		send("data: [DONE]\n\n")
 	}
 	return nil
 }

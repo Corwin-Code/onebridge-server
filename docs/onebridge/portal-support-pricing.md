@@ -13,6 +13,7 @@
 - 运营席位可从 `GET /api/admin/models` 读取版本与草稿，从 `GET /api/admin/model-route-options` 读取可用分组。`POST /api/admin/models` 新增，`PUT /api/admin/models/{id}` 编辑，`PUT /api/admin/models/{id}/routes` 替换绑定。优先级 1 为主力，其他按数字升序备用。每条映射可记录内部成本，仅运营席位可见。
 - `POST /api/admin/models/publish` 提交 `expected_version`，指定 `model_ids` 时上架选中模型，省略时按草稿状态统一发布。发布在单个事务中生成绑定和价格快照、递增版本并在提交后通知各实例清理内存缓存。版本过期返回 409。`POST /api/admin/models/{id}/unpublish` 与 `DELETE /api/admin/models/{id}` 在查询参数中传入 `expected_version`。
 - 商业请求先冻结余额，按发起时的价格与最终 usage 结算。实际输出超出请求上限时，额外费用最多使用尚未冻结的可用资金，差额留痕，线路继续服务。回执缺失的请求单独保留冻结，其他请求可用剩余余额。独享验证线路仍隔离运行。
+- 客户端中途断开不取消已派发的上游调用。网关停止向客户端转发，继续读取到终态 usage 并照常结算。断开后最多再读 10 分钟（`orphanedSendLimit`），到时仍无终态才转入待核。同一账户最多 10 个商业请求同时在途（`openSendLimit`），超出时在冻结前返回 429 `concurrency_limited`。在途只统计近一小时内创建、尚未结束的预留，待核预留不占名额。
 - Redis 按用户、模型和会话绑定分组与账号，优先采用 `prompt_cache_key`，其次采用会话标识，缺省按用户与模型区分。两级绑定每次续期 15 分钟。先在组内更换繁忙账号，分组连续 3 次 5xx、429 或超时后冷却 60 秒。对应配置为 `onebridge.breaker_failures` 和 `onebridge.breaker_cooldown_seconds`。未输出且无副作用的请求允许安全重试，多个发送记录共用一次冻结。冷却结束后已有会话保持原绑定。
 
 离线验收使用独立 PostgreSQL 和 Redis。`.github/workflows/onebridge-contract.yml` 包含空库和升级迁移、目录生命周期、粘性与故障切换、在途改价、钱包与营收回归。网关测试使用合成的本地响应，不向真实模型发送请求。
