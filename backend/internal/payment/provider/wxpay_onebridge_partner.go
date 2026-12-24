@@ -41,7 +41,7 @@ func (w *Wxpay) partnerProof(tx *partner.Transaction) (*payment.NativeQRReceipt,
 	}
 	return &payment.NativeQRReceipt{OrderID: wxSV(tx.OutTradeNo), Merchant: wxSV(tx.SubMchid), Currency: "CNY", AmountFen: *tx.Amount.Total, PaidAt: wxSV(tx.SuccessTime)}, nil
 }
-func (w *Wxpay) partnerQuery(ctx context.Context, c *core.Client, order string) (*payment.QueryOrderResponse, error) {
+func (w *Wxpay) partnerTransaction(ctx context.Context, c *core.Client, order string) (*partner.Transaction, error) {
 	svc := native.NativeApiService{Client: c}
 	tx, _, e := svc.QueryOrderByOutTradeNo(ctx, native.QueryOrderByOutTradeNoRequest{OutTradeNo: core.String(order), SpMchid: core.String(w.config["mchId"]), SubMchid: w.subMerchant()})
 	if e != nil {
@@ -49,6 +49,31 @@ func (w *Wxpay) partnerQuery(ctx context.Context, c *core.Client, order string) 
 	}
 	if tx == nil || wxSV(tx.OutTradeNo) != order {
 		return nil, errors.New("partner order mismatch")
+	}
+	return tx, nil
+}
+
+// The order total a refund request must repeat. An order reports REFUND from
+// its first refund on, so a later refund, or a retry of the first one, has to
+// find the total in that state too.
+func (w *Wxpay) partnerTotalFen(ctx context.Context, c *core.Client, order string) (int64, error) {
+	tx, e := w.partnerTransaction(ctx, c, order)
+	if e != nil {
+		return 0, e
+	}
+	if state := wxSV(tx.TradeState); state != wxpayTradeStateSuccess && state != wxpayTradeStateRefund {
+		return 0, errors.New("partner payment not confirmed")
+	}
+	proof, e := w.partnerProof(tx)
+	if e != nil {
+		return 0, e
+	}
+	return proof.AmountFen, nil
+}
+func (w *Wxpay) partnerQuery(ctx context.Context, c *core.Client, order string) (*payment.QueryOrderResponse, error) {
+	tx, e := w.partnerTransaction(ctx, c, order)
+	if e != nil {
+		return nil, e
 	}
 	status := mapWxState(wxSV(tx.TradeState))
 	if status != payment.ProviderStatusPaid {

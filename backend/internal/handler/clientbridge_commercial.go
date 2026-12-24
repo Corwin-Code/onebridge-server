@@ -7,6 +7,8 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"net/http/httptrace"
+	"sync/atomic"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/clientbridge"
@@ -17,9 +19,26 @@ import (
 )
 
 // Retrying a generation is permitted only before the first visible output.
-// Server-side tools and stored conversation state cannot be replayed safely.
-func canRetryModel(c *gin.Context, n clientbridge.NativeRequest) bool {
-	return !c.Writer.Written() && c.Request.Context().Err() == nil && !gjson.GetBytes(n.Body, "store").Bool()
+// Server-side tools and stored conversation state cannot be replayed safely,
+// so only a request that never left may be sent again with them.
+func canRetryModel(c *gin.Context, n clientbridge.NativeRequest, sent bool) bool {
+	return !c.Writer.Written() && c.Request.Context().Err() == nil && (!sent || !gjson.GetBytes(n.Body, "store").Bool())
+}
+
+// outbound is a request body that records whether the request could have
+// left this process. Sending a generation takes a connection and a read of the
+// body, and either one sets the mark. A failure that set neither came before
+// the supplier could see anything: resolving the host, dialing it, or the TLS
+// handshake. The body read is what holds for a transport that reports no
+// connection events.
+type outbound struct {
+	body *bytes.Reader
+	left atomic.Bool
+}
+
+func (o *outbound) Read(p []byte) (int, error) {
+	o.left.Store(true)
+	return o.body.Read(p)
 }
 
 func modelTimeout(ctx context.Context, err error) bool {
@@ -88,7 +107,7 @@ func (h *ClientBridgeHandler) sendCommercial(c *gin.Context, n clientbridge.Nati
 		}
 		*dispatched = true
 		call, stop := detachedSend(ctx, orphanedSendLimit)
-		reply, err := h.callModel(call, c, n, t, a, session, sendSession)
+		reply, sent, err := h.callModel(call, c, n, t, a, session, sendSession)
 		if err == nil && reply != nil && reply.StatusCode == http.StatusOK {
 			wire := n
 			wire.PublicModel, wire.Model = n.Model, t.Model
@@ -96,7 +115,7 @@ func (h *ClientBridgeHandler) sendCommercial(c *gin.Context, n clientbridge.Nati
 			*settled = err == nil
 			// A read timeout before the first byte can follow the same retry
 			// path as a header timeout. Never replay a visible stream.
-			if timeout := modelTimeout(call, err); !timeout || !canRetryModel(c, n) {
+			if timeout := modelTimeout(call, err); !timeout || !canRetryModel(c, n, true) {
 				_ = reply.Body.Close()
 				stop()
 				job, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
@@ -123,11 +142,19 @@ func (h *ClientBridgeHandler) sendCommercial(c *gin.Context, n clientbridge.Nati
 				_ = reply.Body.Close()
 			}
 		}
-		qualified := status == 429 || (status >= 500 && status < 600) || modelTimeout(call, err)
+		// A request that never left cannot have been served. It may go to
+		// another account, and its hold is released if none takes it.
+		unsent := err != nil && !sent
+		overloaded := status == 429 || (status >= 500 && status < 600)
+		qualified := unsent || overloaded || modelTimeout(call, err)
+		// Any transport failure counts against the group, including one that
+		// cannot be retried because the request may have arrived. Ending the
+		// send ourselves says nothing about the group.
+		down := overloaded || (err != nil && call.Err() == nil)
 		stop()
 		job, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		_, observeErr := h.router.observe(job, t.Group, qualified)
-		if qualified && observeErr == nil && canRetryModel(c, n) {
+		_, observeErr := h.router.observe(job, t.Group, down)
+		if qualified && observeErr == nil && canRetryModel(c, n, !unsent) {
 			next, chooseErr := h.router.choose(ctx, session, targets, tried)
 			if chooseErr == nil {
 				endErr := h.store.EndAttempt(job, a.Request, status, "retryable")
@@ -143,13 +170,18 @@ func (h *ClientBridgeHandler) sendCommercial(c *gin.Context, n clientbridge.Nati
 				continue
 			}
 		}
-		// Explicit rejections release their hold. An ambiguous transport failure
-		// has no defensible usage yet and cannot be charged or sent a second time.
+		// Explicit rejections and requests that never left release their hold.
+		// An ambiguous transport failure has no defensible usage yet and cannot
+		// be charged or sent a second time.
 		outcome := "uncertain"
-		if err == nil && status >= 400 {
+		if unsent || (err == nil && status >= 400) {
 			outcome = "failed"
 		}
 		if h.store.EndAttempt(job, a.Request, status, outcome) == nil && outcome == "failed" {
+			// Nothing is outstanding now. If this release fails, the caller
+			// tries it again instead of holding the funds for evidence that
+			// cannot arrive.
+			*dispatched = false
 			*settled = h.store.Settle(job, n.ID, nil) == nil
 		}
 		cancel()
@@ -162,16 +194,21 @@ func (h *ClientBridgeHandler) sendCommercial(c *gin.Context, n clientbridge.Nati
 	}
 }
 
-func (h *ClientBridgeHandler) callModel(ctx context.Context, c *gin.Context, n clientbridge.NativeRequest, t clientbridge.Target, a clientbridge.Attempt, session string, sendSession bool) (*http.Response, error) {
+// callModel also reports whether the request could have left this process.
+func (h *ClientBridgeHandler) callModel(ctx context.Context, c *gin.Context, n clientbridge.NativeRequest, t clientbridge.Target, a clientbridge.Attempt, session string, sendSession bool) (*http.Response, bool, error) {
 	ctx = service.WithHTTPUpstreamRedirectsDisabled(service.WithHTTPUpstreamPublicHostsOnly(ctx))
+	out := &outbound{body: bytes.NewReader(a.Body)}
+	ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) { out.left.Store(true) }})
 	path := n.Protocol
 	if n.Rules.ChatCompletions {
 		path = "chat/completions"
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, t.Origin+"/v1/"+path, bytes.NewReader(a.Body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, t.Origin+"/v1/"+path, out)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
+	// The wrapper hides the length a plain reader would have announced.
+	req.ContentLength = int64(len(a.Body))
 	req.URL.RawQuery = c.Request.URL.RawQuery // already validated by ManagedGateway
 	req.GetBody = nil
 	req.Header.Set("X-Client-Request-Id", a.Request)
@@ -194,5 +231,6 @@ func (h *ClientBridgeHandler) callModel(ctx context.Context, c *gin.Context, n c
 	if sendSession {
 		req.Header.Set("session_id", session)
 	}
-	return h.http.Do(req, "", t.Account, t.Concurrency)
+	reply, err := h.http.Do(req, "", t.Account, t.Concurrency)
+	return reply, out.left.Load(), err
 }
