@@ -64,6 +64,10 @@ func shouldEmulateWebSearchFor(
 	if getWebSearchManager() == nil || account == nil || settingService == nil {
 		return false
 	}
+	// OneBridge 的钱包付费请求不由网关代答：代答不计用量，用户自己那个同名工具也收不到调用。
+	if oneBridgeWalletPays(ctx) {
+		return false
+	}
 	// OpenAI OAuth/setup-token accounts retain native search regardless of
 	// channel configuration. Only API key accounts opt into emulation.
 	if account.Platform == PlatformOpenAI && account.Type != AccountTypeAPIKey {

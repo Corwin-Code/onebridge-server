@@ -83,3 +83,9 @@ func (s *OpenAIGatewayService) EstimateRequestCeiling(ctx context.Context, apiKe
 	}
 	return s.inflightEstimateDeps().forCeiling().estimate(ctx, apiKey, req)
 }
+
+// oneBridgeWalletPays 报告这次请求是否由 OneBridge 的钱包付费。
+func oneBridgeWalletPays(ctx context.Context) bool {
+	_, ok := ctx.Value(oneBridgeWalletKey{}).(oneBridgeWallet)
+	return ok
+}

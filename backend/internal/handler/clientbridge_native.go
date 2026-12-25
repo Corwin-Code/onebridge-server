@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"math"
+	"strings"
 
 	"github.com/Wei-Shaw/sub2api/internal/clientbridge"
 	"github.com/Wei-Shaw/sub2api/internal/config"
@@ -31,7 +32,9 @@ type nativeBilling struct {
 	// the client's max_tokens for an account that has never paid.
 	unpaidConcurrency int
 	unpaidOutput      int64
-	group             func(context.Context, int64) (*service.Group, error)
+	// gate is what the path refuses, as the configuration lists it.
+	gate  *clientbridge.Gate
+	group func(context.Context, int64) (*service.Group, error)
 	// ceiling estimates the most a request can cost on the given key.
 	ceiling func(context.Context, *service.APIKey, service.InflightEstimateRequest) (float64, bool)
 }
@@ -45,6 +48,7 @@ func newNativeBilling(cfg config.OneBridgeConfig, gateway *service.GatewayServic
 		concurrency:       cfg.NativeConcurrency,
 		unpaidConcurrency: cfg.NativeUnpaidConcurrency,
 		unpaidOutput:      int64(cfg.NativeUnpaidOutputTokens),
+		gate:              clientbridge.NewGate(clientbridge.GateRules(cfg.NativeGate.Messages), clientbridge.GateRules(cfg.NativeGate.Responses)),
 		group:             gateway.ResolveGroupByID,
 		ceiling: func(ctx context.Context, key *service.APIKey, req service.InflightEstimateRequest) (float64, bool) {
 			// The same split the routes make when they pick a handler.
@@ -72,21 +76,24 @@ func walletYuan(units int64) float64 {
 //
 // counting marks a count_tokens request. It is admitted by the same rules and
 // then costs nothing, so no worst case is estimated for it.
-func (n *nativeBilling) admit(c *gin.Context, store *clientbridge.Store, d clientbridge.DeviceIdentity, protocol string, raw []byte, counting bool) (bool, error) {
+//
+// after is set for a request of an ungated account. It is to run once the
+// native gateway has answered, and keeps what the response said of its usage.
+func (n *nativeBilling) admit(c *gin.Context, store *clientbridge.Store, d clientbridge.DeviceIdentity, protocol string, raw []byte, counting bool) (native bool, after func(), err error) {
 	if n == nil {
-		return false, nil
+		return false, nil, nil
 	}
 	ctx := c.Request.Context()
-	admission, err := store.AdmitNative(ctx, d, protocol, raw, clientbridge.NativeLimits{Minimum: n.minimum, UnpaidOutput: n.unpaidOutput, Counting: counting})
+	admission, err := store.AdmitNative(ctx, d, protocol, raw, clientbridge.NativeLimits{Minimum: n.minimum, UnpaidOutput: n.unpaidOutput, Counting: counting, Gate: n.gate})
 	if err != nil || admission == nil {
-		return false, err
+		return false, nil, err
 	}
 	group, err := n.group(ctx, admission.GroupID)
 	if err != nil {
-		return false, err
+		return false, nil, err
 	}
 	if !service.IsGroupContextValid(group) {
-		return false, &clientbridge.Fault{Status: 503, Reason: "route_unavailable"}
+		return false, nil, &clientbridge.Fault{Status: 503, Reason: "route_unavailable"}
 	}
 	// The estimate below is per request, and what is set aside for a request
 	// in flight follows the output limit it names. A request that names none,
@@ -120,22 +127,31 @@ func (n *nativeBilling) admit(c *gin.Context, store *clientbridge.Store, d clien
 		if protocol == "responses" {
 			field = "max_output_tokens"
 		}
+		limit := int(gjson.GetBytes(admission.Body, field).Int())
+		// The native gateway sends a compaction on without the output limit
+		// it names. An account that has never paid cannot lower its worst case
+		// by naming one there, so its compaction is estimated as a request
+		// that names none.
+		if protocol == "responses" && !admission.Paying &&
+			(strings.HasSuffix(c.Request.URL.Path, "/compact") || service.HasCompactionTriggerInInput(admission.Body)) {
+			limit = 0
+		}
 		ceiling, priced := n.ceiling(ctx, key, service.InflightEstimateRequest{
 			Model:     admission.Model,
 			BodyBytes: len(admission.Body),
-			MaxTokens: int(gjson.GetBytes(admission.Body, field).Int()),
+			MaxTokens: limit,
 		})
 		// A model the gateway cannot price would be served and then charged
 		// nothing. That is a fault in the route, whoever is asking.
 		if !priced {
-			return false, &clientbridge.Fault{Status: 503, Reason: "route_unavailable"}
+			return false, nil, &clientbridge.Fault{Status: 503, Reason: "route_unavailable"}
 		}
 		// An account that has never paid can lose nothing by running up a debt,
 		// so it may only start a request whose worst case its balance covers. A
 		// messages body carries the lowered output limit by now, which keeps
 		// that worst case small enough for a trial grant to cover.
 		if !admission.Paying && ceiling > user.Balance {
-			return false, &clientbridge.Fault{Status: 402, Reason: "insufficient_budget"}
+			return false, nil, &clientbridge.Fault{Status: 402, Reason: "insufficient_budget"}
 		}
 	}
 	c.Request = c.Request.WithContext(service.WithOneBridgeWallet(ctx, d.User, func(ctx context.Context) (float64, error) {
@@ -145,5 +161,12 @@ func (n *nativeBilling) admit(c *gin.Context, store *clientbridge.Store, d clien
 	requestmodel.ResetRequestBody(c.Request, admission.Body)
 	middleware.AdmitManagedAPIKey(c, key)
 	c.Set(managedNativeKey, true)
-	return true, nil
+	if admission.Ungated && !counting {
+		tap := &ungatedTap{ResponseWriter: c.Writer, protocol: protocol}
+		c.Writer = tap
+		after = func() {
+			tap.finish(ctx, store, clientbridge.UngatedRequest{User: d.User, Protocol: protocol, Model: admission.Model, Refused: admission.Refused})
+		}
+	}
+	return true, after, nil
 }

@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/clientbridge"
+	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/handler"
 	"github.com/Wei-Shaw/sub2api/internal/repository"
 	"github.com/google/uuid"
@@ -46,7 +47,9 @@ const (
 	nativeOpenAIModel = "gpt-5.1"
 	// Routed in the catalog, but no channel prices it.
 	nativeUnpricedModel = "native-fixture-unpriced"
-	walletUnits         = 100_000_000 // per CNY
+	// A field the configuration of this server keeps out, beside the defaults.
+	nativeBrake = "output_config.fixture_brake"
+	walletUnits = 100_000_000 // per CNY
 )
 
 // supplierStub answers the two supplier APIs with the usage the test sets.
@@ -58,6 +61,9 @@ type supplierStub struct {
 	// While gate is set, requests wait on it and are counted in waiting.
 	gate    chan struct{}
 	waiting int
+	// While extras is set, an answer says what a supplier says of the tools
+	// it ran itself: the searches in the usage and the parts they left.
+	extras bool
 }
 
 type supplierRequest struct {
@@ -66,6 +72,18 @@ type supplierRequest struct {
 	Beta string // the anthropic-beta header
 	Body []byte
 }
+
+// searching makes the supplier answer as one that ran two searches of its own.
+func (s *supplierStub) searching(on bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.extras = on
+}
+
+const (
+	supplierSearches   = `{"web_search_requests":2}`
+	supplierIterations = `[{"type":"message","input_tokens":3,"output_tokens":4}]`
+)
 
 func (s *supplierStub) usage(input, output int) {
 	s.mu.Lock()
@@ -108,7 +126,7 @@ func (s *supplierStub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Lock()
 	s.requests = append(s.requests, supplierRequest{Path: r.URL.Path, Auth: auth, Beta: strings.Join(r.Header.Values("anthropic-beta"), ","), Body: body})
-	input, output := s.input, s.output
+	input, output, extras := s.input, s.output, s.extras
 	gate := s.gate
 	if gate != nil {
 		s.waiting++
@@ -133,14 +151,27 @@ func (s *supplierStub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			id, id, input, output, input+output)
 	case strings.HasSuffix(r.URL.Path, "/messages") && req.Stream:
 		w.Header().Set("Content-Type", "text/event-stream")
-		for _, event := range [][2]string{
+		events := [][2]string{
 			{"message_start", fmt.Sprintf(`{"type":"message_start","message":{"id":"msg_%s","type":"message","role":"assistant","model":%q,"content":[],"stop_reason":null,"usage":{"input_tokens":%d,"output_tokens":1}}}`, id, req.Model, input)},
 			{"content_block_start", `{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`},
 			{"content_block_delta", `{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"ok"}}`},
 			{"content_block_stop", `{"type":"content_block_stop","index":0}`},
 			{"message_delta", fmt.Sprintf(`{"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":%d}}`, output)},
 			{"message_stop", `{"type":"message_stop"}`},
-		} {
+		}
+		if extras {
+			events[4][1] = fmt.Sprintf(`{"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":%d,"server_tool_use":%s,"iterations":%s}}`, output, supplierSearches, supplierIterations)
+			events = append([][2]string{events[0],
+				{"content_block_start", `{"type":"content_block_start","index":0,"content_block":{"type":"server_tool_use","id":"srvtoolu_1","name":"web_search","input":{}}}`},
+				{"content_block_stop", `{"type":"content_block_stop","index":0}`},
+				{"content_block_start", `{"type":"content_block_start","index":1,"content_block":{"type":"web_search_tool_result","tool_use_id":"srvtoolu_1","content":[]}}`},
+				{"content_block_stop", `{"type":"content_block_stop","index":1}`},
+				{"content_block_start", `{"type":"content_block_start","index":2,"content_block":{"type":"text","text":""}}`},
+				{"content_block_delta", `{"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"ok"}}`},
+				{"content_block_stop", `{"type":"content_block_stop","index":2}`},
+			}, events[4:]...)
+		}
+		for _, event := range events {
 			_, _ = fmt.Fprintf(w, "event: %s\ndata: %s\n\n", event[0], event[1])
 			if f, ok := w.(http.Flusher); ok {
 				f.Flush()
@@ -148,12 +179,26 @@ func (s *supplierStub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	case strings.HasSuffix(r.URL.Path, "/messages"):
 		w.Header().Set("Content-Type", "application/json")
+		if extras {
+			_, _ = fmt.Fprintf(w, `{"id":"msg_%s","type":"message","role":"assistant","model":%q,"content":[{"type":"server_tool_use","id":"srvtoolu_1","name":"web_search","input":{}},{"type":"web_search_tool_result","tool_use_id":"srvtoolu_1","content":[]},{"type":"text","text":"ok"}],"stop_reason":"end_turn","stop_sequence":null,"usage":{"input_tokens":%d,"output_tokens":%d,"server_tool_use":%s,"iterations":%s}}`,
+				id, req.Model, input, output, supplierSearches, supplierIterations)
+			return
+		}
 		_, _ = fmt.Fprintf(w, `{"id":"msg_%s","type":"message","role":"assistant","model":%q,"content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn","stop_sequence":null,"usage":{"input_tokens":%d,"output_tokens":%d}}`, id, req.Model, input, output)
 	case strings.HasSuffix(r.URL.Path, "/responses"):
 		completed := fmt.Sprintf(`{"id":"resp_%s","object":"response","status":"completed","model":%q,"output":[{"type":"message","id":"msg_%s","role":"assistant","status":"completed","content":[{"type":"output_text","text":"ok","annotations":[]}]}],"usage":{"input_tokens":%d,"input_tokens_details":{"cached_tokens":0},"output_tokens":%d,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":%d}}`,
 			id, req.Model, id, input, output, input+output)
+		const searched = `{"type":"web_search_call","id":"ws_1","status":"completed","action":{"type":"search","query":"fixture"}}`
+		if extras {
+			completed, _ = sjson.SetRaw(completed, "output", "["+searched+","+gjson.Get(completed, "output.0").Raw+"]")
+			completed, _ = sjson.Set(completed, "service_tier", "default")
+		}
 		if req.Stream {
 			w.Header().Set("Content-Type", "text/event-stream")
+			if extras {
+				_, _ = fmt.Fprintf(w, "event: response.output_item.done\ndata: {\"type\":\"response.output_item.done\",\"output_index\":0,\"item\":%s}\n\n", searched)
+				_, _ = fmt.Fprintf(w, "event: response.output_item.done\ndata: {\"type\":\"response.output_item.done\",\"output_index\":1,\"item\":%s}\n\n", gjson.Get(completed, "output.1").Raw)
+			}
 			_, _ = fmt.Fprintf(w, "event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":%s}\n\n", completed)
 			return
 		}
@@ -337,8 +382,11 @@ func startNativeWorld(t *testing.T) *nativeWorld {
 	dir := t.TempDir()
 	fallback, err := filepath.Abs("../../resources/model-pricing/model_prices_and_context_window.json")
 	require.NoError(t, err)
+	// One entry is added to what the gate refuses by default, the way an
+	// operator keeps out a feature that a supplier starts to charge for.
+	refuse := strings.Join(append(config.DefaultNativeGate().Messages.Refuse, nativeBrake), ", ")
 	// The price file comes from disk: the remote addresses point nowhere.
-	config := fmt.Sprintf(`
+	settings := fmt.Sprintf(`
 server:
   host: 127.0.0.1
   port: 18080
@@ -365,9 +413,12 @@ onebridge:
   gateway_origin: "https://gateway.invalid"
   binding_replay_key: "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="
   native_billing: true
-`, pgHost, pgPort.Int(), rdHost, rdPort.Int(), dir, fallback)
+  native_gate:
+    messages:
+      refuse: [%s]
+`, pgHost, pgPort.Int(), rdHost, rdPort.Int(), dir, fallback, refuse)
 	path := filepath.Join(dir, "config.yaml")
-	require.NoError(t, os.WriteFile(path, []byte(config), 0o600))
+	require.NoError(t, os.WriteFile(path, []byte(settings), 0o600))
 	t.Setenv("CONFIG_FILE", path)
 	t.Setenv("DATA_DIR", dir)
 
@@ -843,6 +894,7 @@ func TestOneBridgeNativeGateway(t *testing.T) {
 			{"/v1/messages?beta=true", claude, with(claudeCode, "mcp_servers", `[{"type":"url","url":"https://mcp.invalid","name":"m"}]`), "field mcp_servers is not available"},
 			{"/v1/messages?beta=true", claude, with(claudeCode, "speed", `"fast"`), "speed fast is not available"},
 			{"/v1/messages?beta=true", claude, with(claudeCode, "fallbacks", `"default"`), "field fallbacks is not available"},
+			{"/v1/messages?beta=true", claude, with(claudeCode, nativeBrake, `{"type":"image"}`), "field " + nativeBrake + " is not available"},
 			{"/v1/responses", codexDevice, with(codex, "input.0.tools.-1", `{"type":"image_generation"}`), "tool type image_generation is not available"},
 			{"/v1/responses", codexDevice, with(codex, "input.0.tools.0.tools.-1", `{"type":"web_search"}`), "tool type web_search is not available"},
 			{"/v1/responses", codexDevice, with(codex, "tools", `[{"type":"code_interpreter","container":{"type":"auto"}}]`), "tool type code_interpreter is not available"},
@@ -873,6 +925,112 @@ func TestOneBridgeNativeGateway(t *testing.T) {
 		}
 		untouched(t, claudeUser, before)
 		untouched(t, codexUser, before)
+	})
+
+	t.Run("an ungated account is served what the gate refuses, and what the supplier reports is kept", func(t *testing.T) {
+		claudeUser, claude := w.account("claude_code", 5*walletUnits, 0, true)
+		w.paying(claudeUser)
+		codexUser, codexDevice := w.account("codex_cli", 5*walletUnits, 0, true)
+		w.paying(codexUser)
+		w.exec(`UPDATE ob_native_accounts SET ungated=true WHERE user_id IN ($1,$2)`, claudeUser, codexUser)
+		w.supplier.usage(1500, 60)
+		w.supplier.searching(true)
+		defer w.supplier.searching(false)
+		type kept struct {
+			protocol, model, reported string
+			refused                   sql.NullString
+			status                    int
+		}
+		rows := func(user int64, n int) []kept {
+			t.Helper()
+			require.Eventually(t, func() bool {
+				return w.scalar(`SELECT count(*) FROM ob_native_ungated_requests WHERE user_id=$1`, user) >= int64(n)
+			}, 10*time.Second, 50*time.Millisecond)
+			found, err := w.db.Query(`SELECT protocol,model,reported,refused,status FROM ob_native_ungated_requests WHERE user_id=$1 ORDER BY id`, user)
+			require.NoError(t, err)
+			defer func() { _ = found.Close() }()
+			var out []kept
+			for found.Next() {
+				var k kept
+				require.NoError(t, found.Scan(&k.protocol, &k.model, &k.reported, &k.refused, &k.status))
+				out = append(out, k)
+			}
+			require.NoError(t, found.Err())
+			require.Len(t, out, n)
+			return out
+		}
+
+		// Claude Code with the web search of the supplier, as a stream and not.
+		before := len(w.supplier.seen())
+		searching, err := sjson.SetRaw(claudeCode, "tools.-1", `{"type":"web_search_20260318","name":"web_search"}`)
+		require.NoError(t, err)
+		reply := w.send("/v1/messages?beta=true", claude, searching, "anthropic-beta", claudeCodeBetas)
+		require.Equal(t, http.StatusOK, reply.Status, reply.Body)
+		// The client gets the searches the supplier ran, as the supplier wrote them.
+		require.Contains(t, reply.Body, `"web_search_tool_result"`)
+		require.Contains(t, reply.Body, `"server_tool_use":`+supplierSearches)
+		// What the gateway sets aside for a request is held until its charge
+		// is posted, and this balance does not cover two requests at once.
+		require.Equal(t, unitsFor(1500, 60, nativeClaudeRate), w.charges(claudeUser, 1))
+		whole, err := sjson.Set(searching, "stream", false)
+		require.NoError(t, err)
+		reply = w.send("/v1/messages?beta=true", claude, whole, "anthropic-beta", claudeCodeBetas)
+		require.Equal(t, http.StatusOK, reply.Status, reply.Body)
+		require.JSONEq(t, supplierSearches, gjson.Get(reply.Body, "usage.server_tool_use").Raw)
+		seen := w.supplier.seen()
+		require.Len(t, seen, before+2)
+		for _, sent := range seen[before:] {
+			require.Equal(t, "web_search_20260318", gjson.GetBytes(sent.Body, "tools.#(name==\"web_search\").type").String())
+		}
+		// The wallet is charged for the tokens, as for any request. The
+		// searches are on the supplier's bill and in the rows kept here.
+		require.Equal(t, 2*unitsFor(1500, 60, nativeClaudeRate), w.charges(claudeUser, 2))
+		for i, k := range rows(claudeUser, 2) {
+			require.Equal(t, "messages", k.protocol)
+			require.Equal(t, nativeClaudeModel, k.model)
+			require.Equal(t, "tool type web_search_20260318 is not available", k.refused.String)
+			require.Equal(t, http.StatusOK, k.status)
+			require.Equal(t, i == 0, gjson.Get(k.reported, "stream").Bool(), k.reported)
+			require.JSONEq(t, supplierSearches, gjson.Get(k.reported, "usage.server_tool_use").Raw, k.reported)
+			require.JSONEq(t, supplierIterations, gjson.Get(k.reported, "usage.iterations").Raw, k.reported)
+			require.EqualValues(t, 60, gjson.Get(k.reported, "usage.output_tokens").Int(), k.reported)
+			require.JSONEq(t, `{"server_tool_use":1,"web_search_tool_result":1,"text":1}`, gjson.Get(k.reported, "parts").Raw, k.reported)
+		}
+
+		// Codex with a tool the supplier hosts.
+		before = len(w.supplier.seen())
+		hosted, err := sjson.SetRaw(codex, "tools", `[{"type":"web_search"}]`)
+		require.NoError(t, err)
+		reply = w.send("/v1/responses", codexDevice, hosted)
+		require.Equal(t, http.StatusOK, reply.Status, reply.Body)
+		require.Contains(t, reply.Body, `"web_search_call"`)
+		seen = w.supplier.seen()
+		require.Len(t, seen, before+1)
+		require.Equal(t, "web_search", gjson.GetBytes(seen[before].Body, "tools.0.type").String())
+		// What the gateway writes itself holds for this account too.
+		require.False(t, gjson.GetBytes(seen[before].Body, "store").Bool())
+		require.False(t, gjson.GetBytes(seen[before].Body, "client_metadata").Exists())
+		require.Equal(t, unitsFor(1500, 60, nativeOpenAIRate), w.charges(codexUser, 1))
+		k := rows(codexUser, 1)[0]
+		require.Equal(t, "responses", k.protocol)
+		require.Equal(t, "tool type web_search is not available", k.refused.String)
+		require.EqualValues(t, 1, gjson.Get(k.reported, "parts.web_search_call").Int(), k.reported)
+		require.EqualValues(t, 1500, gjson.Get(k.reported, "usage.input_tokens").Int(), k.reported)
+
+		// A request that reads two ways is refused for this account as well.
+		ambiguous, err := sjson.SetRaw(searching, "Stream", "false")
+		require.NoError(t, err)
+		reply = w.send("/v1/messages?beta=true", claude, ambiguous)
+		require.Equal(t, http.StatusUnprocessableEntity, reply.Status, reply.Body)
+		require.Equal(t, "ambiguous_request", reply.reason(), reply.Body)
+		// And nothing is kept for an account without the mark.
+		other, plain := w.account("claude_code", 5*walletUnits, 0, true)
+		w.paying(other)
+		reply = w.send("/v1/messages?beta=true", plain, claudeCode, "anthropic-beta", claudeCodeBetas)
+		require.Equal(t, http.StatusOK, reply.Status, reply.Body)
+		w.charges(other, 1)
+		require.Zero(t, w.scalar(`SELECT count(*) FROM ob_native_ungated_requests WHERE user_id=$1`, other))
+		require.Len(t, rows(claudeUser, 2), 2)
 	})
 
 	t.Run("counting tokens is passed on and costs nothing", func(t *testing.T) {

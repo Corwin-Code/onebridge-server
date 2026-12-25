@@ -25,6 +25,10 @@ type NativeAdmission struct {
 	// Paying reports whether the account has paid in more than was refunded.
 	Paying bool
 	Body   []byte
+	// Ungated marks an account whose requests the gate lets through whatever
+	// they ask for, and Refused is what the gate would have said to this one.
+	Ungated bool
+	Refused string
 }
 
 // NativeLimits are the limits an admission applies.
@@ -36,6 +40,8 @@ type NativeLimits struct {
 	// Counting marks a count_tokens request. It generates nothing and is not
 	// charged, so the body is handed on as it came.
 	Counting bool
+	// Gate is what the native path refuses.
+	Gate *Gate
 }
 
 // AdmitNative decides whether the native gateway serves a device key request.
@@ -43,9 +49,13 @@ type NativeLimits struct {
 // enrolled, the model has no native route, or the binding has a private route
 // for the model. An account below the minimum is refused.
 //
-// The body is checked by nativeGate, which refuses what the gateway cannot
+// The body is checked by the gate, which refuses what the gateway cannot
 // charge for and lets the rest through. The prepaid path keeps its own rules:
 // it accepts only the fields it can price from the size of the request.
+//
+// An account marked ungated is an internal one that tries features before the
+// gateway charges for them. The gate refuses it nothing, and what the gate
+// would have said is kept with the request.
 //
 // A paying account keeps the output limit its client asked for. On the
 // messages protocol an account that has never paid gets UnpaidOutput at most,
@@ -54,15 +64,20 @@ func (s *Store) AdmitNative(ctx context.Context, d DeviceIdentity, protocol stri
 	if (d.Tool != "claude_code" || protocol != "messages") && (d.Tool != "codex_cli" || protocol != "responses") {
 		return nil, nil
 	}
-	var enrolled bool
-	if e := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM ob_native_accounts WHERE user_id=$1)`, d.User).Scan(&enrolled); e != nil || !enrolled {
+	if limits.Gate == nil {
+		return nil, errors.New("clientbridge: the native path has no gate")
+	}
+	out := &NativeAdmission{}
+	if e := s.db.QueryRowContext(ctx, `SELECT ungated FROM ob_native_accounts WHERE user_id=$1`, d.User).Scan(&out.Ungated); e != nil {
+		if errors.Is(e, sql.ErrNoRows) {
+			return nil, nil
+		}
 		return nil, e
 	}
 	obj, e := decodeObject(raw)
 	if e != nil {
 		return nil, e
 	}
-	out := &NativeAdmission{}
 	if json.Unmarshal(obj["model"], &out.Model) != nil || out.Model == "" {
 		return nil, fault(422, "invalid_model")
 	}
@@ -104,8 +119,23 @@ func (s *Store) AdmitNative(ctx context.Context, d DeviceIdentity, protocol stri
 				return nil, e
 			}
 		}
-		if thinking, e = nativeGate(protocol, obj); e != nil {
+		if e = limits.Gate.check(protocol, obj); e == nil && protocol == "messages" {
+			thinking, e = thinkingBudget(obj["thinking"])
+		}
+		// An ungated account is refused only for a request that reads two
+		// ways, since what the gateway itself writes into the body would not
+		// hold for it. Whatever else the gate has against the request is kept
+		// for the record, and the supplier decides.
+		var refusal *Fault
+		if e != nil && (!out.Ungated || !errors.As(e, &refusal) || refusal.Reason == "ambiguous_request") {
 			return nil, e
+		}
+		if refusal != nil {
+			if out.Refused = refusal.Detail; out.Refused == "" {
+				out.Refused = refusal.Reason
+			}
+			// A budget that cannot be read counts as none.
+			thinking, _ = thinkingBudget(obj["thinking"])
 		}
 	}
 	// A debt on the paid balance counts against the grant: the next request is
@@ -218,4 +248,27 @@ func (s *Store) WalletBalance(ctx context.Context, user int64) (int64, error) {
 	var units int64
 	e := s.db.QueryRowContext(ctx, `SELECT available_paid+available_grant FROM ob_wallets WHERE user_id=$1`, user).Scan(&units)
 	return units, e
+}
+
+// UngatedRequest is one request of an ungated account as the supplier
+// answered it.
+type UngatedRequest struct {
+	User            int64
+	Protocol, Model string
+	// Refused is what the gate would have refused the request for, if anything.
+	Refused string
+	// Status is the status of the response, and Reported what the response
+	// said about its usage and about the tools the supplier ran.
+	Status   int
+	Reported []byte
+}
+
+// RecordUngated keeps a request of an ungated account. The wallet was charged
+// from the usage totals, which usage_logs holds. What is kept here shows what
+// those totals leave out, so that it can be priced before the feature is
+// opened to accounts that pay.
+func (s *Store) RecordUngated(ctx context.Context, r UngatedRequest) error {
+	_, e := s.db.ExecContext(ctx, `INSERT INTO ob_native_ungated_requests(user_id,protocol,model,refused,status,reported) VALUES ($1,$2,$3,NULLIF($4,''),$5,$6)`,
+		r.User, r.Protocol, r.Model, r.Refused, r.Status, r.Reported)
+	return e
 }

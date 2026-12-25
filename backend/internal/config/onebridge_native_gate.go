@@ -1,0 +1,152 @@
+package config
+
+import (
+	"fmt"
+	"regexp"
+
+	"github.com/spf13/viper"
+)
+
+// NativeGateConfig lists what the feature gate of the native path does with
+// the requests of each protocol. The native gateway charges from the token
+// totals the supplier reports, and the lists keep out what costs more than
+// those cover. An entry is taken out when the gateway has learned to charge
+// for it, and one is added when a supplier starts to charge for something new.
+type NativeGateConfig struct {
+	Messages  NativeGateRules `mapstructure:"messages"`
+	Responses NativeGateRules `mapstructure:"responses"`
+}
+
+// NativeGateRules are the lists of one protocol. A list in the configuration
+// replaces the default one whole.
+type NativeGateRules struct {
+	// Refuse names fields that are refused when a request sets them, each as a
+	// path of keys from the top of the request.
+	Refuse []string `mapstructure:"refuse"`
+	// Only names the values a field may hold, as path=value. A field that has
+	// an entry is refused when it holds a value without one.
+	Only []string `mapstructure:"only"`
+	// Tools are the tool types let through, and * lets every type through.
+	Tools []string `mapstructure:"tools"`
+	// ContextEdits are the context edits of a messages request let through.
+	ContextEdits []string `mapstructure:"context_edits"`
+}
+
+// DefaultNativeGate is the gate of a gateway that charges for tokens and for
+// nothing else. It follows the two APIs as documented on 2026-12-25 and has to
+// be read again when either adds a feature.
+func DefaultNativeGate() NativeGateConfig {
+	return NativeGateConfig{
+		Messages: NativeGateRules{
+			Refuse: []string{
+				// The code execution container, charged by the hour, and the
+				// files and skills loaded into it.
+				"container",
+				// The supplier connects to MCP servers and runs their tools.
+				"mcp_servers",
+				// A summary on demand. The whole request is a model call that
+				// the usage totals report as zero tokens, with the real count
+				// in usage.iterations.
+				"compaction",
+				// A refused request is run again on another model. The totals
+				// cover the attempt that answered, and the others are in
+				// usage.iterations. A client that asks for this on every
+				// request is refused every request: Claude Code 2.1.358 does
+				// not, and the entry goes when a version does and the
+				// iterations are charged.
+				"fallbacks",
+				// The conversation is kept at the supplier between requests.
+				"thread",
+				// Cache diagnostics keep a fingerprint of the request at the
+				// supplier, at a cost the documentation does not state.
+				"diagnostics",
+				// Moves the charge to another organization.
+				"billing_policy",
+			},
+			// Fast output is charged at twice the price, inference in a chosen
+			// region at 1.1 times, and the priority tier at its own.
+			Only: []string{"speed=standard", "inference_geo=global", "service_tier=auto", "service_tier=standard_only"},
+			// The tools Anthropic defines that run at the client, and the tool
+			// search, which runs at the supplier for the price of its tokens.
+			// The others run at the supplier: web search for a fee per search,
+			// code execution by the container hour, the advisor as a call to a
+			// second model.
+			Tools: []string{"bash", "text_editor", "computer", "computer_toolset", "browser_toolset", "memory", "wait",
+				"tool_search_tool_regex", "tool_search_tool_bm25"},
+			// These take content out before the model reads the conversation.
+			// Compaction has the supplier call a model for a summary.
+			ContextEdits: []string{"clear_tool_uses", "clear_thinking"},
+		},
+		Responses: NativeGateRules{
+			Refuse: []string{
+				// The conversation is kept at the supplier. Requests go out with
+				// store off, so there is nothing of the account's to refer to.
+				"previous_response_id", "conversation",
+				// A stored prompt is an object at the supplier too.
+				"prompt",
+				// The supplier summarizes the conversation with a model call of
+				// its own.
+				"context_management",
+				// A model call on the side that judges the request, at a cost
+				// the documentation does not state.
+				"moderation",
+				// A background response is fetched later, by a request this
+				// gateway does not serve, and its usage comes with that.
+				"background_options", "background",
+			},
+			// The other tiers have prices of their own.
+			Only: []string{"service_tier=auto", "service_tier=default"},
+			// The types that run at the client, and namespace, which groups
+			// them. The others are run by the supplier: web and file search,
+			// the code interpreter, image generation, remote MCP servers.
+			Tools: []string{"function", "custom", "namespace", "local_shell", "shell", "apply_patch", "tool_search",
+				"computer_use_preview", "computer"},
+		},
+	}
+}
+
+func setNativeGateDefaults() {
+	gate := DefaultNativeGate()
+	viper.SetDefault("onebridge.native_gate.messages.refuse", gate.Messages.Refuse)
+	viper.SetDefault("onebridge.native_gate.messages.only", gate.Messages.Only)
+	viper.SetDefault("onebridge.native_gate.messages.tools", gate.Messages.Tools)
+	viper.SetDefault("onebridge.native_gate.messages.context_edits", gate.Messages.ContextEdits)
+	viper.SetDefault("onebridge.native_gate.responses.refuse", gate.Responses.Refuse)
+	viper.SetDefault("onebridge.native_gate.responses.only", gate.Responses.Only)
+	viper.SetDefault("onebridge.native_gate.responses.tools", gate.Responses.Tools)
+	viper.SetDefault("onebridge.native_gate.responses.context_edits", []string{})
+}
+
+var (
+	nativeGatePath     = regexp.MustCompile(`^[a-z0-9_]+(\.[a-z0-9_]+)*$`)
+	nativeGateValue    = regexp.MustCompile(`^[a-z0-9_]+(\.[a-z0-9_]+)*=[A-Za-z0-9_.-]+$`)
+	nativeGateType     = regexp.MustCompile(`^(\*|[a-z0-9_]+)$`)
+	nativeGateSupplier = regexp.MustCompile(`^(shell|tool_search)@supplier$`)
+)
+
+// validate checks the form of every entry. An entry the gate could not read
+// would refuse nothing, and the operator who wrote it would not know.
+func (g NativeGateConfig) validate() error {
+	for protocol, rules := range map[string]NativeGateRules{"messages": g.Messages, "responses": g.Responses} {
+		for list, check := range map[string]struct {
+			entries []string
+			form    func(string) bool
+		}{
+			"refuse": {rules.Refuse, nativeGatePath.MatchString},
+			"only":   {rules.Only, nativeGateValue.MatchString},
+			"tools": {rules.Tools, func(entry string) bool {
+				return nativeGateType.MatchString(entry) || (protocol == "responses" && nativeGateSupplier.MatchString(entry))
+			}},
+			"context_edits": {rules.ContextEdits, func(entry string) bool {
+				return protocol == "messages" && nativeGateType.MatchString(entry)
+			}},
+		} {
+			for _, entry := range check.entries {
+				if !check.form(entry) {
+					return fmt.Errorf("onebridge.native_gate.%s.%s has an entry the gate cannot read: %q", protocol, list, entry)
+				}
+			}
+		}
+	}
+	return nil
+}

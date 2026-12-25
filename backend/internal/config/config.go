@@ -1798,6 +1798,9 @@ type OneBridgeConfig struct {
 	// messages request from an account that has never paid, so that the worst
 	// case of one request stays within what a trial grant covers.
 	NativeUnpaidOutputTokens int `mapstructure:"native_unpaid_output_tokens"`
+	// NativeGate lists what the native path refuses because the gateway has
+	// no way to charge for it.
+	NativeGate NativeGateConfig `mapstructure:"native_gate"`
 }
 
 type JWTConfig struct {
@@ -2281,6 +2284,7 @@ func setDefaults() {
 	viper.SetDefault("onebridge.native_concurrency", 10)
 	viper.SetDefault("onebridge.native_unpaid_concurrency", 2)
 	viper.SetDefault("onebridge.native_unpaid_output_tokens", 16000)
+	setNativeGateDefaults()
 	viper.SetDefault("billing.user_platform_quota_cache_ttl_seconds", 86400)
 	viper.SetDefault("billing.user_platform_quota_sentinel_ttl_seconds", 3600)
 	viper.SetDefault("billing.inflight_reservation.enabled", true)
@@ -3300,6 +3304,11 @@ func (c *Config) Validate() error {
 	// of a few tokens ends every reply before it says anything.
 	if c.OneBridge.NativeBilling && c.OneBridge.NativeUnpaidOutputTokens < 1024 {
 		return fmt.Errorf("onebridge.native_unpaid_output_tokens must be at least 1024")
+	}
+	if c.OneBridge.NativeBilling {
+		if err := c.OneBridge.NativeGate.validate(); err != nil {
+			return err
+		}
 	}
 	// The native path charges after the response, from a usage record task.
 	// Any policy but sync discards tasks when the queue is full, and a
