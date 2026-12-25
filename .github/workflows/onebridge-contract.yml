@@ -98,4 +98,4 @@ jobs:
         run: |
           go test -count=1 -race -tags=integration ./internal/clientbridge/...
           go test -count=1 -race -tags=integration ./internal/handler -run '^(TestManagedGatewayFinalSend|TestPrivateMeteredTools|TestWorkBuddyStreamingToolAndReceipt|TestModelCatalog.*|TestRefundChannelOutcomes)$'
-          go test -count=1 -tags=integration ./internal/repository -run '^TestOneBridge(FullMigrations|SlidingSession)$'
+          go test -count=1 -tags=integration ./internal/repository -run '^TestOneBridge(FullMigrations|SlidingSession|WalletUsage_.*)$'
