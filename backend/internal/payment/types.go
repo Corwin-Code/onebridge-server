@@ -214,6 +214,10 @@ type RefundResponse struct {
 	OriginalTrade string
 	RefundID      string
 	Status        string // "success", "pending", "failed"
+	// Closed is the channel's own word that it will do nothing more for this
+	// refund request: unless the refund has been paid out already, it never
+	// will be. A failed status alone does not say so.
+	Closed bool
 }
 
 // InstanceSelection holds the selected provider instance and its decrypted config.
