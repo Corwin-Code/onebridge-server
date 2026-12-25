@@ -1,0 +1,128 @@
+package handler
+
+import (
+	"context"
+	"math"
+
+	"github.com/Wei-Shaw/sub2api/internal/clientbridge"
+	"github.com/Wei-Shaw/sub2api/internal/config"
+	"github.com/Wei-Shaw/sub2api/internal/domain"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/requestmodel"
+	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
+	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/gin-gonic/gin"
+	"github.com/tidwall/gjson"
+)
+
+const managedNativeKey = "onebridge_native"
+
+// ManagedNative reports whether ManagedGateway handed the request to the native
+// gateway with the device's identity in place, so key authentication is skipped.
+func ManagedNative(c *gin.Context) bool {
+	return c.GetBool(managedNativeKey)
+}
+
+// nativeBilling serves device keys through the native gateway. It is nil while
+// onebridge.native_billing is off, and then every request keeps the prepaid path.
+type nativeBilling struct {
+	minimum     int64 // wallet units
+	concurrency int
+	group       func(context.Context, int64) (*service.Group, error)
+	// ceiling estimates the most a request can cost on the given key.
+	ceiling func(context.Context, *service.APIKey, service.InflightEstimateRequest) (float64, bool)
+}
+
+func newNativeBilling(cfg config.OneBridgeConfig, gateway *service.GatewayService, openai *service.OpenAIGatewayService) *nativeBilling {
+	if !cfg.NativeBilling {
+		return nil
+	}
+	return &nativeBilling{
+		minimum:     int64(math.Round(cfg.NativeMinimumBalance * float64(clientbridge.UnitsPerYuan))),
+		concurrency: cfg.NativeConcurrency,
+		group:       gateway.ResolveGroupByID,
+		ceiling: func(ctx context.Context, key *service.APIKey, req service.InflightEstimateRequest) (float64, bool) {
+			// The same split the routes make when they pick a handler.
+			if domain.UsesOpenAIGateway(key.Group.Platform) {
+				return openai.EstimateRequestCeiling(ctx, key, req)
+			}
+			return gateway.EstimateRequestCeiling(ctx, key, req)
+		},
+	}
+}
+
+func walletYuan(units int64) float64 {
+	return float64(units) / float64(clientbridge.UnitsPerYuan)
+}
+
+// admit hands a device key request to the native gateway when the account and
+// the model are enrolled. It reports false, with the request untouched, when
+// the request stays on the prepaid path.
+//
+// The native handlers find the same things in the request that key
+// authentication leaves there: an APIKey with its user and group. The key is
+// built here for one request. Its group is the retail group of the model, so
+// one device reaches every enrolled model, and its user carries only what the
+// gateway reads; the account's money is in the wallet, read through the context.
+func (n *nativeBilling) admit(c *gin.Context, store *clientbridge.Store, d clientbridge.DeviceIdentity, protocol string, raw []byte) (bool, error) {
+	if n == nil {
+		return false, nil
+	}
+	ctx := c.Request.Context()
+	admission, err := store.AdmitNative(ctx, d, protocol, raw, n.minimum)
+	if err != nil || admission == nil {
+		return false, err
+	}
+	group, err := n.group(ctx, admission.GroupID)
+	if err != nil {
+		return false, err
+	}
+	if !service.IsGroupContextValid(group) {
+		return false, &clientbridge.Fault{Status: 503, Reason: "route_unavailable"}
+	}
+	user := &service.User{
+		ID:          d.User,
+		Role:        service.RoleUser,
+		Status:      service.StatusActive,
+		Concurrency: n.concurrency,
+		Balance:     walletYuan(admission.Balance),
+		// The gateway mails its own low-balance notice from this flag. OneBridge
+		// sends the wallet's notice itself, so the gateway's stays off.
+		BalanceNotifyEnabled: false,
+	}
+	key := &service.APIKey{
+		ID:      admission.KeyID,
+		UserID:  d.User,
+		Name:    "OneBridge " + d.Tool,
+		Status:  service.StatusActive,
+		GroupID: &group.ID,
+		Group:   group,
+		User:    user,
+	}
+	field := "max_tokens"
+	if protocol == "responses" {
+		field = "max_output_tokens"
+	}
+	ceiling, priced := n.ceiling(ctx, key, service.InflightEstimateRequest{
+		Model:     admission.Model,
+		BodyBytes: len(admission.Body),
+		MaxTokens: int(gjson.GetBytes(admission.Body, field).Int()),
+	})
+	// A model the gateway cannot price would be served and then charged
+	// nothing. That is a fault in the route, whoever is asking.
+	if !priced {
+		return false, &clientbridge.Fault{Status: 503, Reason: "route_unavailable"}
+	}
+	// An account that has never paid can lose nothing by running up a debt, so
+	// it may only start a request whose worst case its balance covers.
+	if !admission.Paying && ceiling > user.Balance {
+		return false, &clientbridge.Fault{Status: 402, Reason: "insufficient_budget"}
+	}
+	c.Request = c.Request.WithContext(service.WithOneBridgeWallet(ctx, d.User, func(ctx context.Context) (float64, error) {
+		units, err := store.WalletBalance(ctx, d.User)
+		return walletYuan(units), err
+	}))
+	requestmodel.ResetRequestBody(c.Request, admission.Body)
+	middleware.AdmitManagedAPIKey(c, key)
+	c.Set(managedNativeKey, true)
+	return true, nil
+}

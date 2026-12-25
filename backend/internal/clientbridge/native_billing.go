@@ -1,0 +1,158 @@
+package clientbridge
+
+import (
+	"context"
+	"crypto/rand"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+
+	"github.com/tidwall/sjson"
+)
+
+// NativeAdmission is a device key request that the native gateway serves. It
+// is priced from the usage the supplier reports and charged to the wallet after
+// the response, so nothing is held for it here.
+type NativeAdmission struct {
+	Model   string
+	GroupID int64
+	// KeyID is the api_keys row usage is attributed to. It is not a credential.
+	KeyID int64
+	// Balance is what the account can spend now, in wallet units.
+	Balance int64
+	// Paying reports whether the account has paid in more than was refunded.
+	Paying bool
+	Body   []byte
+}
+
+// AdmitNative decides whether the native gateway serves a device key request.
+// It returns nil when the request stays on the prepaid path: the account is not
+// enrolled, the model has no native route, or the binding has a private route
+// for the model. An account below minimum units is refused.
+//
+// The request is checked by the same rules as the prepaid path, so moving an
+// account between the two does not change what it may send.
+func (s *Store) AdmitNative(ctx context.Context, d DeviceIdentity, protocol string, raw []byte, minimum int64) (*NativeAdmission, error) {
+	if (d.Tool != "claude_code" || protocol != "messages") && (d.Tool != "codex_cli" || protocol != "responses") {
+		return nil, nil
+	}
+	var enrolled bool
+	if e := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM ob_native_accounts WHERE user_id=$1)`, d.User).Scan(&enrolled); e != nil || !enrolled {
+		return nil, e
+	}
+	obj, e := decodeObject(raw)
+	if e != nil {
+		return nil, e
+	}
+	out := &NativeAdmission{}
+	if json.Unmarshal(obj["model"], &out.Model) != nil || out.Model == "" {
+		return nil, fault(422, "invalid_model")
+	}
+	var stream bool
+	if v := obj["stream"]; v != nil && json.Unmarshal(v, &stream) != nil {
+		return nil, fault(422, "invalid_request")
+	}
+	if out.Body, e = consumeClientMetadata(protocol, obj, raw); e != nil {
+		return nil, e
+	}
+	if _, _, _, e = validateInputs(protocol, obj); e != nil {
+		return nil, e
+	}
+
+	var paid, grant int64
+	var key sql.NullInt64
+	// The catalog says which tools a model is offered to. Its protocol column
+	// is a label for display and names both protocols for a model offered to
+	// both tools, so it decides nothing here.
+	//
+	// A private route belongs to one binding and keeps its own budget, so a
+	// binding that has one for this model is left on the prepaid path.
+	e = s.db.QueryRowContext(ctx, `SELECT n.group_id,w.available_paid,w.available_grant,b.api_key_id,
+      (SELECT COALESCE(sum(o.amount_fen),0) FROM ob_topup_orders o WHERE o.user_id=$1 AND o.state IN ('credited','partially_refunded','refunded'))
+      > (SELECT COALESCE(sum(f.amount_fen),0) FROM ob_refunds f JOIN ob_topup_orders o ON o.id=f.order_id WHERE o.user_id=$1 AND f.state<>'failed')
+      FROM ob_native_routes n JOIN public_pricing_catalog c ON c.model_id=n.model_id AND c.status='published'
+      JOIN groups g ON g.id=n.group_id JOIN ob_wallets w ON w.user_id=$1 JOIN ob_device_bindings b ON b.id=$5 AND b.user_id=$1
+      WHERE n.model_id=$2 AND $4=ANY(c.tools) AND g.status='active' AND g.deleted_at IS NULL AND g.subscription_type='standard'
+      AND NOT EXISTS(SELECT 1 FROM ob_tariff_versions t JOIN ob_effective_routes r ON r.tariff_version=t.version
+        WHERE t.model=$2 AND t.protocol=$3 AND t.tool=$4 AND r.enabled AND t.effective_at<=now() AND t.rules->>'pilot_binding'=b.id::text)`,
+		d.User, out.Model, protocol, d.Tool, d.ID).Scan(&out.GroupID, &paid, &grant, &key, &out.Paying)
+	if errors.Is(e, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if e != nil {
+		return nil, e
+	}
+	// A debt on the paid balance counts against the grant: the next request is
+	// refused until a top-up brings the sum back over the minimum.
+	out.Balance = paid + grant
+	if out.Balance < minimum {
+		return nil, fault(402, "insufficient_budget")
+	}
+	// Stored responses keep customer content at the supplier and can be
+	// referenced as input by a later request.
+	if protocol == "responses" {
+		if out.Body, e = sjson.SetBytes(out.Body, "store", false); e != nil {
+			return nil, e
+		}
+	}
+	if out.KeyID = key.Int64; !key.Valid {
+		if out.KeyID, e = s.nativeKey(ctx, d); e != nil {
+			return nil, e
+		}
+	}
+	// The device list shows when a binding was last used. The prepaid path
+	// reads that from its holds, and this path has none. Losing the update
+	// costs a stale timestamp, so it does not fail the request.
+	_, _ = s.db.ExecContext(ctx, `UPDATE ob_device_bindings SET last_used_at=now() WHERE id=$1 AND (last_used_at IS NULL OR last_used_at<now()-interval '1 minute')`, d.ID)
+	return out, nil
+}
+
+// nativeKey returns the api_keys row of a device binding, creating it on the
+// binding's first native request. The native gateway records usage against an
+// api_keys row and deduplicates charges by it, so each binding needs its own.
+// The row cannot be used to sign in: it is disabled, and its secret is random
+// and kept nowhere else.
+func (s *Store) nativeKey(ctx context.Context, d DeviceIdentity) (id int64, err error) {
+	err = s.transaction(ctx, func(tx *sql.Tx) error {
+		var existing sql.NullInt64
+		// A console key serves every tool, so the row is named after the
+		// binding and not after the tool of its first request.
+		var tool string
+		// The binding row serializes the first requests of one device.
+		e := tx.QueryRowContext(ctx, `SELECT api_key_id,tool FROM ob_device_bindings WHERE id=$1 AND user_id=$2 AND state='active' FOR UPDATE`, d.ID, d.User).Scan(&existing, &tool)
+		if errors.Is(e, sql.ErrNoRows) {
+			return fault(403, "invalid_device_key")
+		}
+		if e != nil || existing.Valid {
+			id = existing.Int64
+			return e
+		}
+		secret := make([]byte, 24)
+		if _, e = rand.Read(secret); e != nil {
+			return e
+		}
+		// Accounts with a wallet cannot create gateway keys. This flag lasts
+		// for the transaction and lets OneBridge write this one row.
+		if _, e = tx.ExecContext(ctx, `SELECT set_config('onebridge.managed_key','on',true)`); e != nil {
+			return e
+		}
+		e = tx.QueryRowContext(ctx, `INSERT INTO api_keys(user_id,key,name,status) VALUES ($1,$2,$3,'disabled') RETURNING id`,
+			d.User, "ob-managed-"+hex.EncodeToString(secret), "OneBridge "+tool).Scan(&id)
+		if e != nil {
+			return e
+		}
+		_, e = tx.ExecContext(ctx, `UPDATE ob_device_bindings SET api_key_id=$1 WHERE id=$2`, id, d.ID)
+		return e
+	})
+	return id, err
+}
+
+// WalletBalance returns what an account can spend now, in wallet units. The
+// native gateway reads it for every admission decision: a wallet changes with
+// each charge, top-up and refund, and none of those refresh a cache.
+func (s *Store) WalletBalance(ctx context.Context, user int64) (int64, error) {
+	var units int64
+	e := s.db.QueryRowContext(ctx, `SELECT available_paid+available_grant FROM ob_wallets WHERE user_id=$1`, user).Scan(&units)
+	return units, e
+}

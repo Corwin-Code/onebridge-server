@@ -94,7 +94,13 @@ func (h *ClientBridgeHandler) ManagedGateway(c *gin.Context) {
 	if !managed {
 		return
 	}
-	c.Abort()
+	// The request ends here unless it is handed to the native gateway.
+	native := false
+	defer func() {
+		if !native {
+			c.Abort()
+		}
+	}()
 	path := c.Request.URL.Path
 	protocol := ""
 	switch path {
@@ -136,6 +142,13 @@ func (h *ClientBridgeHandler) ManagedGateway(c *gin.Context) {
 	raw, err := readBounded(c.Request.Body, h.maxBody)
 	if err != nil {
 		bridgeNativeError(c, &clientbridge.Fault{Status: 413, Reason: "request_too_large"})
+		return
+	}
+	if native, err = h.native.admit(c, h.store, identity, protocol, raw); native || err != nil {
+		if err != nil {
+			native = false
+			bridgeNativeError(c, err)
+		}
 		return
 	}
 	var stream *apicompat.ResponsesEventToChatState

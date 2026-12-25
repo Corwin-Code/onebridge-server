@@ -33,7 +33,8 @@ func RegisterGatewayRoutes(
 		legacy := apiKeyAuth
 		apiKeyAuth = func(c *gin.Context) {
 			h.ClientBridge.ManagedGateway(c)
-			if !c.IsAborted() {
+			// A device key handed to the native gateway is already authenticated.
+			if !c.IsAborted() && !handler.ManagedNative(c) {
 				legacy(c)
 			}
 		}
