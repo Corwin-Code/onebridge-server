@@ -7,16 +7,74 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"net/url"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"entgo.io/ent/dialect"
+	entsql "entgo.io/ent/dialect/sql"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
 	"github.com/stretchr/testify/require"
 
+	dbent "github.com/Wei-Shaw/sub2api/ent"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 )
+
+// The wallet tests run in a database of their own on the suite's PostgreSQL.
+// A wallet holds its user row with ON DELETE RESTRICT and the ledger refuses
+// every delete, so an account these tests left in the shared database could
+// never be removed again, and the suites that start by emptying the users
+// table would find it there.
+var walletUsage struct {
+	once   sync.Once
+	db     *sql.DB
+	client *dbent.Client
+	err    error
+}
+
+func openWalletUsageDatabase() (*sql.DB, error) {
+	name := "obwalletusage_" + strings.ReplaceAll(uuid.NewString(), "-", "")
+	if _, err := integrationDB.Exec("CREATE DATABASE " + name); err != nil {
+		return nil, err
+	}
+	dsn, err := url.Parse(integrationDSN)
+	if err != nil {
+		return nil, err
+	}
+	dsn.Path = "/" + name
+	db, err := sql.Open("postgres", dsn.String())
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	if err := ApplyMigrations(ctx, db); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	return db, nil
+}
+
+func walletUsageDB(t *testing.T) *sql.DB {
+	t.Helper()
+	walletUsage.once.Do(func() {
+		walletUsage.db, walletUsage.err = openWalletUsageDatabase()
+		if walletUsage.err == nil {
+			walletUsage.client = dbent.NewClient(dbent.Driver(entsql.OpenDB(dialect.Postgres, walletUsage.db)))
+		}
+	})
+	require.NoError(t, walletUsage.err, "open the wallet test database")
+	return walletUsage.db
+}
+
+func walletUsageClient(t *testing.T) *dbent.Client {
+	t.Helper()
+	walletUsageDB(t)
+	return walletUsage.client
+}
 
 // walletUsageFixture is an account that pays for native gateway usage from its
 // OneBridge wallet. The key is created before the wallet, as a device key is in
@@ -27,7 +85,7 @@ type walletUsageFixture struct {
 
 func newWalletUsageFixture(t *testing.T, paidUnits, grantUnits int64) walletUsageFixture {
 	t.Helper()
-	client := testEntClient(t)
+	client := walletUsageClient(t)
 	user := mustCreateUser(t, client, &service.User{
 		Email:        fmt.Sprintf("ob-wallet-usage-%s@example.com", uuid.NewString()),
 		PasswordHash: "hash",
@@ -41,9 +99,9 @@ func newWalletUsageFixture(t *testing.T, paidUnits, grantUnits int64) walletUsag
 		Name: "ob-wallet-usage-" + uuid.NewString(),
 		Type: service.AccountTypeAPIKey,
 	})
-	_, err := integrationDB.Exec(`INSERT INTO ob_wallets (user_id) VALUES ($1)`, user.ID)
+	_, err := walletUsageDB(t).Exec(`INSERT INTO ob_wallets (user_id) VALUES ($1)`, user.ID)
 	require.NoError(t, err)
-	_, err = integrationDB.Exec(`INSERT INTO ob_wallet_entries (user_id, operation_id, kind, available_paid_delta, available_grant_delta)
+	_, err = walletUsageDB(t).Exec(`INSERT INTO ob_wallet_entries (user_id, operation_id, kind, available_paid_delta, available_grant_delta)
 		VALUES ($1, 'fixture', 'topup', $2, $3)`, user.ID, paidUnits, grantUnits)
 	require.NoError(t, err)
 	return walletUsageFixture{userID: user.ID, keyID: key.ID, accountID: account.ID}
@@ -70,11 +128,11 @@ type walletUsageState struct {
 func (f walletUsageFixture) state(t *testing.T) walletUsageState {
 	t.Helper()
 	var s walletUsageState
-	require.NoError(t, integrationDB.QueryRow(`SELECT available_paid, available_grant, held_paid, held_grant FROM ob_wallets WHERE user_id = $1`, f.userID).
+	require.NoError(t, walletUsageDB(t).QueryRow(`SELECT available_paid, available_grant, held_paid, held_grant FROM ob_wallets WHERE user_id = $1`, f.userID).
 		Scan(&s.paid, &s.grant, &s.heldPaid, &s.heldGrant))
-	require.NoError(t, integrationDB.QueryRow(`SELECT count(*), coalesce(sum(available_paid_delta), 0), coalesce(sum(available_grant_delta), 0)
+	require.NoError(t, walletUsageDB(t).QueryRow(`SELECT count(*), coalesce(sum(available_paid_delta), 0), coalesce(sum(available_grant_delta), 0)
 		FROM ob_wallet_entries WHERE user_id = $1 AND kind = 'usage'`, f.userID).Scan(&s.usageEntries, &s.usagePaid, &s.usageGrant))
-	require.NoError(t, integrationDB.QueryRow(`SELECT balance::text FROM users WHERE id = $1`, f.userID).Scan(&s.legacyBalance))
+	require.NoError(t, walletUsageDB(t).QueryRow(`SELECT balance::text FROM users WHERE id = $1`, f.userID).Scan(&s.legacyBalance))
 	return s
 }
 
@@ -90,7 +148,7 @@ func requireSQLState(t *testing.T, err error, code string) {
 // paid balance. users.balance is never touched for a wallet account.
 func TestOneBridgeWalletUsage_GrantFirstThenPaidThenDebt(t *testing.T) {
 	ctx := context.Background()
-	repo := NewUsageBillingRepository(testEntClient(t), integrationDB)
+	repo := NewUsageBillingRepository(walletUsageClient(t), walletUsageDB(t))
 	f := newWalletUsageFixture(t, 200_000_000, 50_000_000) // ¥2.00 paid, ¥0.50 grant
 
 	steps := []struct {
@@ -132,7 +190,7 @@ func TestOneBridgeWalletUsage_GrantFirstThenPaidThenDebt(t *testing.T) {
 	}
 
 	// A top-up fills the debt before anything becomes spendable.
-	_, err := integrationDB.Exec(`INSERT INTO ob_wallet_entries (user_id, operation_id, kind, available_paid_delta) VALUES ($1, 'refill', 'topup', $2)`,
+	_, err := walletUsageDB(t).Exec(`INSERT INTO ob_wallet_entries (user_id, operation_id, kind, available_paid_delta) VALUES ($1, 'refill', 'topup', $2)`,
 		f.userID, int64(1_234_800_000_000))
 	require.NoError(t, err)
 	require.Equal(t, int64(68_743_209), f.state(t).paid)
@@ -142,7 +200,7 @@ func TestOneBridgeWalletUsage_GrantFirstThenPaidThenDebt(t *testing.T) {
 // command or inside a batch.
 func TestOneBridgeWalletUsage_Deduplicates(t *testing.T) {
 	ctx := context.Background()
-	repo := NewUsageBillingRepository(testEntClient(t), integrationDB)
+	repo := NewUsageBillingRepository(walletUsageClient(t), walletUsageDB(t))
 	f := newWalletUsageFixture(t, 100_000_000, 0)
 
 	first, err := repo.Apply(ctx, f.command("dedup", 0.25))
@@ -166,7 +224,7 @@ func TestOneBridgeWalletUsage_Deduplicates(t *testing.T) {
 
 	// The ledger refuses a second entry for the same request on its own, so a
 	// lost dedup record cannot turn a retry into a second charge.
-	_, err = integrationDB.Exec(`DELETE FROM usage_billing_dedup WHERE api_key_id = $1`, f.keyID)
+	_, err = walletUsageDB(t).Exec(`DELETE FROM usage_billing_dedup WHERE api_key_id = $1`, f.keyID)
 	require.NoError(t, err)
 	_, err = repo.Apply(ctx, f.command("dedup", 0.25))
 	requireSQLState(t, err, "23505")
@@ -184,7 +242,7 @@ func TestOneBridgeWalletUsage_Deduplicates(t *testing.T) {
 // the same commands applied one at a time would.
 func TestOneBridgeWalletUsage_BatchMatchesSequential(t *testing.T) {
 	ctx := context.Background()
-	repo := NewUsageBillingRepository(testEntClient(t), integrationDB)
+	repo := NewUsageBillingRepository(walletUsageClient(t), walletUsageDB(t))
 	batch, ok := repo.(service.UsageBillingBatchRepository)
 	require.True(t, ok)
 	costs := []float64{0.2, 0.45, 0, 0.6, 0.00000003, 1.5, 0.05}
@@ -226,7 +284,7 @@ func TestOneBridgeWalletUsage_BatchMatchesSequential(t *testing.T) {
 func TestOneBridgeWalletUsage_Concurrent(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	repo := NewUsageBillingRepository(testEntClient(t), integrationDB)
+	repo := NewUsageBillingRepository(walletUsageClient(t), walletUsageDB(t))
 	batch, ok := repo.(service.UsageBillingBatchRepository)
 	require.True(t, ok)
 	f := newWalletUsageFixture(t, 100_000_000, 30_000_000)
@@ -270,7 +328,7 @@ func TestOneBridgeWalletUsage_Concurrent(t *testing.T) {
 func TestOneBridgeWalletUsage_LedgerRules(t *testing.T) {
 	f := newWalletUsageFixture(t, 100_000_000, 10_000_000)
 	insert := func(kind string, paid, grant, heldPaid, heldGrant int64) error {
-		_, err := integrationDB.Exec(`INSERT INTO ob_wallet_entries
+		_, err := walletUsageDB(t).Exec(`INSERT INTO ob_wallet_entries
 			(user_id, operation_id, kind, available_paid_delta, available_grant_delta, held_paid_delta, held_grant_delta)
 			VALUES ($1, $2, $3, $4, $5, $6, $7)`, f.userID, uuid.NewString(), kind, paid, grant, heldPaid, heldGrant)
 		return err
@@ -305,7 +363,7 @@ func TestOneBridgeWalletUsage_ManagedKeyTrigger(t *testing.T) {
 	f := newWalletUsageFixture(t, 0, 0)
 	const insertKey = `INSERT INTO api_keys (user_id, key, name, status) VALUES ($1, $2, 'device', 'disabled') RETURNING id`
 
-	conn, err := integrationDB.Conn(ctx)
+	conn, err := walletUsageDB(t).Conn(ctx)
 	require.NoError(t, err)
 	defer func() { _ = conn.Close() }()
 
@@ -331,7 +389,7 @@ func TestOneBridgeWalletUsage_ManagedKeyTrigger(t *testing.T) {
 	requireSQLState(t, conn.QueryRowContext(ctx, insertKey, f.userID, "sk-"+uuid.NewString()).Scan(&id), "55000")
 
 	// Accounts without a wallet are not affected either way.
-	other := mustCreateUser(t, testEntClient(t), &service.User{Email: fmt.Sprintf("ob-plain-%s@example.com", uuid.NewString()), PasswordHash: "hash"})
+	other := mustCreateUser(t, walletUsageClient(t), &service.User{Email: fmt.Sprintf("ob-plain-%s@example.com", uuid.NewString()), PasswordHash: "hash"})
 	require.NoError(t, conn.QueryRowContext(ctx, insertKey, other.ID, "sk-"+uuid.NewString()).Scan(&id))
 }
 
@@ -339,8 +397,8 @@ func TestOneBridgeWalletUsage_ManagedKeyTrigger(t *testing.T) {
 // ledger entry is written for it.
 func TestOneBridgeWalletUsage_LeavesOtherAccountsAlone(t *testing.T) {
 	ctx := context.Background()
-	client := testEntClient(t)
-	repo := NewUsageBillingRepository(client, integrationDB)
+	client := walletUsageClient(t)
+	repo := NewUsageBillingRepository(client, walletUsageDB(t))
 	user := mustCreateUser(t, client, &service.User{Email: fmt.Sprintf("ob-plain-%s@example.com", uuid.NewString()), PasswordHash: "hash", Balance: 3})
 	key := mustCreateApiKey(t, client, &service.APIKey{UserID: user.ID, Key: "sk-ob-plain-" + uuid.NewString(), Name: "plain"})
 	account := mustCreateAccount(t, client, &service.Account{Name: "ob-plain-" + uuid.NewString(), Type: service.AccountTypeAPIKey})
@@ -357,10 +415,10 @@ func TestOneBridgeWalletUsage_LeavesOtherAccountsAlone(t *testing.T) {
 
 	var balance string
 	var entries int
-	require.NoError(t, integrationDB.QueryRow(`SELECT balance::text FROM users WHERE id = $1`, user.ID).Scan(&balance))
+	require.NoError(t, walletUsageDB(t).QueryRow(`SELECT balance::text FROM users WHERE id = $1`, user.ID).Scan(&balance))
 	require.Equal(t, "1.25000000", balance)
-	err = integrationDB.QueryRow(`SELECT count(*) FROM ob_wallet_entries WHERE user_id = $1`, user.ID).Scan(&entries)
+	err = walletUsageDB(t).QueryRow(`SELECT count(*) FROM ob_wallet_entries WHERE user_id = $1`, user.ID).Scan(&entries)
 	require.NoError(t, err)
 	require.Zero(t, entries)
-	require.ErrorIs(t, integrationDB.QueryRow(`SELECT 1 FROM ob_wallets WHERE user_id = $1`, user.ID).Scan(&entries), sql.ErrNoRows)
+	require.ErrorIs(t, walletUsageDB(t).QueryRow(`SELECT 1 FROM ob_wallets WHERE user_id = $1`, user.ID).Scan(&entries), sql.ErrNoRows)
 }
