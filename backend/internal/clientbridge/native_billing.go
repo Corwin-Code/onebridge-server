@@ -31,8 +31,11 @@ type NativeAdmission struct {
 // enrolled, the model has no native route, or the binding has a private route
 // for the model. An account below minimum units is refused.
 //
-// The request is checked by the same rules as the prepaid path, so moving an
-// account between the two does not change what it may send.
+// The request body is checked by the rules of the prepaid path: the same
+// fields, tools and content types are accepted and refused. What the prepaid
+// path does beyond that is not done here: it does not require an output limit
+// or write one, and it does not check anthropic-version or the anthropic-beta
+// names, which the native gateway handles as it does for any key.
 func (s *Store) AdmitNative(ctx context.Context, d DeviceIdentity, protocol string, raw []byte, minimum int64) (*NativeAdmission, error) {
 	if (d.Tool != "claude_code" || protocol != "messages") && (d.Tool != "codex_cli" || protocol != "responses") {
 		return nil, nil
@@ -119,8 +122,19 @@ func (s *Store) nativeKey(ctx context.Context, d DeviceIdentity) (id int64, err 
 		// A console key serves every tool, so the row is named after the
 		// binding and not after the tool of its first request.
 		var tool string
+		// The new row refers to the account, so inserting it takes a key
+		// share lock there. Revoke and rotate lock the account and then the
+		// binding. Taking the account first keeps the two in the same order.
+		var account int64
+		e := tx.QueryRowContext(ctx, `SELECT id FROM users WHERE id=$1 FOR KEY SHARE`, d.User).Scan(&account)
+		if errors.Is(e, sql.ErrNoRows) {
+			return fault(403, "invalid_device_key")
+		}
+		if e != nil {
+			return e
+		}
 		// The binding row serializes the first requests of one device.
-		e := tx.QueryRowContext(ctx, `SELECT api_key_id,tool FROM ob_device_bindings WHERE id=$1 AND user_id=$2 AND state='active' FOR UPDATE`, d.ID, d.User).Scan(&existing, &tool)
+		e = tx.QueryRowContext(ctx, `SELECT api_key_id,tool FROM ob_device_bindings WHERE id=$1 AND user_id=$2 AND state='active' FOR UPDATE`, d.ID, d.User).Scan(&existing, &tool)
 		if errors.Is(e, sql.ErrNoRows) {
 			return fault(403, "invalid_device_key")
 		}

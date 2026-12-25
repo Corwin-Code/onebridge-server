@@ -3287,6 +3287,16 @@ func (c *Config) Validate() error {
 	if c.OneBridge.NativeBilling && !strings.EqualFold(strings.TrimSpace(c.Gateway.UsageRecord.OverflowPolicy), UsageRecordOverflowPolicySync) {
 		return fmt.Errorf("onebridge.native_billing requires gateway.usage_record.overflow_policy to be %s", UsageRecordOverflowPolicySync)
 	}
+	// Simple mode skips billing altogether, and the native path has no other
+	// way to charge.
+	if c.OneBridge.NativeBilling && NormalizeRunMode(c.RunMode) == RunModeSimple {
+		return fmt.Errorf("onebridge.native_billing requires run_mode to be %s", RunModeStandard)
+	}
+	// With several requests in flight, the reservation is all that keeps their
+	// sum within the balance.
+	if c.OneBridge.NativeBilling && !c.Billing.InflightReservation.Enabled {
+		return fmt.Errorf("onebridge.native_billing requires billing.inflight_reservation.enabled")
+	}
 	if c.Billing.InflightReservation.TTLSeconds < 0 || c.Billing.InflightReservation.DefaultMaxTokens < 0 ||
 		c.Billing.InflightReservation.MaxOutputTokens < 0 || c.Billing.InflightReservation.MaxInputTokens < 0 ||
 		c.Billing.InflightReservation.MaxReservationUSD < 0 {

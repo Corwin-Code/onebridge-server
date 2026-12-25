@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/lib/pq"
 	"github.com/shopspring/decimal"
 
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -29,7 +30,7 @@ func oneBridgeUsageOperation(cmd *service.UsageBillingCommand) string {
 func oneBridgeUsageUnits(cost float64) (int64, error) {
 	units := usageBillingAmount(cost).Shift(oneBridgeWalletScale).Round(0)
 	if !units.IsPositive() || !units.BigInt().IsInt64() {
-		return 0, fmt.Errorf("onebridge wallet: usage cost %v is not a chargeable amount", cost)
+		return 0, fmt.Errorf("%w: onebridge wallet: usage cost %v is not a chargeable amount", service.ErrUsageBillingRejected, cost)
 	}
 	return units.IntPart(), nil
 }
@@ -59,6 +60,12 @@ func debitOneBridgeWallet(ctx context.Context, tx *sql.Tx, userID int64, cmds []
 			INSERT INTO ob_wallet_entries (user_id, operation_id, kind, available_paid_delta, available_grant_delta)
 			VALUES ($1, $2, 'usage', $3, $4)
 		`, userID, oneBridgeUsageOperation(cmds[i]), -fromPaid, -fromGrant); err != nil {
+			// An integrity violation (the entry is already in the ledger, the
+			// account is gone, a check refuses the amounts) repeats on a retry.
+			var refused *pq.Error
+			if errors.As(err, &refused) && refused.Code.Class() == "23" {
+				err = fmt.Errorf("%w: %w", service.ErrUsageBillingRejected, err)
+			}
 			return true, err
 		}
 		sufficient := fromPaid <= max(paid, 0)

@@ -77,3 +77,26 @@ func TestLoadOneBridgeNativeBillingNeedsEveryUsageRecord(t *testing.T) {
 	_, err := Load()
 	require.NoError(t, err)
 }
+
+// Simple mode never bills, and without the reservation nothing bounds what
+// requests in flight together may cost. Neither goes with the native path.
+func TestLoadOneBridgeNativeBillingNeedsBilling(t *testing.T) {
+	for name, tc := range map[string]struct{ key, value, message string }{
+		"simple mode":    {"RUN_MODE", "simple", "run_mode"},
+		"no reservation": {"BILLING_INFLIGHT_RESERVATION_ENABLED", "false", "billing.inflight_reservation.enabled"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			resetViperWithJWTSecret(t)
+			t.Setenv(tc.key, tc.value)
+			t.Setenv("ONEBRIDGE_NATIVE_BILLING", "true")
+			_, err := Load()
+			require.ErrorContains(t, err, tc.message)
+
+			resetViperWithJWTSecret(t)
+			t.Setenv(tc.key, tc.value)
+			t.Setenv("ONEBRIDGE_NATIVE_BILLING", "false")
+			_, err = Load()
+			require.NoError(t, err)
+		})
+	}
+}

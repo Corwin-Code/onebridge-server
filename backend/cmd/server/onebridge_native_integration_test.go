@@ -473,6 +473,48 @@ func TestOneBridgeNativeGateway(t *testing.T) {
 		require.Equal(t, 2*unitsFor(10, 10, nativeClaudeRate), w.charges(user, 2))
 	})
 
+	t.Run("a request without an output limit is taken at the most it may produce", func(t *testing.T) {
+		// Codex sends no output limit at all.
+		user, device := w.account("codex_cli", 0, walletUnits, true)
+		before := len(w.supplier.seen())
+		// 1.6 MB count as 400k input tokens, CNY 0.40 at this rate. With no
+		// limit of its own the request may produce 128k output tokens, CNY 0.64
+		// more. At the 8192 tokens the reservation assumes it would have come
+		// to CNY 0.44 and been let through.
+		input := strings.Repeat("a", 1_600_000)
+		reply := w.send("/v1/responses", device, fmt.Sprintf(`{"model":%q,"input":%q}`, nativeOpenAIModel, input))
+		require.Equal(t, http.StatusPaymentRequired, reply.Status, reply.Body)
+		require.Equal(t, "insufficient_budget", reply.reason())
+		require.Len(t, w.supplier.seen(), before)
+		require.Zero(t, w.scalar(`SELECT count(*) FROM ob_wallet_entries WHERE user_id=$1 AND kind='usage'`, user))
+
+		// With a limit the balance covers, the same input goes through.
+		w.supplier.usage(10, 10)
+		reply = w.send("/v1/responses", device, fmt.Sprintf(`{"model":%q,"input":%q,"max_output_tokens":1024}`, nativeOpenAIModel, input))
+		require.Equal(t, http.StatusOK, reply.Status, reply.Body)
+		require.Equal(t, unitsFor(10, 10, nativeOpenAIRate), w.charges(user, 1))
+	})
+
+	t.Run("the key row of a binding does not sign in", func(t *testing.T) {
+		user, device := w.account("claude_code", 5*walletUnits, 0, true)
+		w.paying(user)
+		w.supplier.usage(10, 10)
+		reply := w.send("/v1/messages", device, messages(1024, false))
+		require.Equal(t, http.StatusOK, reply.Status, reply.Body)
+		require.Equal(t, unitsFor(10, 10, nativeClaudeRate), w.charges(user, 1))
+
+		var secret string
+		require.NoError(t, w.db.QueryRow(`SELECT k.key FROM api_keys k JOIN ob_device_bindings b ON b.api_key_id=k.id WHERE b.id=$1`, device.ID).Scan(&secret))
+		require.True(t, strings.HasPrefix(secret, "ob-managed-"))
+		before := len(w.supplier.seen())
+		for _, path := range []string{"/v1/messages", "/v1/responses"} {
+			reply = w.send(path, clientbridge.BoundDevice{Key: secret}, messages(1024, false))
+			require.Contains(t, []int{http.StatusUnauthorized, http.StatusForbidden}, reply.Status, reply.Body)
+		}
+		require.Len(t, w.supplier.seen(), before)
+		require.Equal(t, unitsFor(10, 10, nativeClaudeRate), w.charges(user, 1))
+	})
+
 	t.Run("a charge that fails is tried again and lands once", func(t *testing.T) {
 		user, device := w.account("claude_code", 0, 5*walletUnits, true)
 		w.exec(`CREATE SEQUENCE native_fixture_failures`)

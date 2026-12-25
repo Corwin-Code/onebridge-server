@@ -385,6 +385,9 @@ func (s *Store) prepareNative(ctx context.Context, d DeviceIdentity, protocol st
 			r.Maximum = requested
 		}
 	}
+	// The native gateway can leave the paid balance in debt. A debt buys
+	// nothing here; it is a balance to top up, not a route that cannot be priced.
+	available = max(available, 0)
 	cap, hold, e := out.Tariff.Choose(input, requested, thinking, available, r.OutputPolicy, low, hasTools)
 	if e != nil {
 		return out, e

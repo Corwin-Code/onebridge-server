@@ -410,3 +410,67 @@ func TestNativeDebtIsNotSpentByPrepaidSettlement(t *testing.T) {
 	_, err = s.Reserve(ctx, a)
 	wantFault(t, err, "insufficient_budget")
 }
+
+// A prepaid request from an account in debt is told to top up. A debt is not a
+// route that cannot be priced, which is what a negative balance used to mean.
+func TestNativeDebtIsInsufficientBudgetOnThePrepaidPath(t *testing.T) {
+	ctx := context.Background()
+	s := integrationStore(t)
+	route, _, budget := stagePair(t, s)
+	require.NoError(t, ArmPilot(ctx, s.db, budget))
+	seedFunds(t, s, 1, 0, UnitsPerYuan)
+	_, err := preparePilot(s, route)
+	require.NoError(t, err)
+
+	// The grant is spent and the paid balance is one unit in debt.
+	_, err = s.db.Exec(`INSERT INTO ob_wallet_entries(user_id,operation_id,kind,available_paid_delta,available_grant_delta)
+ VALUES (1,'usage:1:debt','usage',-1,(SELECT -available_grant FROM ob_wallets WHERE user_id=1))`)
+	require.NoError(t, err)
+	var paid, grant int64
+	require.NoError(t, s.db.QueryRow(`SELECT available_paid,available_grant FROM ob_wallets WHERE user_id=1`).Scan(&paid, &grant))
+	require.EqualValues(t, -1, paid)
+	require.Zero(t, grant)
+	_, err = preparePilot(s, route)
+	wantFault(t, err, "insufficient_budget")
+}
+
+// Revoking a binding locks the account and then the binding. The first native
+// request of a binding takes them in the same order, so the two cannot end up
+// waiting for each other.
+func TestNativeKeyLocksTheAccountFirst(t *testing.T) {
+	ctx := context.Background()
+	s := integrationStore(t)
+	seedFunds(t, s, 1, 0, 5*UnitsPerYuan)
+	nativeFixture(t, s, 1)
+	device := testDevice(t, s, 1, "claude_code")
+
+	holder, err := s.db.BeginTx(ctx, nil)
+	require.NoError(t, err)
+	defer func() { _ = holder.Rollback() }()
+	require.NoError(t, lockUser(ctx, holder, 1))
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := s.nativeKey(ctx, identity(1, device))
+		done <- err
+	}()
+	require.Eventually(t, func() bool {
+		var waiting int
+		_ = s.db.QueryRow(`SELECT count(*) FROM pg_stat_activity WHERE wait_event_type='Lock' AND query LIKE 'SELECT id FROM users WHERE id=$1 FOR KEY SHARE%'`).Scan(&waiting)
+		return waiting == 1
+	}, 10*time.Second, 20*time.Millisecond, "the key waits for the account")
+	// While it waits it holds nothing a revoke would need.
+	var id string
+	require.NoError(t, holder.QueryRowContext(ctx, `SELECT id FROM ob_device_bindings WHERE id=$1 FOR UPDATE NOWAIT`, device.ID).Scan(&id))
+	select {
+	case err := <-done:
+		t.Fatalf("the key did not wait for the account: %v", err)
+	default:
+	}
+	require.NoError(t, holder.Commit())
+	require.NoError(t, <-done)
+	require.EqualValues(t, 1, func() (n int) {
+		require.NoError(t, s.db.QueryRow(`SELECT count(*) FROM api_keys WHERE user_id=1`).Scan(&n))
+		return
+	}())
+}

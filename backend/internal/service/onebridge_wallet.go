@@ -31,29 +31,49 @@ func oneBridgeWalletBalance(ctx context.Context, userID int64) (float64, bool, e
 	if !ok || wallet.userID != userID || wallet.read == nil {
 		return 0, false, nil
 	}
-	balance, err := wallet.read(ctx)
+	// 余额读不出来会计入全局的计费熔断器。客户端断开会取消请求的上下文，直接用它读库的话，
+	// 几次断开就能让熔断器打开，别的用户跟着被拒。上游回源读余额时用独立的上下文和超时
+	// （GetUserBalance 里的 balanceLoadTimeout），这里照做。
+	readCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), balanceLoadTimeout)
+	defer cancel()
+	balance, err := wallet.read(readCtx)
 	return balance, true, err
 }
 
-// withoutInputCap 让估算不再把输入 Token 数封顶。在途预留的封顶是为了不让一笔大请求
-// 占住全部余额；用来判断“这笔请求最多花多少”时，封顶会把大请求估低。
-func (d inflightEstimateDeps) withoutInputCap() inflightEstimateDeps {
+// oneBridgeUncappedOutputTokens 是配置没有设最大输出（max_output_tokens 为 0）时，
+// 对没带输出上限的请求所假设的输出 Token 数，与该配置项的默认值相同。
+const oneBridgeUncappedOutputTokens = 128000
+
+// forCeiling 把在途预留的估算改成“这笔请求最多花多少”的口径。它与在途预留有两处不同：
+//
+//   - 输入 Token 数不封顶。预留封顶是为了不让一笔大请求占住全部余额；用来判断上限时，
+//     封顶会把大请求估低。
+//   - 请求没带输出上限（缺省、0 或负数）时，按配置允许的最大输出算。预留在这种情况下
+//     按 default_max_tokens（默认 8192）估，而上游可以输出到模型的上限。Codex 的请求
+//     从不带输出上限，按 8192 估就等于没有上限。
+func (d inflightEstimateDeps) forCeiling() inflightEstimateDeps {
 	cfg := config.Config{}
 	if d.cfg != nil {
 		cfg = *d.cfg
 	}
-	cfg.Billing.InflightReservation.MaxInputTokens = 0
+	reservation := &cfg.Billing.InflightReservation
+	reservation.MaxInputTokens = 0
+	reservation.DefaultMaxTokens = reservation.MaxOutputTokens
+	if reservation.DefaultMaxTokens <= 0 {
+		reservation.DefaultMaxTokens = oneBridgeUncappedOutputTokens
+	}
 	d.cfg = &cfg
 	return d
 }
 
-// EstimateRequestCeiling 用在途预留的同一个估算给出一笔请求的花费上限，输入不封顶。
+// EstimateRequestCeiling 用在途预留的同一个估算给出一笔请求的花费上限，口径见 forCeiling。
+// 它仍然是估算：输入按“字节数 ÷ 4”折成 Token、按基础输入价计，不含缓存写入加价。
 // 第二个返回值为 false 表示估不出价。
 func (s *GatewayService) EstimateRequestCeiling(ctx context.Context, apiKey *APIKey, req InflightEstimateRequest) (float64, bool) {
 	if s == nil {
 		return 0, false
 	}
-	return s.inflightEstimateDeps().withoutInputCap().estimate(ctx, apiKey, req)
+	return s.inflightEstimateDeps().forCeiling().estimate(ctx, apiKey, req)
 }
 
 // EstimateRequestCeiling 同 GatewayService.EstimateRequestCeiling（OpenAI 网关倍率口径）。
@@ -61,5 +81,5 @@ func (s *OpenAIGatewayService) EstimateRequestCeiling(ctx context.Context, apiKe
 	if s == nil {
 		return 0, false
 	}
-	return s.inflightEstimateDeps().withoutInputCap().estimate(ctx, apiKey, req)
+	return s.inflightEstimateDeps().forCeiling().estimate(ctx, apiKey, req)
 }

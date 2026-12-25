@@ -261,18 +261,26 @@ func TestManagedGatewayNativeRefusals(t *testing.T) {
 	refused(http.StatusServiceUnavailable, "service_unavailable")
 	e.priced = true
 
+	// The body rules of the prepaid path apply here too, and they refuse a
+	// request the balance would have let through.
+	for _, body := range []string{
+		`{"model":"native-claude","max_tokens":8,"messages":[],"mcp_servers":[]}`,
+		`{"model":"native-claude","max_tokens":8,"messages":[],"context_management":{"edits":[]}}`,
+		`{"model":"native-claude","max_tokens":8,"messages":[],"tools":[{"type":"web_search_20250305","name":"web_search"}]}`,
+	} {
+		status, reason := e.post("/v1/messages", d.Key, body)
+		require.Equal(t, http.StatusUnprocessableEntity, status, body)
+		require.Equal(t, "unsupported_budget_profile", reason, body)
+		require.False(t, e.seen.reached, body)
+	}
+	admitted()
+
 	// Below the minimum, paying or not.
 	_, err = e.db.Exec(`INSERT INTO ob_wallet_entries(user_id,operation_id,kind,available_grant_delta) VALUES (1,'usage:1:most','usage',-200000001)`)
 	require.NoError(t, err)
 	before := e.groups
 	refused(http.StatusPaymentRequired, "insufficient_budget")
 	require.Equal(t, before, e.groups, "refused before anything else is looked up")
-
-	// The request rules of the prepaid path still apply.
-	status, reason := e.post("/v1/messages", d.Key, `{"model":"native-claude","max_tokens":8,"messages":[],"mcp_servers":[]}`)
-	require.NotEqual(t, http.StatusTeapot, status)
-	require.NotEmpty(t, reason)
-	require.False(t, e.seen.reached)
 }
 
 // What is not handed over keeps its old course: the prepaid path for device

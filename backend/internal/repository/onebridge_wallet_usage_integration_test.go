@@ -170,6 +170,13 @@ func TestOneBridgeWalletUsage_Deduplicates(t *testing.T) {
 	require.NoError(t, err)
 	_, err = repo.Apply(ctx, f.command("dedup", 0.25))
 	requireSQLState(t, err, "23505")
+	// Doing it again gives the same answer, so the service does not retry it.
+	require.ErrorIs(t, err, service.ErrUsageBillingRejected)
+	require.Equal(t, state, f.state(t))
+
+	// Nor an amount the ledger cannot hold: it is refused before anything is written.
+	_, err = repo.Apply(ctx, f.command("not-an-amount", 1e12))
+	require.ErrorIs(t, err, service.ErrUsageBillingRejected)
 	require.Equal(t, state, f.state(t))
 }
 

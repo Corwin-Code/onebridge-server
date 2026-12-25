@@ -5,6 +5,7 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -124,6 +125,76 @@ func TestEstimateRequestCeiling_InputIsNotCapped(t *testing.T) {
 	require.False(t, priced)
 }
 
+// 没带输出上限的请求，上限按配置允许的最大输出算。在途预留仍按 default_max_tokens 估。
+func TestEstimateRequestCeiling_NoOutputLimitAssumesTheMost(t *testing.T) {
+	svc := newInflightEstimateGateway(t, nil)
+	groupID := int64(10)
+	apiKey := &APIKey{User: &User{ID: 1}, GroupID: &groupID, Group: &Group{ID: groupID, Platform: PlatformAnthropic, RateMultiplier: 2}}
+	pricing, err := svc.billingService.GetModelPricing("claude-sonnet-4-5")
+	require.NoError(t, err)
+	most := svc.cfg.Billing.InflightReservation.MaxOutputTokens
+	assumed := svc.cfg.Billing.InflightReservation.DefaultMaxTokens
+	require.Positive(t, assumed)
+	require.Greater(t, most, assumed)
+	at := func(output int) float64 {
+		return 2 * (1000*pricing.InputPricePerToken + float64(output)*pricing.OutputPricePerToken)
+	}
+
+	for _, limit := range []int{0, -5} {
+		request := InflightEstimateRequest{Model: "claude-sonnet-4-5", BodyBytes: 4000, MaxTokens: limit}
+		ceiling, priced := svc.EstimateRequestCeiling(context.Background(), apiKey, request)
+		require.True(t, priced)
+		require.InDelta(t, at(most), ceiling, 1e-9, "limit %d", limit)
+		reserved, _ := svc.EstimateInflightReservation(context.Background(), apiKey, request)
+		require.InDelta(t, at(assumed), reserved, 1e-9, "预留的口径不变")
+	}
+	// 带了上限的照它算，超过最大输出的按最大输出算。
+	for limit, counted := range map[int]int{1000: 1000, most: most, 10_000_000: most} {
+		ceiling, _ := svc.EstimateRequestCeiling(context.Background(), apiKey, InflightEstimateRequest{Model: "claude-sonnet-4-5", BodyBytes: 4000, MaxTokens: limit})
+		require.InDelta(t, at(counted), ceiling, 1e-9, "limit %d", limit)
+	}
+	require.Equal(t, assumed, svc.cfg.Billing.InflightReservation.DefaultMaxTokens, "不改动共用的配置")
+
+	// 配置取消了最大输出时，没带上限的请求仍要有一个假设值。
+	svc.cfg.Billing.InflightReservation.MaxOutputTokens = 0
+	ceiling, _ := svc.EstimateRequestCeiling(context.Background(), apiKey, InflightEstimateRequest{Model: "claude-sonnet-4-5", BodyBytes: 4000})
+	require.InDelta(t, at(oneBridgeUncappedOutputTokens), ceiling, 1e-9)
+}
+
+// 读钱包不跟着请求的上下文取消：客户端断开不该算作一次计费故障。
+func TestGetUserBalance_OneBridgeWalletReadOutlivesTheRequest(t *testing.T) {
+	svc := newInflightSvc(t, newMemInflightCache(100), 60)
+	var seen context.Context
+	request, cancel := context.WithCancel(context.Background())
+	ctx := WithOneBridgeWallet(request, 7, func(ctx context.Context) (float64, error) {
+		seen = ctx
+		return 2.5, ctx.Err()
+	})
+	cancel()
+
+	got, err := svc.GetUserBalance(ctx, 7)
+	require.NoError(t, err)
+	require.Equal(t, 2.5, got)
+	deadline, bounded := seen.Deadline()
+	require.True(t, bounded, "读库有自己的超时")
+	require.WithinDuration(t, time.Now().Add(balanceLoadTimeout), deadline, time.Second)
+	require.ErrorIs(t, seen.Err(), context.Canceled, "读完之后释放")
+
+	// 断开的请求照常通过余额检查，不向熔断器报故障。
+	require.NoError(t, svc.CheckBillingEligibility(ctx, &User{ID: 7}, &APIKey{ID: 1}, &Group{ID: 1, Platform: PlatformAnthropic}, nil, PlatformAnthropic))
+}
+
+type hangingBillingRepo struct {
+	UsageBillingRepository
+	calls int
+}
+
+func (r *hangingBillingRepo) Apply(ctx context.Context, _ *UsageBillingCommand) (*UsageBillingApplyResult, error) {
+	r.calls++
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
 type flakyBillingRepo struct {
 	UsageBillingRepository
 	errs    []error // 第 n 次调用返回 errs[n-1]，用完之后返回成功
@@ -192,7 +263,34 @@ func TestApplyUsageBillingWithRetry(t *testing.T) {
 		require.Equal(t, 2, repo.calls)
 	})
 
-	for _, permanent := range []error{ErrUsageBillingRequestConflict, ErrUsageBillingRequestIDRequired} {
+	t.Run("期限用完不再重试", func(t *testing.T) {
+		budget := usageBillingBudget
+		usageBillingBudget = 30 * time.Millisecond
+		t.Cleanup(func() { usageBillingBudget = budget })
+		// 数据库挂住：第一次执行等到期限才返回。
+		repo := &hangingBillingRepo{}
+		started := time.Now()
+		_, err := applyUsageBillingWithRetry(context.Background(), repo, cmd)
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+		require.Equal(t, 1, repo.calls)
+		require.Less(t, time.Since(started), time.Second)
+	})
+
+	t.Run("各次执行共用一个期限", func(t *testing.T) {
+		repo := &flakyBillingRepo{errs: []error{down, down}, result: applied}
+		_, err := applyUsageBillingWithRetry(context.Background(), repo, cmd)
+		require.NoError(t, err)
+		first, _ := repo.ctxs[0].Deadline()
+		for _, used := range repo.ctxs {
+			deadline, ok := used.Deadline()
+			require.True(t, ok)
+			require.Equal(t, first, deadline)
+		}
+		require.WithinDuration(t, time.Now().Add(postUsageBillingTimeout), first, time.Second)
+	})
+
+	rejected := fmt.Errorf("%w: duplicate ledger entry", ErrUsageBillingRejected)
+	for _, permanent := range []error{ErrUsageBillingRequestConflict, ErrUsageBillingRequestIDRequired, rejected} {
 		t.Run("重做结果一样的错误不重试/"+permanent.Error(), func(t *testing.T) {
 			repo := &flakyBillingRepo{errs: []error{permanent, nil}, result: applied}
 			_, err := applyUsageBillingWithRetry(context.Background(), repo, cmd)
