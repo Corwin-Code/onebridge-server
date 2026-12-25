@@ -19,7 +19,13 @@
 
 WorkBuddy 的 `/v1/chat/completions` 不走这条路径。
 
-请求体的校验规则与预付路径是同一套，同一个请求在两条路径上被拒绝的原因相同。Codex 的 `client_metadata` 不转给上游，Responses 请求一律改为 `store: false`。
+请求体按预付路径的同一套规则检查：允许的顶层字段、工具类型和内容块相同，不符合时返回 422，`reason` 为 `unsupported_budget_profile`。预付路径在此之外做的三件事，这条路径不做：
+
+- 不要求请求带输出上限，也不改写它。
+- 不检查 `anthropic-version`。
+- 不按名单筛选 `anthropic-beta`，`onebridge.blocked_anthropic_betas` 对这条路径不起作用。
+
+后两项由原生网关按普通 Key 的方式处理。Codex 的 `client_metadata` 不转给上游，Responses 请求一律改为 `store: false`。
 
 ## 准入
 
@@ -27,9 +33,22 @@ WorkBuddy 的 `/v1/chat/completions` 不走这条路径。
 
 1. 钱包余额（实付加赠额）低于 `onebridge.native_minimum_balance` 时返回 402，`reason` 为 `insufficient_budget`。默认 1 元。
 2. 网关给不出这个模型的价格时返回 503。没有价格的模型放行后只能按 0 元记账，所以对所有账号都拒绝。
-3. 从未付过费的账号，请求的花费上限不得超过余额，超过时返回 402。花费上限用在途预留的同一个估算，只是输入 Token 数不封顶。已收现金（已入账的充值订单）大于已退款的账号视为付过费，不做这项检查。
+3. 从未付过费的账号，请求的花费上限不得超过余额，超过时返回 402。已收现金（已入账的充值订单）大于已退款的账号视为付过费，不做这项检查。
+
+花费上限用在途预留的同一个估算：（请求体字节数 ÷ 4 × 输入价 + 输出上限 × 输出价）× 倍率。它与预留有两处不同：
+
+- 输入 Token 数不封顶。预留默认封顶在 20 万。
+- 请求没带输出上限（缺省、0 或负数）时，按 `billing.inflight_reservation.max_output_tokens` 算，默认 128000。预留在这种情况下按 `default_max_tokens` 算，默认 8192。Codex 0.180.0 的请求不带输出上限，Claude Code 2.1.358 对现行模型每次都带 128000，所以两种工具的上限实际都按最大输出估。这个配置项要不小于已路由模型里最大的输出上限。
+
+它仍然是估算，不是严格的上界：输入按基础输入价计，不含缓存写入的加价；字节数折算 Token 对中文偏低。差额记成欠费。
 
 通过之后，原生网关照常做自己的余额检查和在途预留，读到的余额是钱包余额。同一账号同时进行的请求数上限是 `onebridge.native_concurrency`，默认 10，超出的请求排队等待。
+
+在途预留是软约束，几笔同时进行的请求合计可以超过余额，超出的部分记成欠费：
+
+- 账号没有其他在途请求时，第一笔不论估算多大都放行。
+- 读不到钱包或 Redis 出错时放行。
+- 没带输出上限的请求只按 `default_max_tokens` 预留。
 
 ## 扣款
 
@@ -42,9 +61,17 @@ WorkBuddy 的 `/v1/chat/completions` 不走这条路径。
 
 ### 扣款失败
 
-请求结束之后才扣款，做不到先扣后放。扣款失败时重试，一共执行 3 次。仍然失败的，用量记录照常写入但 `actual_cost` 为 0，同时写一条错误日志 `usage billing failed, usage recorded without a charge`，带 `user_id`、`api_key_id`、`request_id`、`model` 和 `balance_cost`。对账时按“用量记录有、钱包流水没有”找出来补扣。
+请求结束之后才扣款，做不到先扣后放。扣款失败时重试，最多执行 3 次，几次合计不超过上游给单次扣款的 15 秒：数据库挂住时第一次就会用完这段时间，不再重试。重做结果一样的失败不重试，包括请求号缺失、指纹冲突、流水被数据库约束拒绝。重试对网关的每一笔扣款都生效，包括没有钱包的账号，也不看总开关。
 
-用量记录队列的溢出策略只有 `sync` 不丢任务。打开 `onebridge.native_billing` 时，`gateway.usage_record.overflow_policy` 不是 `sync` 服务会拒绝启动。
+仍然失败的，用量记录照常写入但 `actual_cost` 为 0，同时写一条错误日志 `usage billing failed, usage recorded without a charge`，带 `user_id`、`api_key_id`、`request_id`、`model` 和 `balance_cost`。补扣的金额以这条日志里的 `balance_cost` 为准，用量记录里已经是 0。
+
+进程在响应结束之后、记账任务执行之前退出时，用量记录和扣款都不会写入，事后没有可以对账的记录。这是上游记账方式本身的性质，对所有 Key 都一样。
+
+打开 `onebridge.native_billing` 时，下面三项不满足服务会拒绝启动：
+
+- `gateway.usage_record.overflow_policy` 为 `sync`。其他策略在队列满时丢任务，丢掉的任务就是没人付费的请求。
+- `run_mode` 为 `standard`。`simple` 模式整个跳过计费。
+- `billing.inflight_reservation.enabled` 为 `true`。
 
 ## 配置与灰度
 
@@ -99,7 +126,7 @@ INSERT INTO ob_native_routes(model_id, group_id) VALUES ('example-model', 12);
 cd backend && go test -count=1 -tags=integration ./cmd/server/ -run TestOneBridgeNativeGateway
 ```
 
-它覆盖：赠额先扣、流式与非流式金额一致、欠费后下一次请求被拒绝、从未付费账号按花费上限拦截、未定价模型不放行、扣款失败后重试且只扣一次、并行请求各扣一次、并发上限、通用 Key 两种协议共用一个身份、未入名单的账号留在预付路径。
+它覆盖：赠额先扣、流式与非流式金额一致、欠费后下一次请求被拒绝、从未付费账号按花费上限拦截、没带输出上限的请求按最大输出估算、未定价模型不放行、扣款失败后重试且只扣一次、并行请求各扣一次、并发上限、通用 Key 两种协议共用一个身份、设备绑定的 `api_keys` 行不能当 Key 用、未入名单的账号留在预付路径。
 
 钱包扣款本身的测试也用 Testcontainers：
 
@@ -121,7 +148,8 @@ cd backend && ONEBRIDGE_TEST_DATABASE_URL=postgresql://... go test -count=1 -tag
 
 ## 还没有做的
 
-- 原生路径上的功能准入（哪些请求字段和 beta 放行）仍沿用预付路径的规则。
+- 原生路径的请求体仍按预付路径的规则拒绝，功能还没有放开。Claude Code 2.1.358 的默认请求带 `context_management`（清理 thinking 的上下文编辑），会被拒绝两次，之后客户端自己去掉这个字段和对应的 beta 再发，请求才通过。
+- 从未付费账号的检查是逐笔的。几笔没带输出上限的请求同时进行时，合计仍可能超过余额，见“准入”一节关于在途预留的说明。
 - 用量流水还没有进入运营收入报表，账户页也还不展示欠费金额。
 - 扣款最终失败后的补扣工具和每日欠费清单。
 - 用真实的 Claude Code 和 Codex 走一遍。
