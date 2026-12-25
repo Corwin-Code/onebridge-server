@@ -337,7 +337,7 @@ function pricing() {
   <tr class="hover:bg-[#FAF9F5]/80">
     <td class="py-3.5 pr-3 font-medium text-[#141413] break-words">${esc(m.display_name||m.model_id)}</td>
     <td class="py-3.5 px-3 text-xs text-[#6E6D68]">${esc(m.family)}</td>
-    ${price(m.input_price_cny)}${price(m.cache_read_price_cny,true)}${price(m.output_price_cny)}
+    ${price(m.input_price_cny)}${price(m.cache_read_price_cny,true)}${price(m.cache_write_price_cny)}${price(m.output_price_cny)}
     <td class="py-3.5 pl-3 text-right text-xs text-[#6E6D68]">${(m.tools||[]).map(k=>tools[k]||esc(k)).join(' · ')}</td>
   </tr>`).join('');
   const headings=all('#price-table th');
@@ -629,6 +629,7 @@ const english = {
   "所属系列": "Family",
   "输入 (¥/1M)": "Input (¥/1M)",
   "缓存读取 (¥/1M)": "Cache read (¥/1M)",
+  "缓存写入 (¥/1M)": "Cache write (¥/1M)",
   "输出 (¥/1M)": "Output (¥/1M)",
   "适用工具": "Tools",
   "邀请好友共同使用 OneBridge": "Invite friends to OneBridge",
