@@ -519,11 +519,13 @@ func TestModelCatalogMessages(t *testing.T) {
 	f.h.blockedBetas = provided.blockedBetas
 	prefix := `"system":[{"type":"text", "text":"line1\nline2", "cache_control":{"type":"ephemeral"}}],"tools":[{"name":"Z","input_schema":{"type":"object"}},{"name":"A","input_schema":{"type":"object"}}]`
 	var betas [][]string
+	var sent []byte
 	f.h.http = nativeRoundTrip{send: func(r *http.Request) (*http.Response, error) {
 		require.Equal(t, "/v1/messages?beta=true", r.URL.RequestURI())
 		b, e := io.ReadAll(r.Body)
 		require.NoError(t, e)
 		require.Contains(t, string(b), prefix)
+		sent = b
 		betas = append(betas, r.Header.Values("anthropic-beta"))
 		return nativeReply("application/json", fmt.Sprintf(`{"id":"%s","type":"message","model":"inside-c","stop_reason":"end_turn","usage":{"input_tokens":6,"cache_read_input_tokens":4,"cache_creation_input_tokens":2,"output_tokens":6}}`, uuid.NewString()), 200), nil
 	}}
@@ -554,6 +556,17 @@ func TestModelCatalogMessages(t *testing.T) {
 	send("CONTEXT-1M-2025-08-07", "fast-mode-2026-02-01")
 	require.Equal(t, [][]string{nil, {"claude-code-20250219,interleaved-thinking-2025-05-14"}, nil}, betas)
 	require.EqualValues(t, 3, f.scalar("SELECT count(*) FROM ob_reservations WHERE state='settled' AND captured_units=4900"))
+	// Claude Code asks current models to think adaptively and names an effort.
+	// Both reach the supplier as sent, and the charge is the usual one. A
+	// budget beside the adaptive mode is refused before any hold.
+	adaptive := `{"model":"demo","messages":[{"role":"user","content":"hi"}],"max_tokens":1,"thinking":{"type":"adaptive","display":"summarized"},"output_config":{"effort":"medium"},` + prefix + "}"
+	f.request("POST", "/v1/messages?beta=true", adaptive, 200)
+	require.Equal(t, `{"type":"adaptive","display":"summarized"}`, gjson.GetBytes(sent, "thinking").Raw)
+	require.Equal(t, "medium", gjson.GetBytes(sent, "output_config.effort").String())
+	require.EqualValues(t, 4, f.scalar("SELECT count(*) FROM ob_reservations WHERE state='settled' AND captured_units=4900"))
+	budgeted := strings.Replace(adaptive, `"display":"summarized"`, `"budget_tokens":2048`, 1)
+	require.Equal(t, "unsupported_budget_profile", gjson.Get(f.request("POST", "/v1/messages?beta=true", budgeted, 422).Body.String(), "error.reason").String())
+	require.EqualValues(t, 4, f.scalar("SELECT count(*) FROM ob_reservations"))
 }
 
 type modelReadTimeout struct{}

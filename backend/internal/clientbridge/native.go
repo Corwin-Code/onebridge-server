@@ -216,18 +216,25 @@ func validateInputs(protocol string, obj map[string]json.RawMessage) (tools bool
 	if v := obj["thinking"]; v != nil {
 		var m struct {
 			Type   string `json:"type"`
-			Budget int64  `json:"budget_tokens"`
+			Budget *int64 `json:"budget_tokens"`
 		}
 		if json.Unmarshal(v, &m) != nil {
 			return false, 0, 0, fault(422, "invalid_thinking")
 		}
 		switch m.Type {
 		case "enabled":
-			if m.Budget < 1024 {
+			if m.Budget == nil || *m.Budget < 1024 {
 				return false, 0, 0, fault(422, "unsupported_budget_profile")
 			}
-			thinking = m.Budget
+			thinking = *m.Budget
 		case "disabled":
+		case "adaptive":
+			// The model decides how far to think. Thinking is output and stays
+			// under max_tokens, so the hold covers it without a budget. A
+			// budget beside this mode asks for two modes at once.
+			if m.Budget != nil {
+				return false, 0, 0, fault(422, "unsupported_budget_profile")
+			}
 		default:
 			return false, 0, 0, fault(422, "unsupported_budget_profile")
 		}
