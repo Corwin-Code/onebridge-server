@@ -113,7 +113,7 @@ func (s *Store) bind(ctx context.Context, user int64, op string, in DeviceBind) 
 				return fault(409, "idempotency_conflict")
 			}
 			if !usable || len(ciphertext) < s.seal.NonceSize() {
-				return &Fault{409, "binding_changed", result.ID}
+				return &Fault{Status: 409, Reason: "binding_changed", BindingID: result.ID}
 			}
 			n := s.seal.NonceSize()
 			data, e := s.seal.Open(nil, ciphertext[:n], ciphertext[n:], []byte(result.ID))
@@ -138,10 +138,10 @@ func (s *Store) bind(ctx context.Context, user int64, op string, in DeviceBind) 
 			return e
 		}
 		if !in.Rotate && current != "" {
-			return &Fault{409, "binding_exists", current}
+			return &Fault{Status: 409, Reason: "binding_exists", BindingID: current}
 		}
 		if in.Rotate && in.Expected != current {
-			return &Fault{409, "binding_changed", current}
+			return &Fault{Status: 409, Reason: "binding_changed", BindingID: current}
 		}
 		if current != "" {
 			if _, e = tx.ExecContext(ctx, "UPDATE ob_device_bindings SET state='revoked',revoked_at=now() WHERE id=$1", current); e != nil {

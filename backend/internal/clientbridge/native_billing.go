@@ -27,21 +27,30 @@ type NativeAdmission struct {
 	Body   []byte
 }
 
+// NativeLimits are the limits an admission applies.
+type NativeLimits struct {
+	// Minimum is what an account needs to start a request, in wallet units.
+	Minimum int64
+	// UnpaidOutput is the max_tokens of an account that has never paid.
+	UnpaidOutput int64
+	// Counting marks a count_tokens request. It generates nothing and is not
+	// charged, so the body is handed on as it came.
+	Counting bool
+}
+
 // AdmitNative decides whether the native gateway serves a device key request.
 // It returns nil when the request stays on the prepaid path: the account is not
 // enrolled, the model has no native route, or the binding has a private route
-// for the model. An account below minimum units is refused.
+// for the model. An account below the minimum is refused.
 //
-// The request body is checked by the rules of the prepaid path: the same
-// fields, tools and content types are accepted and refused. What the prepaid
-// path does beyond that is not done here: it does not require an output limit,
-// and it does not check anthropic-version or the anthropic-beta names, which
-// the native gateway handles as it does for any key.
+// The body is checked by nativeGate, which refuses what the gateway cannot
+// charge for and lets the rest through. The prepaid path keeps its own rules:
+// it accepts only the fields it can price from the size of the request.
 //
 // A paying account keeps the output limit its client asked for. On the
-// messages protocol an account that has never paid gets unpaidOutput at most,
+// messages protocol an account that has never paid gets UnpaidOutput at most,
 // written into the body.
-func (s *Store) AdmitNative(ctx context.Context, d DeviceIdentity, protocol string, raw []byte, minimum, unpaidOutput int64) (*NativeAdmission, error) {
+func (s *Store) AdmitNative(ctx context.Context, d DeviceIdentity, protocol string, raw []byte, limits NativeLimits) (*NativeAdmission, error) {
 	if (d.Tool != "claude_code" || protocol != "messages") && (d.Tool != "codex_cli" || protocol != "responses") {
 		return nil, nil
 	}
@@ -61,14 +70,6 @@ func (s *Store) AdmitNative(ctx context.Context, d DeviceIdentity, protocol stri
 	if v := obj["stream"]; v != nil && json.Unmarshal(v, &stream) != nil {
 		return nil, fault(422, "invalid_request")
 	}
-	if out.Body, e = consumeClientMetadata(protocol, obj, raw); e != nil {
-		return nil, e
-	}
-	_, thinking, _, e := validateInputs(protocol, obj)
-	if e != nil {
-		return nil, e
-	}
-
 	var paid, grant int64
 	var key sql.NullInt64
 	// The catalog says which tools a model is offered to. Its protocol column
@@ -92,15 +93,30 @@ func (s *Store) AdmitNative(ctx context.Context, d DeviceIdentity, protocol stri
 	if e != nil {
 		return nil, e
 	}
+	// From here the request is the native gateway's to serve, and the gate
+	// applies. A request that stays on the prepaid path is judged by the rules
+	// of that path alone.
+	out.Body = raw
+	var thinking int64
+	if !limits.Counting {
+		if protocol == "responses" {
+			if out.Body, e = dropClientMetadata(obj, raw); e != nil {
+				return nil, e
+			}
+		}
+		if thinking, e = nativeGate(protocol, obj); e != nil {
+			return nil, e
+		}
+	}
 	// A debt on the paid balance counts against the grant: the next request is
 	// refused until a top-up brings the sum back over the minimum.
 	out.Balance = paid + grant
-	if out.Balance < minimum {
+	if out.Balance < limits.Minimum {
 		return nil, fault(402, "insufficient_budget")
 	}
 	// Stored responses keep customer content at the supplier and can be
 	// referenced as input by a later request.
-	if protocol == "responses" {
+	if protocol == "responses" && !limits.Counting {
 		if out.Body, e = sjson.SetBytes(out.Body, "store", false); e != nil {
 			return nil, e
 		}
@@ -108,8 +124,8 @@ func (s *Store) AdmitNative(ctx context.Context, d DeviceIdentity, protocol stri
 	// Responses are left as they are: Codex ends its turn with an error when a
 	// reply stops at the limit, and a request without one is estimated at the
 	// most the model may produce, which the cheaper models there can afford.
-	if !out.Paying && protocol == "messages" {
-		if out.Body, e = limitOutput(out.Body, thinking, unpaidOutput); e != nil {
+	if !out.Paying && protocol == "messages" && !limits.Counting {
+		if out.Body, e = limitOutput(out.Body, thinking, limits.UnpaidOutput); e != nil {
 			return nil, e
 		}
 	}

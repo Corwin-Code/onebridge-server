@@ -11,25 +11,72 @@
 | 条件 | 出处 |
 |---|---|
 | 配置 `onebridge.native_billing` 为 `true` | 启动配置 |
-| Claude Code 的 `/v1/messages`，或 Codex 的 Responses 接口。控制台通用 Key 按请求的接口归入其中一种 | 入口 |
+| Claude Code 的 `/v1/messages` 和 `/v1/messages/count_tokens`，或 Codex 的 Responses 接口（含 `/responses/compact`）。控制台通用 Key 按请求的接口归入其中一种 | 入口 |
 | 账号在 `ob_native_accounts` 里 | 灰度名单 |
 | 请求的模型在 `ob_native_routes` 里，且在公开目录中处于已发布状态、适用工具包含当前工具 | 模型路由 |
 | 路由指向的分组是启用中的标准（余额）分组 | `groups` |
 | 这个设备绑定在该模型上没有独享线路 | 独享线路保留自己的预算 |
 
-WorkBuddy 的 `/v1/chat/completions` 不走这条路径。
+WorkBuddy 的 `/v1/chat/completions` 不走这条路径。`/v1/messages/count_tokens` 和 `/responses/compact` 只有这条路径提供，不满足上表条件的请求在这两个地址上返回 422，`reason` 为 `unsupported_budget_profile`。Responses 的 WebSocket 和 `/responses/input_tokens` 两条路径都不提供。
 
-请求体按预付路径的同一套规则检查：允许的顶层字段、工具类型和内容块相同，不符合时返回 422，`reason` 为 `unsupported_budget_profile`。预付路径在此之外做的三件事，这条路径不做：
+预付路径对请求做的三件事，这条路径不做：
 
 - 不要求请求带输出上限。输出上限按客户端写的原样转发，只有从未付过费账号的 Messages 请求会被改写，见“准入”。
 - 不检查 `anthropic-version`。
 - 不按名单筛选 `anthropic-beta`，`onebridge.blocked_anthropic_betas` 对这条路径不起作用。
 
-后两项由原生网关按普通 Key 的方式处理。Codex 的 `client_metadata` 不转给上游，Responses 请求一律改为 `store: false`。
+后两项由原生网关按普通 Key 的方式处理。
+
+## 功能门
+
+走这条路径的请求不套用预付路径的字段白名单。原生网关按上游回报的用量合计和模型单价计费，所以入口只拒绝这样算会少收钱的功能，其余原样转给上游，包括入口不认识的新字段。
+
+被拒绝的请求返回 422，`reason` 为 `unsupported_feature`，`message` 写明是请求里的哪一项，例如 `tool type web_search_20250305 is not available`。它不到达上游，不扣费，也不占预留。请求体读不出来（不是合法 JSON、有重复的键、要检查的字段形状不对）时仍按原来的 `reason` 返回 422。
+
+先判断请求走不走这条路径，再过功能门。留在预付路径的请求只按预付路径的规则检查。
+
+| 拒绝的理由 | Messages | Responses |
+|---|---|---|
+| 工具由上游执行，另按次数或时长收费，或者执行时的用量不在合计里 | `tools` 里不在放行名单内的工具类型，如网页搜索、网页抓取、代码执行、advisor、`mcp_toolset`；对话里 `tool_addition` 块定义的同类工具；`mcp_servers`；`container` | `tools`、输入项 `additional_tools` 和 `tool_search_output` 里不在放行名单内的工具类型（含 `namespace` 内层），如 `web_search`、`file_search`、`code_interpreter`、`image_generation`、`mcp`；运行环境不是 `local` 的 `shell`；`execution` 不是 `client` 的 `tool_search` |
+| 上游另起一次模型调用，用量不在合计里 | `context_management.edits` 里 `clear_tool_uses` 和 `clear_thinking` 两族以外的编辑（压缩）；`compaction`；`fallbacks` | `context_management`；`moderation` |
+| 还没有报价的价格档 | `speed` 不是 `standard`；`inference_geo` 不是 `global`；`service_tier` 不是 `auto` 或 `standard_only` | `service_tier` 不是 `auto` 或 `default` |
+| 状态留在上游，或者把账记到别处 | `thread`；`diagnostics`；`billing_policy` | `previous_response_id`；`conversation`；`prompt`；`background` 不为 `false`；`background_options`；`item_reference` 输入项和只有 id 的引用项 |
+
+工具类型的放行名单：
+
+- Messages：没有 `type` 或 `type` 为 `custom` 的工具，以及 `bash`、`text_editor`、`computer`、`computer_toolset`、`browser_toolset`、`memory`、`wait`、`tool_search_tool_regex`、`tool_search_tool_bm25` 这几族。类型要写成族名，或族名加下划线和 8 位版本日期，如 `bash_20250124`；只是开头相同不算。前七族由客户端执行；工具搜索由上游执行，只按 Token 计费。
+- Responses：`function`、`custom`、`namespace`、`local_shell`、`shell`、`apply_patch`、`tool_search`、`computer`、`computer_use_preview`。
+
+不在名单里的工具类型一律拒绝，以后新增的也是：入口分不清它由谁执行。字段写成 `null` 按没写处理。
+
+入口按精确的键名读请求，上游却可能是另一个网关，把 `Tools` 当成 `tools` 来读（用 Go 结构体解析请求的程序就是这样）。为了让两边读到的是同一个请求，键名只差大小写的写法一律拒绝，返回 422，`reason` 为 `ambiguous_request`：
+
+- 顶层的键只能由小写字母、数字和下划线组成。两家接口和两个工具的顶层字段都是这样写的。
+- 功能门在内层读取的键（工具和内容块的 `type`、`tools`、`edits`、`definition` 等）不能有只差大小写的另一种写法。其余内层的键由客户端自定，不受限制，例如工具的参数定义和调用参数里的键。
+
+下面这些因此都原样转给上游：图片和 PDF 输入、清理工具结果和 thinking 的上下文编辑、adaptive thinking 与 `effort`、工具搜索和延迟加载的工具、结构化输出、客户端执行的 computer use、Codex 的 `custom` 与 `namespace` 工具、Codex 的 `compaction_trigger` 输入项。Claude Code 2.1.358 和 Codex 0.180.0 的默认请求第一次就通过。
+
+入口另外改写两处：Codex 的 `client_metadata` 不论什么形状都去掉，不转给上游；Responses 请求一律改为 `store: false`。
+
+功能门不检查文件引用（`file_id`）。这条路径没有上传文件的接口，引用的文件在上游不存在，由上游拒绝。
+
+两份名单按 2026-12-25 的 Anthropic 和 OpenAI 接口文档写成，代码在 `backend/internal/clientbridge/native_gate.go`。接口新增功能或客户端升级之后要重读一遍：新增的顶层字段默认放行，新增的工具类型默认拒绝。原生网关学会为某种上游工具计费之后，对应的拒绝才能去掉。
+
+### count_tokens
+
+`/v1/messages/count_tokens` 按 Messages 请求的条件判断走不走这条路径，余额低于最低余额时同样返回 402。它不生成内容，也不计费：不过功能门，请求体原样转发，不估花费上限；原生网关不为它占并发和预留，不写用量记录。上游不支持这个接口时返回 404。
+
+它只受分组的每分钟请求数（RPM）限制，按账号计数。零售分组要设 RPM 上限，否则这个接口可以不花钱地一直调用。
+
+### 压缩
+
+`/v1/responses/compact`、`/responses/compact` 和 `/backend-api/codex/responses/compact` 是一笔普通的 Responses 请求：过功能门，估花费上限，占并发，按上游回报的用量扣费。原生网关转发时只保留压缩接口认识的字段。
+
+Codex 0.180.0 按桌面端写入的配置（自定义供应商、`wire_api` 为 `responses`）运行时不调用它：上下文超过阈值时，它自己发一笔普通的 `/v1/responses` 请求做摘要，照常计费。
 
 ## 准入
 
-按顺序检查，任何一步不通过都在入口结束，不会到达上游。
+请求先过功能门，再按顺序做下面的检查。任何一步不通过都在入口结束，不会到达上游。`count_tokens` 只做第 1 步。
 
 1. 钱包余额（实付加赠额）低于 `onebridge.native_minimum_balance` 时返回 402，`reason` 为 `insufficient_budget`。默认 1 元。
 2. 从未付过费的账号，Messages 请求的 `max_tokens` 改写为不超过 `onebridge.native_unpaid_output_tokens`，默认 16000。已收现金（已入账的充值订单）大于已退款的账号视为付过费，第 2 步和第 4 步都不做。
@@ -150,6 +197,11 @@ INSERT INTO ob_native_routes(model_id, group_id) VALUES ('example-model', 12);
 | `backend/internal/server/routes/gateway.go` | 已交给原生网关的设备 Key 跳过 Key 鉴权 | 鉴权之后的中间件链有没有新增依赖鉴权结果的环节 |
 | `backend/internal/server/middleware/onebridge_identity.go` | 对照 `api_key_auth.go` 写入请求上下文 | 上游鉴权新写入上下文的内容要在这里补上 |
 
+功能门建立在原生网关的两处行为上，同步后一并核对：
+
+- 计费只读上游回报的用量合计。原生网关新增了某种上游工具的按次计费之后，功能门里对应的拒绝才可以去掉；它开始读 `usage.iterations` 之类的分项之后，压缩和回退同理。
+- `/responses/compact` 的请求体归一化保留 `previous_response_id` 和 `service_tier`，这两个字段靠功能门在它之前拦下。归一化保留的字段有变化时，对照功能门的清单看一遍。
+
 上游的测试改了五处断言：`usage_billing_repo_unit_test.go` 里三处多了一次查钱包的预期，`gateway_record_usage_test.go` 和 `openai_gateway_record_usage_test.go` 里扣款失败的调用次数从 1 改为重试次数。
 
 ## 测试
@@ -160,7 +212,7 @@ INSERT INTO ob_native_routes(model_id, group_id) VALUES ('example-model', 12);
 cd backend && go test -count=1 -tags=integration ./cmd/server/ -run TestOneBridgeNativeGateway
 ```
 
-它覆盖：赠额先扣、流式与非流式金额一致、欠费后下一次请求被拒绝、从未付费账号按花费上限拦截、从未付费账号的 `max_tokens` 上限写进转给上游的请求而付费后原样转发、没带输出上限的请求按最大输出估算且转发时不加上限、在途请求的预留计入余额、未定价模型不放行、扣款失败后重试且只扣一次、并行请求各扣一次、付过费与从未付费账号各自的并发上限、通用 Key 两种协议共用一个身份、设备绑定的 `api_keys` 行不能当 Key 用、未入名单的账号留在预付路径。
+它覆盖：赠额先扣、流式与非流式金额一致、欠费后下一次请求被拒绝、从未付费账号按花费上限拦截、从未付费账号的 `max_tokens` 上限写进转给上游的请求而付费后原样转发、没带输出上限的请求按最大输出估算且转发时不加上限、在途请求的预留计入余额、未定价模型不放行、扣款失败后重试且只扣一次、并行请求各扣一次、付过费与从未付费账号各自的并发上限、通用 Key 两种协议共用一个身份、设备绑定的 `api_keys` 行不能当 Key 用、未入名单的账号留在预付路径、两个工具的默认请求原样转给上游并扣费、功能门拒绝的请求不到达上游也不留下任何记录、`count_tokens` 转发且不计费、压缩请求按上游回报的用量扣费。
 
 钱包扣款本身的测试也用 Testcontainers：
 
@@ -178,14 +230,22 @@ cd backend && ONEBRIDGE_TEST_DATABASE_URL=postgresql://... go test -count=1 -tag
 cd backend && ONEBRIDGE_TEST_DATABASE_URL=postgresql://... go test -count=1 -tags=integration ./internal/handler/ -run '^TestManagedGatewayNative'
 ```
 
-余额读取、花费上限估算（含没带输出上限时按最大输出估）、扣款重试和配置项的取值检查是单元测试，随 `make -C backend test-unit` 执行。
+余额读取、花费上限估算（含没带输出上限时按最大输出估）、扣款重试和配置项的取值检查是单元测试，随 `make -C backend test-unit` 执行。功能门的每一项拒绝和放行也是单元测试，在 `backend/internal/clientbridge/native_gate_test.go`，用两个工具真实请求的形状做样例：
+
+```bash
+cd backend && go test -count=1 ./internal/clientbridge/ -run '^TestNativeGate'
+```
 
 ## 还没有做的
 
-- 原生路径的请求体仍按预付路径的规则拒绝，功能还没有放开。Claude Code 2.1.358 的默认请求带 `context_management`（清理 thinking 的上下文编辑），会被拒绝两次，之后客户端自己去掉这个字段和对应的 beta 再发，请求才通过。
+- 功能门拒绝的功能都还没有计费，其中 Claude Code 自带的网页搜索工具最常用到：它用到 `web_search` 这类上游工具，请求会被拒绝。要放开它，原生网关得先按搜索次数计费。
+- 快速模式、优先档和指定推理地区要等上游报价之后才能放开。
+- `count_tokens` 和 `/responses/compact` 只用本地桩验证过，还没有对真实上游确认是否支持、用量如何回报。上线前要各发一笔核对；压缩接口不回报用量的上游不能开这条路径。
+- Responses 的 WebSocket、`/responses/input_tokens` 和文件上传接口都还没有提供。
+- 客户端自带的会话标识仍会到达上游：Claude Code 的 `metadata.user_id` 和 `x-claude-code-session-id`，Codex 的 `x-codex-turn-metadata` 和 `x-codex-window-id`。入口目前只去掉 Codex 请求体里的 `client_metadata`。
 - 输出上限靠上游执行。上游不执行时，从未付费账号的实际花费可以超过估算，网关目前不会自己截断输出。
 - 从未付费账号的 Codex 请求靠并发上限约束，不靠预留：没带输出上限的请求预留只按 `default_max_tokens` 算，同时进行的两笔合计可以超过余额。逐笔的检查仍按最大输出估算。
 - 回复停在输出上限处之后两个工具的表现，只用本地桩模拟过，还没有对真实上游跑过。
 - 用量流水还没有进入运营收入报表，账户页也还不展示欠费金额。
 - 扣款最终失败后的补扣工具和每日欠费清单。
-- 真实工具的验证只做了一部分。Claude Code 2.1.358 和 Codex 0.180.0 已经对真实上游跑通流式回复、5 分钟缓存的写入与读取和多轮工具调用，每笔扣款与按上游用量手算的金额一致。还没有覆盖 1 小时缓存写入、非流式回复、长回复和长 thinking。
+- 真实工具的验证只做了一部分。Claude Code 2.1.358 和 Codex 0.180.0 已经对真实上游跑通流式回复、5 分钟缓存的写入与读取和多轮工具调用，每笔扣款与按上游用量手算的金额一致，那是在功能门之前按预付路径的规则跑的。功能门之后两个工具只对本地桩跑过：默认请求第一次就通过，带着 `context_management` 和全部 beta 到达上游。还没有覆盖 1 小时缓存写入、非流式回复、长回复和长 thinking。

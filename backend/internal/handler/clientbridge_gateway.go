@@ -42,9 +42,13 @@ func bridgeNativeError(c *gin.Context, err error) {
 	case http.StatusTooManyRequests:
 		label = "rate_limit_error"
 	}
-	message := gin.H{"type": label, "message": strings.ReplaceAll(reason, "_", " "), "reason": reason}
+	text := strings.ReplaceAll(reason, "_", " ")
+	if f != nil && f.Detail != "" {
+		text = f.Detail
+	}
+	message := gin.H{"type": label, "message": text, "reason": reason}
 	body := gin.H{"error": message}
-	if c.Request.URL.Path == "/v1/messages" {
+	if strings.HasPrefix(c.Request.URL.Path, "/v1/messages") {
 		body["type"] = "error"
 	} else {
 		message["code"] = reason
@@ -103,11 +107,18 @@ func (h *ClientBridgeHandler) ManagedGateway(c *gin.Context) {
 	}()
 	path := c.Request.URL.Path
 	protocol := ""
+	// counting and compacting are served by the native gateway only. The
+	// prepaid path has no price for either.
+	counting, compacting := false, false
 	switch path {
 	case "/v1/messages":
 		protocol = "messages"
+	case "/v1/messages/count_tokens":
+		protocol, counting = "messages", true
 	case "/v1/chat/completions", "/v1/responses", "/responses", "/backend-api/codex/responses":
 		protocol = "responses"
+	case "/v1/responses/compact", "/responses/compact", "/backend-api/codex/responses/compact":
+		protocol, compacting = "responses", true
 	}
 	if c.Request.Method != "POST" || protocol == "" || !managedQueryAllowed(protocol, c.Request.URL.RawQuery) {
 		bridgeNativeError(c, &clientbridge.Fault{Status: 422, Reason: "unsupported_budget_profile"})
@@ -144,11 +155,15 @@ func (h *ClientBridgeHandler) ManagedGateway(c *gin.Context) {
 		bridgeNativeError(c, &clientbridge.Fault{Status: 413, Reason: "request_too_large"})
 		return
 	}
-	if native, err = h.native.admit(c, h.store, identity, protocol, raw); native || err != nil {
+	if native, err = h.native.admit(c, h.store, identity, protocol, raw, counting); native || err != nil {
 		if err != nil {
 			native = false
 			bridgeNativeError(c, err)
 		}
+		return
+	}
+	if counting || compacting {
+		bridgeNativeError(c, &clientbridge.Fault{Status: 422, Reason: "unsupported_budget_profile"})
 		return
 	}
 	var stream *apicompat.ResponsesEventToChatState

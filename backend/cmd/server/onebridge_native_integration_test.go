@@ -28,6 +28,7 @@ import (
 	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
 	tcredis "github.com/testcontainers/testcontainers-go/modules/redis"
 	"github.com/tidwall/gjson"
+	"github.com/tidwall/sjson"
 )
 
 // The whole server runs here against a real PostgreSQL and Redis, with a local
@@ -62,6 +63,7 @@ type supplierStub struct {
 type supplierRequest struct {
 	Path string
 	Auth string
+	Beta string // the anthropic-beta header
 	Body []byte
 }
 
@@ -105,7 +107,7 @@ func (s *supplierStub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		auth = r.Header.Get("Authorization")
 	}
 	s.mu.Lock()
-	s.requests = append(s.requests, supplierRequest{Path: r.URL.Path, Auth: auth, Body: body})
+	s.requests = append(s.requests, supplierRequest{Path: r.URL.Path, Auth: auth, Beta: strings.Join(r.Header.Values("anthropic-beta"), ","), Body: body})
 	input, output := s.input, s.output
 	gate := s.gate
 	if gate != nil {
@@ -122,6 +124,13 @@ func (s *supplierStub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	_ = json.Unmarshal(body, &req)
 	id := strings.ReplaceAll(uuid.NewString(), "-", "")
 	switch {
+	case strings.HasSuffix(r.URL.Path, "/messages/count_tokens"):
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprintf(w, `{"input_tokens":%d}`, input)
+	case strings.HasSuffix(r.URL.Path, "/responses/compact"):
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprintf(w, `{"id":"resp_%s","object":"response.compaction","created_at":1,"output":[{"type":"compaction","id":"cmp_%s","encrypted_content":"opaque"}],"usage":{"input_tokens":%d,"input_tokens_details":{"cached_tokens":0},"output_tokens":%d,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":%d}}`,
+			id, id, input, output, input+output)
 	case strings.HasSuffix(r.URL.Path, "/messages") && req.Stream:
 		w.Header().Set("Content-Type", "text/event-stream")
 		for _, event := range [][2]string{
@@ -226,16 +235,20 @@ func (r gatewayReply) reason() string {
 	return body.Error.Reason
 }
 
-func (w *nativeWorld) send(path string, device clientbridge.BoundDevice, body string) gatewayReply {
+// send posts a request with a device key. headers are names and values in turn.
+func (w *nativeWorld) send(path string, device clientbridge.BoundDevice, body string, headers ...string) gatewayReply {
 	w.t.Helper()
 	req, err := http.NewRequest(http.MethodPost, w.gateway+path, strings.NewReader(body))
 	require.NoError(w.t, err)
 	req.Header.Set("Content-Type", "application/json")
-	if strings.HasSuffix(path, "/messages") {
+	if strings.Contains(path, "/messages") {
 		req.Header.Set("x-api-key", device.Key)
 		req.Header.Set("anthropic-version", "2023-06-01")
 	} else {
 		req.Header.Set("Authorization", "Bearer "+device.Key)
+	}
+	for i := 0; i+1 < len(headers); i += 2 {
+		req.Header.Set(headers[i], headers[i+1])
 	}
 	resp, err := http.DefaultClient.Do(req)
 	require.NoError(w.t, err)
@@ -728,5 +741,192 @@ func TestOneBridgeNativeGateway(t *testing.T) {
 	t.Run("an account that never paid runs two requests at once and the rest wait", func(t *testing.T) {
 		user, device := w.account("claude_code", 0, 5*walletUnits, true)
 		atOnce(t, user, device, 5, 2)
+	})
+
+	// untouched checks that a request left nothing behind: no call to the
+	// supplier, no charge, no usage row and nothing set aside.
+	untouched := func(t *testing.T, user int64, calls int) {
+		t.Helper()
+		time.Sleep(300 * time.Millisecond)
+		require.Len(t, w.supplier.seen(), calls)
+		require.Zero(t, w.scalar(`SELECT count(*) FROM ob_wallet_entries WHERE user_id=$1 AND kind='usage'`, user))
+		require.Zero(t, w.scalar(`SELECT count(*) FROM usage_logs WHERE user_id=$1`, user))
+		require.Zero(t, w.scalar(`SELECT count(*) FROM ob_reservations WHERE user_id=$1`, user))
+	}
+
+	// The two bodies below have the shape Claude Code 2.1.358 and Codex
+	// 0.180.0 send by default, with the text taken out.
+	const claudeCodeBetas = "claude-code-20250219,interleaved-thinking-2025-05-14,context-management-2025-06-27,advanced-tool-use-2025-11-20,effort-2025-11-24"
+	claudeCode := fmt.Sprintf(`{"model":%q,"max_tokens":128000,"stream":true,
+ "thinking":{"type":"adaptive","display":"omitted"},"output_config":{"effort":"medium"},
+ "context_management":{"edits":[{"type":"clear_thinking_20251015","keep":"all"}]},
+ "metadata":{"user_id":"synthetic"},
+ "system":[{"type":"text","text":"a"},{"type":"text","text":"b","cache_control":{"type":"ephemeral"}}],
+ "tools":[{"name":"Bash","description":"d","input_schema":{"type":"object","properties":{"command":{"type":"string"}}}},
+  {"name":"DeferredToolPlaceholder","description":"d","input_schema":{"type":"object"},"defer_loading":true}],
+ "messages":[{"role":"user","content":[{"type":"text","text":"hi"}]},
+  {"role":"system","content":[{"type":"text","text":"reminder","cache_control":{"type":"ephemeral"}}]}]}`, nativeClaudeModel)
+	codex := fmt.Sprintf(`{"model":%q,"stream":true,"store":false,"parallel_tool_calls":false,"tool_choice":"auto",
+ "include":["reasoning.encrypted_content"],"reasoning":{"effort":"low","context":"all_turns"},"text":{"verbosity":"low"},
+ "prompt_cache_key":"01a2ad90-8bf0-70c1-b7d8-8e49189520e1",
+ "client_metadata":{"originator":"codex_exec","session_id":"s","x-codex-installation-id":"installation-fixture"},
+ "input":[{"type":"additional_tools","id":"at_1","role":"developer","tools":[
+   {"type":"namespace","name":"functions","description":"","tools":[
+     {"type":"custom","name":"exec","description":"d","format":{"type":"grammar","syntax":"lark","definition":"start: /.+/"}},
+     {"type":"function","name":"wait","description":"d","strict":false,"parameters":{"type":"object","properties":{"cell_id":{"type":"string"}}}}]}]},
+  {"type":"message","role":"developer","content":[{"type":"input_text","text":"rules"}]},
+  {"type":"message","role":"user","content":[{"type":"input_text","text":"hi"}]}]}`, nativeOpenAIModel)
+
+	t.Run("what claude code sends by default is served as it comes", func(t *testing.T) {
+		user, device := w.account("claude_code", 5*walletUnits, 0, true)
+		w.paying(user)
+		w.supplier.usage(1200, 80)
+		before := len(w.supplier.seen())
+		reply := w.send("/v1/messages?beta=true", device, claudeCode, "anthropic-beta", claudeCodeBetas)
+		require.Equal(t, http.StatusOK, reply.Status, reply.Body)
+		require.Contains(t, reply.Body, "message_stop")
+		require.Equal(t, unitsFor(1200, 80, nativeClaudeRate), w.charges(user, 1))
+
+		seen := w.supplier.seen()
+		require.Len(t, seen, before+1)
+		sent := seen[before]
+		for _, field := range []string{"context_management", "thinking", "output_config", "tools", "messages", "system", "max_tokens"} {
+			require.JSONEq(t, gjson.Get(claudeCode, field).Raw, gjson.GetBytes(sent.Body, field).Raw, field)
+		}
+		for _, beta := range strings.Split(claudeCodeBetas, ",") {
+			require.Contains(t, sent.Beta, beta)
+		}
+	})
+
+	t.Run("what codex sends by default is served without its client metadata", func(t *testing.T) {
+		user, device := w.account("codex_cli", 0, 5*walletUnits, true)
+		w.supplier.usage(900, 40)
+		before := len(w.supplier.seen())
+		reply := w.send("/v1/responses", device, codex)
+		require.Equal(t, http.StatusOK, reply.Status, reply.Body)
+		require.Equal(t, unitsFor(900, 40, nativeOpenAIRate), w.charges(user, 1))
+
+		seen := w.supplier.seen()
+		require.Len(t, seen, before+1)
+		sent := seen[before].Body
+		require.False(t, gjson.GetBytes(sent, "client_metadata").Exists())
+		require.NotContains(t, string(sent), "installation-fixture")
+		require.False(t, gjson.GetBytes(sent, "store").Bool())
+		// The native gateway adjusts some fields to the model, text among them.
+		for _, field := range []string{"input", "reasoning", "include", "prompt_cache_key"} {
+			require.JSONEq(t, gjson.Get(codex, field).Raw, gjson.GetBytes(sent, field).Raw, field)
+		}
+	})
+
+	t.Run("what the gateway cannot charge for does not reach the supplier", func(t *testing.T) {
+		claudeUser, claude := w.account("claude_code", 5*walletUnits, 0, true)
+		w.paying(claudeUser)
+		codexUser, codexDevice := w.account("codex_cli", 5*walletUnits, 0, true)
+		w.paying(codexUser)
+		before := len(w.supplier.seen())
+		with := func(body, field, value string) string {
+			t.Helper()
+			out, err := sjson.SetRaw(body, field, value)
+			require.NoError(t, err)
+			return out
+		}
+		for _, tc := range []struct {
+			path    string
+			device  clientbridge.BoundDevice
+			body    string
+			message string
+		}{
+			{"/v1/messages?beta=true", claude, with(claudeCode, "tools.-1", `{"type":"web_search_20260318","name":"web_search"}`), "tool type web_search_20260318 is not available"},
+			{"/v1/messages?beta=true", claude, with(claudeCode, "tools.-1", `{"type":"code_execution_20260521","name":"code_execution"}`), "tool type code_execution_20260521 is not available"},
+			{"/v1/messages?beta=true", claude, with(claudeCode, "messages.1.content.-1", `{"type":"tool_addition","tool":{"type":"tool_definition","definition":{"type":"web_fetch_20260318","name":"web_fetch"}}}`), "tool type web_fetch_20260318 is not available"},
+			{"/v1/messages?beta=true", claude, with(claudeCode, "context_management.edits.-1", `{"type":"compact_20260112"}`), "context edit compact_20260112 is not available"},
+			{"/v1/messages?beta=true", claude, with(claudeCode, "mcp_servers", `[{"type":"url","url":"https://mcp.invalid","name":"m"}]`), "field mcp_servers is not available"},
+			{"/v1/messages?beta=true", claude, with(claudeCode, "speed", `"fast"`), "speed fast is not available"},
+			{"/v1/messages?beta=true", claude, with(claudeCode, "fallbacks", `"default"`), "field fallbacks is not available"},
+			{"/v1/responses", codexDevice, with(codex, "input.0.tools.-1", `{"type":"image_generation"}`), "tool type image_generation is not available"},
+			{"/v1/responses", codexDevice, with(codex, "input.0.tools.0.tools.-1", `{"type":"web_search"}`), "tool type web_search is not available"},
+			{"/v1/responses", codexDevice, with(codex, "tools", `[{"type":"code_interpreter","container":{"type":"auto"}}]`), "tool type code_interpreter is not available"},
+			{"/v1/responses", codexDevice, with(codex, "previous_response_id", `"resp_1"`), "field previous_response_id is not available"},
+			{"/v1/responses", codexDevice, with(codex, "service_tier", `"priority"`), "service_tier priority is not available"},
+			{"/v1/responses", codexDevice, with(codex, "background", `true`), "field background is not available"},
+			{"/v1/responses/compact", codexDevice, with(codex, "input.0.tools.-1", `{"type":"web_search"}`), "tool type web_search is not available"},
+		} {
+			reply := w.send(tc.path, tc.device, tc.body)
+			require.Equal(t, http.StatusUnprocessableEntity, reply.Status, reply.Body)
+			require.Equal(t, "unsupported_feature", reply.reason(), reply.Body)
+			require.Equal(t, tc.message, gjson.Get(reply.Body, "error.message").String(), reply.Body)
+		}
+		// A key in other letters may be read as the feature by a supplier that
+		// ignores the case, so the request is refused for reading two ways.
+		for _, tc := range []struct {
+			path   string
+			device clientbridge.BoundDevice
+			body   string
+		}{
+			{"/v1/messages?beta=true", claude, with(claudeCode, "Speed", `"fast"`)},
+			{"/v1/messages?beta=true", claude, with(claudeCode, "tools.0.Type", `"web_search_20260318"`)},
+			{"/v1/responses", codexDevice, with(codex, "Tools", `[{"type":"web_search"}]`)},
+		} {
+			reply := w.send(tc.path, tc.device, tc.body)
+			require.Equal(t, http.StatusUnprocessableEntity, reply.Status, reply.Body)
+			require.Equal(t, "ambiguous_request", reply.reason(), reply.Body)
+		}
+		untouched(t, claudeUser, before)
+		untouched(t, codexUser, before)
+	})
+
+	t.Run("counting tokens is passed on and costs nothing", func(t *testing.T) {
+		user, device := w.account("claude_code", 0, 2*walletUnits, true)
+		w.supplier.usage(4321, 0)
+		before := len(w.supplier.seen())
+		// The count is of the request as the client would send it, so the
+		// output limit is not lowered here and a tool is not looked at.
+		body, err := sjson.SetRaw(claudeCode, "tools.-1", `{"type":"web_search_20260318","name":"web_search"}`)
+		require.NoError(t, err)
+		body, err = sjson.Delete(body, "stream")
+		require.NoError(t, err)
+		reply := w.send("/v1/messages/count_tokens?beta=true", device, body, "anthropic-beta", claudeCodeBetas)
+		require.Equal(t, http.StatusOK, reply.Status, reply.Body)
+		require.JSONEq(t, `{"input_tokens":4321}`, reply.Body)
+
+		seen := w.supplier.seen()
+		require.Len(t, seen, before+1)
+		require.Equal(t, "/v1/messages/count_tokens", seen[before].Path)
+		require.Equal(t, "supplier-fixture", seen[before].Auth)
+		require.Equal(t, "web_search_20260318", gjson.GetBytes(seen[before].Body, "tools.2.type").String())
+		untouched(t, user, before+1)
+		paid, grant := w.wallet(user)
+		require.Zero(t, paid)
+		require.EqualValues(t, 2*walletUnits, grant)
+
+		// An account outside the native path has nowhere to count.
+		outsider, other := w.account("claude_code", 0, 2*walletUnits, false)
+		reply = w.send("/v1/messages/count_tokens?beta=true", other, body)
+		require.Equal(t, http.StatusUnprocessableEntity, reply.Status, reply.Body)
+		require.Equal(t, "unsupported_budget_profile", reply.reason())
+		require.Equal(t, "error", gjson.Get(reply.Body, "type").String())
+		untouched(t, outsider, before+1)
+	})
+
+	t.Run("a compaction codex asks for is charged like a request", func(t *testing.T) {
+		user, device := w.account("codex_cli", 0, 5*walletUnits, true)
+		w.supplier.usage(3000, 150)
+		before := len(w.supplier.seen())
+		body, err := sjson.Delete(codex, "stream")
+		require.NoError(t, err)
+		body, err = sjson.Set(body, "instructions", "summarize")
+		require.NoError(t, err)
+		reply := w.send("/v1/responses/compact", device, body)
+		require.Equal(t, http.StatusOK, reply.Status, reply.Body)
+		require.Equal(t, "response.compaction", gjson.Get(reply.Body, "object").String(), reply.Body)
+		require.Equal(t, unitsFor(3000, 150, nativeOpenAIRate), w.charges(user, 1))
+
+		seen := w.supplier.seen()
+		require.Len(t, seen, before+1)
+		require.True(t, strings.HasSuffix(seen[before].Path, "/responses/compact"), seen[before].Path)
+		require.False(t, gjson.GetBytes(seen[before].Body, "client_metadata").Exists())
+		require.NotContains(t, string(seen[before].Body), "installation-fixture")
+		require.JSONEq(t, gjson.Get(codex, "input").Raw, gjson.GetBytes(seen[before].Body, "input").Raw)
+		require.EqualValues(t, 9002, w.scalar(`SELECT group_id FROM usage_logs WHERE user_id=$1`, user))
 	})
 }
