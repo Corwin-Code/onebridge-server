@@ -1,6 +1,6 @@
 # OneBridge 服务端工程交接
 
-[统一模型目录、实时结算与离线验收](portal-support-pricing.md#统一价目表) · [独享线路与零费用验收](private-routes.md) · [渠道定价校验](native-pricing-vectors.md)
+[统一模型目录、实时结算与离线验收](portal-support-pricing.md#统一价目表) · [独享线路与零费用验收](private-routes.md) · [渠道定价校验](native-pricing-vectors.md) · [原生网关钱包计费](native-wallet-billing.md)
 
 候选代码的本地验证结果和待取得的生产证据见[候选验收记录](v1-candidate-checks-2026-12-03.md)。网关、钱包、试用、收退款及每日对账的操作步骤见[邀请试点运行手册](invitation-runbook.md)。供应商实扣验收、提并发、预付余额告警及冷备切流见[新加坡部署运维手册](singapore-operations.md)。
 
@@ -68,6 +68,7 @@ gh pr checks "$sync_branch" --repo Corwin-Code/onebridge-server --required --wat
 
 - **原项目 CI。** Go 版本取自 `backend/go.mod`，Node 和 pnpm 版本见工作流。在仓库根执行 `pnpm --dir frontend install --frozen-lockfile`、`make -C backend test-unit`、`make -C backend test-integration` 和 `make test-frontend`。集成测试需要可用的容器环境。[原项目 CI](../../.github/workflows/backend-ci.yml) · [开发指南](../../DEV_GUIDE.md)
 - **冻结、重试与扣费。** 用真实 PostgreSQL 和供应商桩争用同一钱包，核对冻结、捕获和释放守恒。对 Messages／Responses 均检查最终物理出站的输出硬限和次数。模拟重试、断流及重复回执，验证同一预留只发送一次、待核可恢复、客户最多扣一次。独享线路的扣款不超过冻结额，回执超界时停用线路。其余线路按回执实际用量结算，超过冻结额时补扣不超过可用余额，差额记差异。[钱包并发与结算](../../backend/internal/clientbridge/store_integration_test.go) · [最终出站测试](../../backend/internal/handler/clientbridge_gateway_integration_test.go) · [独享线路封顶](../../backend/internal/clientbridge/authorized_charge_integration_test.go) · [超额结算](../../backend/internal/handler/clientbridge_models_integration_test.go)
+- **原生网关钱包计费。** 设备 Key 走原生网关时，用量在请求结束后从钱包扣。同步上游后核对文档列出的六处改动，并跑整链路测试：赠额先扣、欠费后拒绝、扣款失败重试且只扣一次、并发上限。[改动清单与测试命令](native-wallet-billing.md#同步上游时要核对的地方) · [整链路测试](../../backend/cmd/server/onebridge_native_integration_test.go)
 - **币种与契约。** 以 ¥1 为对照，比较订单 100 分、钱包 100,000,000 单位，以及 Web、账单和 CSV 的 CNY 展示。旧账与采购保留原币种，按锁定的 `tariff_version` 复算。跑 OpenAPI draft.2／draft.3、离线路由及兼容样例，核对桌面锁定的契约摘要。[OneBridge 专项 CI](../../.github/workflows/onebridge-contract.yml) · [计费与契约决策](onebridge_v1_architecture.md)
 
 ## 确认数据库集成测试实际执行
