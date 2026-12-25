@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"math"
+	"strings"
 
 	"github.com/Wei-Shaw/sub2api/internal/clientbridge"
 	"github.com/Wei-Shaw/sub2api/internal/config"
@@ -126,10 +127,19 @@ func (n *nativeBilling) admit(c *gin.Context, store *clientbridge.Store, d clien
 		if protocol == "responses" {
 			field = "max_output_tokens"
 		}
+		limit := int(gjson.GetBytes(admission.Body, field).Int())
+		// The native gateway sends a compaction on without the output limit
+		// it names. An account that has never paid cannot lower its worst case
+		// by naming one there, so its compaction is estimated as a request
+		// that names none.
+		if protocol == "responses" && !admission.Paying &&
+			(strings.HasSuffix(c.Request.URL.Path, "/compact") || service.HasCompactionTriggerInInput(admission.Body)) {
+			limit = 0
+		}
 		ceiling, priced := n.ceiling(ctx, key, service.InflightEstimateRequest{
 			Model:     admission.Model,
 			BodyBytes: len(admission.Body),
-			MaxTokens: int(gjson.GetBytes(admission.Body, field).Int()),
+			MaxTokens: limit,
 		})
 		// A model the gateway cannot price would be served and then charged
 		// nothing. That is a fault in the route, whoever is asking.

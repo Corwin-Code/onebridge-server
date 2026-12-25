@@ -230,6 +230,43 @@ func TestManagedGatewayNativeResponses(t *testing.T) {
 	require.Equal(t, len(e.seen.body), e.asked[0].BodyBytes)
 }
 
+// The native gateway sends a compaction on without the output limit it names,
+// so an account that has never paid cannot lower its worst case by naming a
+// small one there.
+func TestManagedGatewayNativeUnpaidCompactionEstimate(t *testing.T) {
+	e := newNativeEntry(t)
+	e.group.Platform = service.PlatformOpenAI
+	d := e.device(1, "codex_cli")
+	const small = `{"model":"native-gpt","input":[{"role":"user","content":"hi"}],"max_output_tokens":1}`
+	const triggered = `{"model":"native-gpt","input":[{"role":"user","content":"hi"},{"type":"compaction_trigger"}],"max_output_tokens":1}`
+	estimated := func(path, body string) int {
+		t.Helper()
+		e.asked = nil
+		status, _ := e.post(path, d.Key, body)
+		require.Equal(t, http.StatusTeapot, status, path)
+		require.Len(t, e.asked, 1, path)
+		return e.asked[0].MaxTokens
+	}
+	require.Equal(t, 1, estimated("/v1/responses", small))
+	for _, path := range []string{"/v1/responses/compact", "/responses/compact", "/backend-api/codex/responses/compact"} {
+		require.Zero(t, estimated(path, small), path)
+	}
+	// A request with a compaction trigger is sent on as a compaction.
+	require.Zero(t, estimated("/v1/responses", triggered))
+	// The limit goes on in the body as the client wrote it, for the gateway
+	// to drop or keep.
+	require.EqualValues(t, 1, gjson.Get(e.seen.body, "max_output_tokens").Int())
+
+	// A paying account is estimated at what it names, as on any request.
+	_, err := e.db.Exec(`INSERT INTO ob_payment_channels(method,issuer,merchant_ref,provider_instance_id,enabled) VALUES ('alipay_qr','issuer','merchant',1,true);
+ INSERT INTO ob_products(id,amount_fen,paid_units,enabled) VALUES ('p10',1000,1000000000,true);
+ INSERT INTO ob_topup_orders(id,user_id,idempotency_key,product_id,method,issuer,merchant_ref,instance_id,amount_fen,paid_units,grant_units,state,expires_at)
+ VALUES ('first',1,'first','p10','alipay_qr','issuer','merchant',1,1000,1000000000,0,'credited',now()+interval '1 hour')`)
+	require.NoError(t, err)
+	require.Equal(t, 1, estimated("/v1/responses/compact", small))
+	require.Equal(t, 1, estimated("/v1/responses", triggered))
+}
+
 // An account that has never paid is handed on with the lowered max_tokens in
 // its body, and the estimate is asked about that body. A responses request is
 // handed on without a limit and estimated at the most it may produce. Either
