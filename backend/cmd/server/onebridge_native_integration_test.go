@@ -1,0 +1,649 @@
+//go:build integration
+
+package main
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/Wei-Shaw/sub2api/internal/clientbridge"
+	"github.com/Wei-Shaw/sub2api/internal/handler"
+	"github.com/Wei-Shaw/sub2api/internal/repository"
+	"github.com/google/uuid"
+	_ "github.com/lib/pq"
+	"github.com/stretchr/testify/require"
+	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
+	tcredis "github.com/testcontainers/testcontainers-go/modules/redis"
+)
+
+// The whole server runs here against a real PostgreSQL and Redis, with a local
+// stub in place of the suppliers. A device key request goes in at the HTTP
+// entry and the test reads what came out in the wallet ledger and usage_logs.
+//
+// Prices, the group rate and every credential in this file are synthetic.
+
+const (
+	nativeInputPrice  = 0.000002 // per token
+	nativeOutputPrice = 0.00001
+	nativeClaudeRate  = 2.5
+	nativeOpenAIRate  = 0.5
+	nativeClaudeModel = "claude-sonnet-4-5"
+	nativeOpenAIModel = "gpt-5.1"
+	// Routed in the catalog, but no channel prices it.
+	nativeUnpricedModel = "native-fixture-unpriced"
+	walletUnits         = 100_000_000 // per CNY
+)
+
+// supplierStub answers the two supplier APIs with the usage the test sets.
+type supplierStub struct {
+	mu       sync.Mutex
+	input    int
+	output   int
+	requests []supplierRequest
+	// While gate is set, requests wait on it and are counted in waiting.
+	gate    chan struct{}
+	waiting int
+}
+
+type supplierRequest struct {
+	Path string
+	Auth string
+	Body []byte
+}
+
+func (s *supplierStub) usage(input, output int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.input, s.output = input, output
+}
+
+// hold makes the supplier keep every request open until the returned function
+// is called.
+func (s *supplierStub) hold() (release func()) {
+	gate := make(chan struct{})
+	s.mu.Lock()
+	s.gate, s.waiting = gate, 0
+	s.mu.Unlock()
+	return func() {
+		s.mu.Lock()
+		s.gate = nil
+		s.mu.Unlock()
+		close(gate)
+	}
+}
+
+func (s *supplierStub) held() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.waiting
+}
+
+func (s *supplierStub) seen() []supplierRequest {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]supplierRequest(nil), s.requests...)
+}
+
+func (s *supplierStub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	body, _ := io.ReadAll(r.Body)
+	auth := r.Header.Get("x-api-key")
+	if auth == "" {
+		auth = r.Header.Get("Authorization")
+	}
+	s.mu.Lock()
+	s.requests = append(s.requests, supplierRequest{Path: r.URL.Path, Auth: auth, Body: body})
+	input, output := s.input, s.output
+	gate := s.gate
+	if gate != nil {
+		s.waiting++
+	}
+	s.mu.Unlock()
+	if gate != nil {
+		<-gate
+	}
+	var req struct {
+		Model  string `json:"model"`
+		Stream bool   `json:"stream"`
+	}
+	_ = json.Unmarshal(body, &req)
+	id := strings.ReplaceAll(uuid.NewString(), "-", "")
+	switch {
+	case strings.HasSuffix(r.URL.Path, "/messages") && req.Stream:
+		w.Header().Set("Content-Type", "text/event-stream")
+		for _, event := range [][2]string{
+			{"message_start", fmt.Sprintf(`{"type":"message_start","message":{"id":"msg_%s","type":"message","role":"assistant","model":%q,"content":[],"stop_reason":null,"usage":{"input_tokens":%d,"output_tokens":1}}}`, id, req.Model, input)},
+			{"content_block_start", `{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`},
+			{"content_block_delta", `{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"ok"}}`},
+			{"content_block_stop", `{"type":"content_block_stop","index":0}`},
+			{"message_delta", fmt.Sprintf(`{"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":%d}}`, output)},
+			{"message_stop", `{"type":"message_stop"}`},
+		} {
+			_, _ = fmt.Fprintf(w, "event: %s\ndata: %s\n\n", event[0], event[1])
+			if f, ok := w.(http.Flusher); ok {
+				f.Flush()
+			}
+		}
+	case strings.HasSuffix(r.URL.Path, "/messages"):
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprintf(w, `{"id":"msg_%s","type":"message","role":"assistant","model":%q,"content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn","stop_sequence":null,"usage":{"input_tokens":%d,"output_tokens":%d}}`, id, req.Model, input, output)
+	case strings.HasSuffix(r.URL.Path, "/responses"):
+		completed := fmt.Sprintf(`{"id":"resp_%s","object":"response","status":"completed","model":%q,"output":[{"type":"message","id":"msg_%s","role":"assistant","status":"completed","content":[{"type":"output_text","text":"ok","annotations":[]}]}],"usage":{"input_tokens":%d,"input_tokens_details":{"cached_tokens":0},"output_tokens":%d,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":%d}}`,
+			id, req.Model, id, input, output, input+output)
+		if req.Stream {
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = fmt.Fprintf(w, "event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":%s}\n\n", completed)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, completed)
+	default:
+		http.NotFound(w, r)
+	}
+}
+
+type nativeWorld struct {
+	t        *testing.T
+	db       *sql.DB
+	store    *clientbridge.Store
+	gateway  string
+	supplier *supplierStub
+}
+
+func (w *nativeWorld) exec(query string, args ...any) {
+	w.t.Helper()
+	_, err := w.db.Exec(query, args...)
+	require.NoError(w.t, err)
+}
+
+func (w *nativeWorld) scalar(query string, args ...any) int64 {
+	w.t.Helper()
+	var n int64
+	require.NoError(w.t, w.db.QueryRow(query, args...).Scan(&n))
+	return n
+}
+
+// account creates a user with a wallet and one device key for the tool.
+func (w *nativeWorld) account(tool string, paid, grant int64, enrolled bool) (int64, clientbridge.BoundDevice) {
+	w.t.Helper()
+	var user int64
+	require.NoError(w.t, w.db.QueryRow(`INSERT INTO users(email,password_hash,role,status) VALUES ($1,'fixture','user','active') RETURNING id`,
+		uuid.NewString()+"@fixture.invalid").Scan(&user))
+	w.exec(`INSERT INTO ob_wallets(user_id) VALUES ($1)`, user)
+	if paid > 0 {
+		w.exec(`INSERT INTO ob_wallet_entries(user_id,operation_id,kind,available_paid_delta) VALUES ($1,'fixture-paid','opening',$2)`, user, paid)
+	}
+	if grant > 0 {
+		w.exec(`INSERT INTO ob_wallet_entries(user_id,operation_id,kind,available_grant_delta) VALUES ($1,'fixture-grant','trial',$2)`, user, grant)
+	}
+	if enrolled {
+		w.exec(`INSERT INTO ob_native_accounts(user_id) VALUES ($1)`, user)
+	}
+	device, created, err := w.store.Bind(context.Background(), user, uuid.NewString(), clientbridge.DeviceBind{Installation: uuid.NewString(), Tool: tool})
+	require.NoError(w.t, err)
+	require.True(w.t, created)
+	return user, device
+}
+
+// paying records a credited top-up, which is what makes an account a paying one.
+func (w *nativeWorld) paying(user int64) {
+	w.t.Helper()
+	w.exec(`INSERT INTO ob_topup_orders(id,user_id,idempotency_key,product_id,method,issuer,merchant_ref,instance_id,amount_fen,paid_units,grant_units,state,expires_at)
+ VALUES ($1,$2,$1,'fixture','alipay_qr','issuer','merchant',1,1000,1000000000,0,'credited',now()+interval '1 hour')`, uuid.NewString(), user)
+}
+
+func (w *nativeWorld) wallet(user int64) (paid, grant int64) {
+	w.t.Helper()
+	require.NoError(w.t, w.db.QueryRow(`SELECT available_paid,available_grant FROM ob_wallets WHERE user_id=$1`, user).Scan(&paid, &grant))
+	return
+}
+
+type gatewayReply struct {
+	Status int
+	Body   string
+}
+
+func (r gatewayReply) reason() string {
+	var body struct {
+		Error struct {
+			Reason string `json:"reason"`
+		} `json:"error"`
+	}
+	_ = json.Unmarshal([]byte(r.Body), &body)
+	return body.Error.Reason
+}
+
+func (w *nativeWorld) send(path string, device clientbridge.BoundDevice, body string) gatewayReply {
+	w.t.Helper()
+	req, err := http.NewRequest(http.MethodPost, w.gateway+path, strings.NewReader(body))
+	require.NoError(w.t, err)
+	req.Header.Set("Content-Type", "application/json")
+	if strings.HasSuffix(path, "/messages") {
+		req.Header.Set("x-api-key", device.Key)
+		req.Header.Set("anthropic-version", "2023-06-01")
+	} else {
+		req.Header.Set("Authorization", "Bearer "+device.Key)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(w.t, err)
+	defer func() { _ = resp.Body.Close() }()
+	raw, err := io.ReadAll(resp.Body)
+	require.NoError(w.t, err)
+	return gatewayReply{Status: resp.StatusCode, Body: string(raw)}
+}
+
+// charges waits until the account has n usage entries and returns their sum in
+// wallet units. Usage is recorded after the response, on a worker.
+func (w *nativeWorld) charges(user int64, n int) int64 {
+	w.t.Helper()
+	require.Eventually(w.t, func() bool {
+		return w.scalar(`SELECT count(*) FROM ob_wallet_entries WHERE user_id=$1 AND kind='usage'`, user) >= int64(n)
+	}, 20*time.Second, 50*time.Millisecond)
+	// Let a wrongly repeated charge show up before counting.
+	time.Sleep(300 * time.Millisecond)
+	require.EqualValues(w.t, n, w.scalar(`SELECT count(*) FROM ob_wallet_entries WHERE user_id=$1 AND kind='usage'`, user))
+	return -w.scalar(`SELECT COALESCE(sum(available_paid_delta+available_grant_delta),0) FROM ob_wallet_entries WHERE user_id=$1 AND kind='usage'`, user)
+}
+
+func unitsFor(input, output int, rate float64) int64 {
+	cost := (float64(input)*nativeInputPrice + float64(output)*nativeOutputPrice) * rate
+	return int64(cost*walletUnits + 0.5)
+}
+
+func startNativeWorld(t *testing.T) *nativeWorld {
+	t.Helper()
+	ctx := context.Background()
+	if exec.CommandContext(ctx, "docker", "info").Run() != nil {
+		if os.Getenv("CI") != "" {
+			t.Fatal("docker is not available")
+		}
+		t.Skip("docker is not available")
+	}
+	pg, err := tcpostgres.Run(ctx, "postgres:18.1-alpine3.23", tcpostgres.WithDatabase("sub2api_test"),
+		tcpostgres.WithUsername("postgres"), tcpostgres.WithPassword("postgres"), tcpostgres.BasicWaitStrategies())
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = pg.Terminate(ctx) })
+	rd, err := tcredis.Run(ctx, "redis:8.4-alpine")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = rd.Terminate(ctx) })
+	pgHost, err := pg.Host(ctx)
+	require.NoError(t, err)
+	pgPort, err := pg.MappedPort(ctx, "5432/tcp")
+	require.NoError(t, err)
+	rdHost, err := rd.Host(ctx)
+	require.NoError(t, err)
+	rdPort, err := rd.MappedPort(ctx, "6379/tcp")
+	require.NoError(t, err)
+
+	dsn, err := pg.ConnectionString(ctx, "sslmode=disable", "TimeZone=UTC")
+	require.NoError(t, err)
+	db, err := sql.Open("postgres", dsn)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close() })
+	require.Eventually(t, func() bool { return db.PingContext(ctx) == nil }, 30*time.Second, 250*time.Millisecond)
+	require.NoError(t, repository.ApplyMigrations(ctx, db))
+
+	supplier := &supplierStub{input: 1000, output: 500}
+	upstream := httptest.NewServer(supplier)
+	t.Cleanup(upstream.Close)
+	w := &nativeWorld{t: t, db: db, supplier: supplier}
+
+	// Routes, prices and suppliers go in before the server starts, so it reads
+	// them like any configuration it finds at boot.
+	credentials := fmt.Sprintf(`{"api_key":"supplier-fixture","base_url":%q}`, upstream.URL)
+	w.exec(`INSERT INTO groups(id,name,platform,rate_multiplier,status,subscription_type) VALUES
+ (9001,'native-claude','anthropic',$1,'active','standard'),(9002,'native-openai','openai',$2,'active','standard')`, nativeClaudeRate, nativeOpenAIRate)
+	w.exec(`INSERT INTO accounts(id,name,platform,type,credentials,status,schedulable,concurrency) VALUES
+ (9101,'claude-supplier','anthropic','apikey',$1::jsonb,'active',true,20),(9102,'openai-supplier','openai','apikey',$1::jsonb,'active',true,20)`, credentials)
+	w.exec(`INSERT INTO account_groups(account_id,group_id,priority) VALUES (9101,9001,1),(9102,9002,1)`)
+	w.exec(`INSERT INTO channels(id,name,status) VALUES (9201,'native-fixture','active')`)
+	w.exec(`INSERT INTO channel_groups(channel_id,group_id) VALUES (9201,9001),(9201,9002)`)
+	w.exec(`INSERT INTO channel_model_pricing(channel_id,platform,models,billing_mode,input_price,output_price,cache_write_price,cache_read_price) VALUES
+ (9201,'anthropic',$1::jsonb,'token',$3,$4,$3,$3),(9201,'openai',$2::jsonb,'token',$3,$4,$3,$3)`,
+		`["`+nativeClaudeModel+`"]`, `["`+nativeOpenAIModel+`"]`, nativeInputPrice, nativeOutputPrice)
+	w.exec(`INSERT INTO public_pricing_catalog(model_id,protocol,tools,input_price_cny,cache_read_price_cny,output_price_cny,is_public,pricing_version) VALUES
+ ($1,'messages','{claude_code}',1,1,1,true,1),($2,'responses','{codex_cli}',1,1,1,true,1),($3,'messages','{claude_code}',1,1,1,true,1)`,
+		nativeClaudeModel, nativeOpenAIModel, nativeUnpricedModel)
+	w.exec(`INSERT INTO ob_native_routes(model_id,group_id) VALUES ($1,9001),($2,9002),($3,9001)`, nativeClaudeModel, nativeOpenAIModel, nativeUnpricedModel)
+	w.exec(`INSERT INTO ob_payment_channels(method,issuer,merchant_ref,provider_instance_id,enabled) VALUES ('alipay_qr','issuer','merchant',1,true)`)
+	w.exec(`INSERT INTO ob_products(id,amount_fen,paid_units,enabled) VALUES ('fixture',1000,1000000000,true)`)
+
+	dir := t.TempDir()
+	fallback, err := filepath.Abs("../../resources/model-pricing/model_prices_and_context_window.json")
+	require.NoError(t, err)
+	// The price file comes from disk: the remote addresses point nowhere.
+	config := fmt.Sprintf(`
+server:
+  host: 127.0.0.1
+  port: 18080
+  mode: release
+database:
+  host: %s
+  port: %d
+  user: postgres
+  password: postgres
+  dbname: sub2api_test
+  sslmode: disable
+redis:
+  host: %s
+  port: %d
+jwt:
+  secret: "fixture-only-0123456789abcdef0123456789abcdef0123456789abcdef"
+pricing:
+  remote_url: "http://127.0.0.1:1/none.json"
+  hash_url: "http://127.0.0.1:1/none.sha256"
+  data_dir: %q
+  fallback_file: %q
+onebridge:
+  enabled: true
+  gateway_origin: "https://gateway.invalid"
+  binding_replay_key: "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="
+  native_billing: true
+`, pgHost, pgPort.Int(), rdHost, rdPort.Int(), dir, fallback)
+	path := filepath.Join(dir, "config.yaml")
+	require.NoError(t, os.WriteFile(path, []byte(config), 0o600))
+	t.Setenv("CONFIG_FILE", path)
+	t.Setenv("DATA_DIR", dir)
+
+	app, err := initializeApplication(handler.BuildInfo{Version: "test"})
+	require.NoError(t, err)
+	t.Cleanup(app.Cleanup)
+	gateway := httptest.NewServer(app.Server.Handler)
+	t.Cleanup(gateway.Close)
+	w.gateway = gateway.URL
+
+	w.store, err = clientbridge.New(db, "https://gateway.invalid", bytes.Repeat([]byte{1}, 32))
+	require.NoError(t, err)
+	return w
+}
+
+func TestOneBridgeNativeGateway(t *testing.T) {
+	w := startNativeWorld(t)
+	messages := func(maxTokens int, stream bool) string {
+		return fmt.Sprintf(`{"model":%q,"max_tokens":%d,"stream":%t,"messages":[{"role":"user","content":"hi"}]}`, nativeClaudeModel, maxTokens, stream)
+	}
+
+	t.Run("a request is charged to the wallet, grant first", func(t *testing.T) {
+		user, device := w.account("claude_code", 3*walletUnits, 5*walletUnits, true)
+		w.supplier.usage(1000, 500)
+		before := len(w.supplier.seen())
+
+		reply := w.send("/v1/messages", device, messages(1024, false))
+		require.Equal(t, http.StatusOK, reply.Status, reply.Body)
+		require.Contains(t, reply.Body, `"text":"ok"`)
+
+		want := unitsFor(1000, 500, nativeClaudeRate)
+		require.EqualValues(t, 1_750_000, want)
+		require.Equal(t, want, w.charges(user, 1))
+		paid, grant := w.wallet(user)
+		require.EqualValues(t, 3*walletUnits, paid)
+		require.Equal(t, 5*walletUnits-want, grant)
+
+		// The supplier saw its own credential and never the device key.
+		seen := w.supplier.seen()
+		require.Len(t, seen, before+1)
+		require.Equal(t, "supplier-fixture", seen[before].Auth)
+		require.NotContains(t, string(seen[before].Body), device.Key)
+
+		// Usage is attributed to the binding's own api_keys row, and the
+		// amount in usage_logs is the amount the wallet lost.
+		var key, group, account int64
+		var actual float64
+		var model string
+		require.NoError(t, w.db.QueryRow(`SELECT l.api_key_id,l.group_id,l.account_id,l.actual_cost,l.model FROM usage_logs l WHERE l.user_id=$1`, user).
+			Scan(&key, &group, &account, &actual, &model))
+		require.Equal(t, w.scalar(`SELECT api_key_id FROM ob_device_bindings WHERE id=$1`, device.ID), key)
+		require.EqualValues(t, 9001, group)
+		require.EqualValues(t, 9101, account)
+		require.Equal(t, nativeClaudeModel, model)
+		require.InDelta(t, float64(want)/walletUnits, actual, 1e-9)
+
+		// Nothing was held, and the gateway's own balance column is untouched.
+		require.Zero(t, w.scalar(`SELECT count(*) FROM ob_reservations WHERE user_id=$1`, user))
+		require.Zero(t, w.scalar(`SELECT (balance*100000000)::bigint FROM users WHERE id=$1`, user))
+	})
+
+	t.Run("a streamed request is charged the same", func(t *testing.T) {
+		user, device := w.account("claude_code", 0, 5*walletUnits, true)
+		w.supplier.usage(2000, 300)
+		reply := w.send("/v1/messages", device, messages(1024, true))
+		require.Equal(t, http.StatusOK, reply.Status, reply.Body)
+		require.Contains(t, reply.Body, "message_stop")
+		require.Equal(t, unitsFor(2000, 300, nativeClaudeRate), w.charges(user, 1))
+	})
+
+	t.Run("usage beyond the balance leaves a debt and stops the next request", func(t *testing.T) {
+		user, device := w.account("claude_code", 12*walletUnits/10, 0, true)
+		w.paying(user)
+		w.supplier.usage(0, 100_000)
+		reply := w.send("/v1/messages", device, messages(1024, false))
+		require.Equal(t, http.StatusOK, reply.Status, reply.Body)
+
+		want := unitsFor(0, 100_000, nativeClaudeRate)
+		require.EqualValues(t, 250_000_000, want)
+		require.Equal(t, want, w.charges(user, 1))
+		paid, grant := w.wallet(user)
+		require.Equal(t, 12*walletUnits/10-want, paid)
+		require.Negative(t, paid)
+		require.Zero(t, grant)
+
+		before := len(w.supplier.seen())
+		reply = w.send("/v1/messages", device, messages(1024, false))
+		require.Equal(t, http.StatusPaymentRequired, reply.Status, reply.Body)
+		require.Equal(t, "insufficient_budget", reply.reason())
+		require.Len(t, w.supplier.seen(), before)
+	})
+
+	t.Run("an account that never paid cannot start what it cannot cover", func(t *testing.T) {
+		user, device := w.account("claude_code", 0, 5*walletUnits, true)
+		before := len(w.supplier.seen())
+		// Two megabytes count as 500k input tokens, CNY 2.50 at this rate, and
+		// the largest output the estimate allows is another CNY 3.20. The
+		// reservation estimate stops counting input at 200k tokens and would
+		// have put this request at CNY 4.20, inside the balance.
+		large := fmt.Sprintf(`{"model":%q,"max_tokens":128000,"messages":[{"role":"user","content":%q}]}`, nativeClaudeModel, strings.Repeat("a", 2_000_000))
+		reply := w.send("/v1/messages", device, large)
+		require.Equal(t, http.StatusPaymentRequired, reply.Status, reply.Body)
+		require.Equal(t, "insufficient_budget", reply.reason())
+		require.Len(t, w.supplier.seen(), before)
+		require.Zero(t, w.scalar(`SELECT count(*) FROM ob_wallet_entries WHERE user_id=$1 AND kind='usage'`, user))
+
+		// A request it can cover goes through.
+		w.supplier.usage(10, 10)
+		reply = w.send("/v1/messages", device, messages(1024, false))
+		require.Equal(t, http.StatusOK, reply.Status, reply.Body)
+		require.Equal(t, unitsFor(10, 10, nativeClaudeRate), w.charges(user, 1))
+
+		// So does the large one, once the account has paid.
+		w.paying(user)
+		reply = w.send("/v1/messages", device, large)
+		require.Equal(t, http.StatusOK, reply.Status, reply.Body)
+		require.Equal(t, 2*unitsFor(10, 10, nativeClaudeRate), w.charges(user, 2))
+	})
+
+	t.Run("a request without an output limit is taken at the most it may produce", func(t *testing.T) {
+		// Codex sends no output limit at all.
+		user, device := w.account("codex_cli", 0, walletUnits, true)
+		before := len(w.supplier.seen())
+		// 1.6 MB count as 400k input tokens, CNY 0.40 at this rate. With no
+		// limit of its own the request may produce 128k output tokens, CNY 0.64
+		// more. At the 8192 tokens the reservation assumes it would have come
+		// to CNY 0.44 and been let through.
+		input := strings.Repeat("a", 1_600_000)
+		reply := w.send("/v1/responses", device, fmt.Sprintf(`{"model":%q,"input":%q}`, nativeOpenAIModel, input))
+		require.Equal(t, http.StatusPaymentRequired, reply.Status, reply.Body)
+		require.Equal(t, "insufficient_budget", reply.reason())
+		require.Len(t, w.supplier.seen(), before)
+		require.Zero(t, w.scalar(`SELECT count(*) FROM ob_wallet_entries WHERE user_id=$1 AND kind='usage'`, user))
+
+		// With a limit the balance covers, the same input goes through.
+		w.supplier.usage(10, 10)
+		reply = w.send("/v1/responses", device, fmt.Sprintf(`{"model":%q,"input":%q,"max_output_tokens":1024}`, nativeOpenAIModel, input))
+		require.Equal(t, http.StatusOK, reply.Status, reply.Body)
+		require.Equal(t, unitsFor(10, 10, nativeOpenAIRate), w.charges(user, 1))
+	})
+
+	t.Run("the key row of a binding does not sign in", func(t *testing.T) {
+		user, device := w.account("claude_code", 5*walletUnits, 0, true)
+		w.paying(user)
+		w.supplier.usage(10, 10)
+		reply := w.send("/v1/messages", device, messages(1024, false))
+		require.Equal(t, http.StatusOK, reply.Status, reply.Body)
+		require.Equal(t, unitsFor(10, 10, nativeClaudeRate), w.charges(user, 1))
+
+		var secret string
+		require.NoError(t, w.db.QueryRow(`SELECT k.key FROM api_keys k JOIN ob_device_bindings b ON b.api_key_id=k.id WHERE b.id=$1`, device.ID).Scan(&secret))
+		require.True(t, strings.HasPrefix(secret, "ob-managed-"))
+		before := len(w.supplier.seen())
+		for _, path := range []string{"/v1/messages", "/v1/responses"} {
+			reply = w.send(path, clientbridge.BoundDevice{Key: secret}, messages(1024, false))
+			require.Contains(t, []int{http.StatusUnauthorized, http.StatusForbidden}, reply.Status, reply.Body)
+		}
+		require.Len(t, w.supplier.seen(), before)
+		require.Equal(t, unitsFor(10, 10, nativeClaudeRate), w.charges(user, 1))
+	})
+
+	t.Run("a charge that fails is tried again and lands once", func(t *testing.T) {
+		user, device := w.account("claude_code", 0, 5*walletUnits, true)
+		w.exec(`CREATE SEQUENCE native_fixture_failures`)
+		w.exec(`CREATE FUNCTION native_fixture_fail() RETURNS trigger LANGUAGE plpgsql AS $$
+ BEGIN IF nextval('native_fixture_failures') <= 2 THEN RAISE EXCEPTION 'fixture: ledger unavailable'; END IF; RETURN NEW; END $$`)
+		w.exec(`CREATE TRIGGER native_fixture_fail BEFORE INSERT ON ob_wallet_entries FOR EACH ROW WHEN (NEW.kind='usage') EXECUTE FUNCTION native_fixture_fail()`)
+		t.Cleanup(func() {
+			w.exec(`DROP TRIGGER native_fixture_fail ON ob_wallet_entries`)
+			w.exec(`DROP FUNCTION native_fixture_fail()`)
+			w.exec(`DROP SEQUENCE native_fixture_failures`)
+		})
+		w.supplier.usage(1000, 500)
+		reply := w.send("/v1/messages", device, messages(1024, false))
+		require.Equal(t, http.StatusOK, reply.Status, reply.Body)
+
+		want := unitsFor(1000, 500, nativeClaudeRate)
+		require.Equal(t, want, w.charges(user, 1))
+		require.EqualValues(t, 3, w.scalar(`SELECT last_value FROM native_fixture_failures`))
+		// The request was not recorded as free.
+		require.Equal(t, want, w.scalar(`SELECT (actual_cost*100000000)::bigint FROM usage_logs WHERE user_id=$1`, user))
+	})
+
+	t.Run("an account that is not enrolled keeps the prepaid path", func(t *testing.T) {
+		user, device := w.account("claude_code", 0, 5*walletUnits, false)
+		before := len(w.supplier.seen())
+		reply := w.send("/v1/messages", device, messages(1024, false))
+		require.NotEqual(t, http.StatusOK, reply.Status, reply.Body)
+		require.Len(t, w.supplier.seen(), before)
+		require.Zero(t, w.scalar(`SELECT count(*) FROM ob_wallet_entries WHERE user_id=$1 AND kind='usage'`, user))
+		require.Zero(t, w.scalar(`SELECT count(*) FROM usage_logs WHERE user_id=$1`, user))
+		require.Zero(t, w.scalar(`SELECT count(*) FROM api_keys WHERE user_id=$1`, user))
+	})
+
+	t.Run("codex is served on the responses protocol", func(t *testing.T) {
+		user, device := w.account("codex_cli", 0, 5*walletUnits, true)
+		w.supplier.usage(4000, 200)
+		before := len(w.supplier.seen())
+		body := fmt.Sprintf(`{"model":%q,"input":"hi","max_output_tokens":1024,"store":true,"client_metadata":{"session":"s1"}}`, nativeOpenAIModel)
+		reply := w.send("/v1/responses", device, body)
+		require.Equal(t, http.StatusOK, reply.Status, reply.Body)
+
+		require.Equal(t, unitsFor(4000, 200, nativeOpenAIRate), w.charges(user, 1))
+		seen := w.supplier.seen()
+		require.Len(t, seen, before+1)
+		require.Equal(t, "Bearer supplier-fixture", seen[before].Auth)
+		var sent map[string]any
+		require.NoError(t, json.Unmarshal(seen[before].Body, &sent))
+		require.Equal(t, false, sent["store"])
+		require.NotContains(t, sent, "client_metadata")
+		require.EqualValues(t, 9002, w.scalar(`SELECT group_id FROM usage_logs WHERE user_id=$1`, user))
+	})
+
+	t.Run("a console key serves both protocols from one identity", func(t *testing.T) {
+		user, _ := w.account("claude_code", 0, 5*walletUnits, true)
+		device, created, err := w.store.IssueAPIKey(context.Background(), user, uuid.NewString(), "Development")
+		require.NoError(t, err)
+		require.True(t, created)
+		w.supplier.usage(1000, 500)
+		reply := w.send("/v1/messages", device, messages(1024, false))
+		require.Equal(t, http.StatusOK, reply.Status, reply.Body)
+		reply = w.send("/v1/responses", device, fmt.Sprintf(`{"model":%q,"input":"hi"}`, nativeOpenAIModel))
+		require.Equal(t, http.StatusOK, reply.Status, reply.Body)
+
+		require.Equal(t, unitsFor(1000, 500, nativeClaudeRate)+unitsFor(1000, 500, nativeOpenAIRate), w.charges(user, 2))
+		require.EqualValues(t, 1, w.scalar(`SELECT count(DISTINCT api_key_id) FROM usage_logs WHERE user_id=$1`, user))
+		require.EqualValues(t, 2, w.scalar(`SELECT count(DISTINCT group_id) FROM usage_logs WHERE user_id=$1`, user))
+		var name, status string
+		require.NoError(t, w.db.QueryRow(`SELECT k.name,k.status FROM api_keys k JOIN ob_device_bindings b ON b.api_key_id=k.id WHERE b.id=$1`, device.ID).Scan(&name, &status))
+		require.Equal(t, "OneBridge universal", name)
+		require.Equal(t, "disabled", status)
+	})
+
+	t.Run("a model nobody priced is not served", func(t *testing.T) {
+		user, device := w.account("claude_code", 5*walletUnits, 0, true)
+		w.paying(user)
+		before := len(w.supplier.seen())
+		reply := w.send("/v1/messages", device, fmt.Sprintf(`{"model":%q,"max_tokens":16,"messages":[{"role":"user","content":"hi"}]}`, nativeUnpricedModel))
+		require.Equal(t, http.StatusServiceUnavailable, reply.Status, reply.Body)
+		require.Equal(t, "service_unavailable", reply.reason())
+		require.Len(t, w.supplier.seen(), before)
+	})
+
+	t.Run("requests in parallel are each charged once", func(t *testing.T) {
+		user, device := w.account("claude_code", 0, 5*walletUnits, true)
+		w.supplier.usage(1000, 500)
+		const parallel = 8
+		replies := make(chan gatewayReply, parallel)
+		for range parallel {
+			go func() { replies <- w.send("/v1/messages", device, messages(1024, false)) }()
+		}
+		for range parallel {
+			reply := <-replies
+			require.Equal(t, http.StatusOK, reply.Status, reply.Body)
+		}
+		want := parallel * unitsFor(1000, 500, nativeClaudeRate)
+		require.Equal(t, want, w.charges(user, parallel))
+		_, grant := w.wallet(user)
+		require.Equal(t, 5*walletUnits-want, grant)
+		require.EqualValues(t, parallel, w.scalar(`SELECT count(DISTINCT request_id) FROM usage_logs WHERE user_id=$1`, user))
+		require.Equal(t, want, w.scalar(`SELECT (sum(actual_cost)*100000000)::bigint FROM usage_logs WHERE user_id=$1`, user))
+	})
+
+	t.Run("an account runs ten requests at once and the rest wait", func(t *testing.T) {
+		user, device := w.account("claude_code", 0, 5*walletUnits, true)
+		w.supplier.usage(10, 10)
+		release := w.supplier.hold()
+		released := false
+		t.Cleanup(func() {
+			if !released {
+				release()
+			}
+		})
+		const sent = 12
+		replies := make(chan gatewayReply, sent)
+		for range sent {
+			go func() { replies <- w.send("/v1/messages", device, messages(16, false)) }()
+		}
+		require.Eventually(t, func() bool { return w.supplier.held() == 10 }, 20*time.Second, 20*time.Millisecond)
+		// The other two stay queued at the gateway.
+		time.Sleep(time.Second)
+		require.Equal(t, 10, w.supplier.held())
+		require.Empty(t, replies)
+
+		release()
+		released = true
+		for range sent {
+			reply := <-replies
+			require.Equal(t, http.StatusOK, reply.Status, reply.Body)
+		}
+		require.Equal(t, sent*unitsFor(10, 10, nativeClaudeRate), w.charges(user, sent))
+	})
+}

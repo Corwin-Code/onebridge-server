@@ -53,7 +53,8 @@ func Database(t *testing.T) *sql.DB {
 CREATE TABLE accounts(id bigint PRIMARY KEY,platform text DEFAULT 'openai',type text DEFAULT 'apikey',status text DEFAULT 'active',credentials jsonb,extra jsonb DEFAULT '{}',deleted_at timestamptz,expires_at timestamptz,proxy_id bigint,proxy_fallback_origin_id bigint,concurrency int DEFAULT 1,schedulable boolean DEFAULT true,rate_limit_reset_at timestamptz,overload_until timestamptz,temp_unschedulable_until timestamptz);
 CREATE TABLE account_groups(account_id bigint,group_id bigint,PRIMARY KEY(account_id,group_id));
 CREATE TABLE groups(id BIGINT PRIMARY KEY,platform text DEFAULT 'openai',fallback_group_id bigint,fallback_group_id_on_invalid_request bigint,model_routing_enabled boolean DEFAULT false,is_exclusive BOOLEAN DEFAULT false,model_allowlist JSONB DEFAULT '{}',status TEXT DEFAULT 'active',deleted_at TIMESTAMPTZ,subscription_type TEXT DEFAULT 'standard');
-      CREATE TABLE api_keys(id BIGINT PRIMARY KEY,group_id bigint,user_id BIGINT,status TEXT,deleted_at TIMESTAMPTZ);
+      CREATE SEQUENCE api_keys_managed START 900000;
+      CREATE TABLE api_keys(id BIGINT PRIMARY KEY DEFAULT nextval('api_keys_managed'),group_id bigint,user_id BIGINT,key TEXT UNIQUE,name TEXT,status TEXT,deleted_at TIMESTAMPTZ);
       CREATE TABLE user_allowed_groups(group_id BIGINT,user_id BIGINT);
       CREATE TABLE user_subscriptions(user_id BIGINT,status TEXT,deleted_at TIMESTAMPTZ);
       CREATE TABLE payment_orders(user_id BIGINT,status TEXT);
@@ -62,7 +63,7 @@ CREATE TABLE groups(id BIGINT PRIMARY KEY,platform text DEFAULT 'openai',fallbac
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, file := range []string{"033_add_promo_codes.sql", "045_add_announcements.sql", "068_add_announcement_notify_mode.sql", "253_onebridge_wallet.sql", "254_onebridge_devices.sql", "255_onebridge_import.sql", "256_onebridge_native_evidence.sql", "257_onebridge_payments.sql", "258_onebridge_new_user_trial.sql", "259_onebridge_workbuddy.sql", "260_onebridge_account_services.sql", "261_onebridge_support_catalog.sql", "262_onebridge_account_preferences.sql", "263_onebridge_reference_prices.sql", "264_onebridge_console_operations.sql", "265_onebridge_console_v3.sql", "266_onebridge_admin_v3.sql", "267_onebridge_private_routes.sql", "268_onebridge_pilot_ledger.sql", "269_onebridge_model_catalog.sql", "270_onebridge_surface_sync.sql", "271_onebridge_workbuddy_models.sql"} {
+	for _, file := range []string{"033_add_promo_codes.sql", "045_add_announcements.sql", "068_add_announcement_notify_mode.sql", "253_onebridge_wallet.sql", "254_onebridge_devices.sql", "255_onebridge_import.sql", "256_onebridge_native_evidence.sql", "257_onebridge_payments.sql", "258_onebridge_new_user_trial.sql", "259_onebridge_workbuddy.sql", "260_onebridge_account_services.sql", "261_onebridge_support_catalog.sql", "262_onebridge_account_preferences.sql", "263_onebridge_reference_prices.sql", "264_onebridge_console_operations.sql", "265_onebridge_console_v3.sql", "266_onebridge_admin_v3.sql", "267_onebridge_private_routes.sql", "268_onebridge_pilot_ledger.sql", "269_onebridge_model_catalog.sql", "270_onebridge_surface_sync.sql", "271_onebridge_workbuddy_models.sql", "272_onebridge_native_billing.sql"} {
 		raw, e := migrations.FS.ReadFile(file)
 		if e != nil {
 			t.Fatal(e)

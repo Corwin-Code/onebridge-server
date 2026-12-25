@@ -1107,7 +1107,8 @@ func TestOpenAIGatewayServiceRecordUsage_BillingErrorWritesUnsettledUsageLog(t *
 	})
 
 	require.ErrorIs(t, err, billingErr)
-	require.Equal(t, 1, billingRepo.calls)
+	// OneBridge：扣款失败会重试，全部失败后才按未结算记用量。
+	require.Equal(t, usageBillingAttempts, billingRepo.calls)
 	require.Equal(t, 1, usageRepo.calls)
 	require.NotNil(t, usageRepo.lastLog)
 	require.Equal(t, 8, usageRepo.lastLog.InputTokens)

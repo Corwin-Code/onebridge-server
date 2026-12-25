@@ -74,7 +74,9 @@ func (s *Store) Summary(ctx context.Context, user int64) (out Summary, err error
 		return out, e
 	}
 	defer func() { _ = tx.Rollback() }()
-	e = tx.QueryRowContext(ctx, `SELECT now(),COALESCE((SELECT (available_paid+available_grant)::text FROM ob_wallets WHERE user_id=$1),'0'),
+	// Native usage can leave the paid balance in debt. The contract has no
+	// negative amount, so an account in debt reads as having nothing to spend.
+	e = tx.QueryRowContext(ctx, `SELECT now(),COALESCE((SELECT GREATEST(available_paid+available_grant,0)::text FROM ob_wallets WHERE user_id=$1),'0'),
         COALESCE((SELECT (held_paid+held_grant)::text FROM ob_wallets WHERE user_id=$1),'0'),
         COALESCE(SUM(captured_units),0)::text,
         CASE WHEN count(*)=count(cache_difference_units) THEN GREATEST(0,COALESCE(SUM(cache_difference_units),0))::text END

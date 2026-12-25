@@ -1,0 +1,476 @@
+//go:build integration
+
+package clientbridge
+
+import (
+	"context"
+	"database/sql"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
+	"github.com/tidwall/gjson"
+
+	"github.com/Wei-Shaw/sub2api/internal/testutil/onebridgefixture"
+)
+
+const (
+	nativeClaude = `{"model":"native-claude","messages":[{"role":"user","content":"hi"}],"max_tokens":1024}`
+	nativeGPT    = `{"model":"native-gpt","input":"hi","client_metadata":{"session":"s1"},"store":true}`
+)
+
+// nativeFixture lists two models for the native path, one per protocol, each
+// with its own retail group, and enrolls the given accounts.
+func nativeFixture(t *testing.T, s *Store, users ...int64) {
+	t.Helper()
+	_, err := s.db.Exec(`INSERT INTO groups(id,platform) VALUES (901,'anthropic'),(902,'openai');
+ INSERT INTO public_pricing_catalog(model_id,protocol,tools,input_price_cny,cache_read_price_cny,output_price_cny,is_public,pricing_version) VALUES
+ ('native-claude','messages','{claude_code}',1,0,2,true,1),('native-gpt','responses','{codex_cli}',1,0,2,true,1),('prepaid-only','messages','{claude_code}',1,0,2,true,1),
+ ('native-both','messages / responses','{claude_code,codex_cli}',1,0,2,true,1);
+ INSERT INTO ob_native_routes(model_id,group_id) VALUES ('native-claude',901),('native-gpt',902),('native-both',901)`)
+	require.NoError(t, err)
+	for _, user := range users {
+		_, err = s.db.Exec(`INSERT INTO ob_native_accounts(user_id) VALUES ($1)`, user)
+		require.NoError(t, err)
+	}
+}
+
+func identity(user int64, d BoundDevice) DeviceIdentity {
+	return DeviceIdentity{User: user, ID: d.ID, Tool: d.Tool}
+}
+
+const minimumUnits = UnitsPerYuan
+
+func TestNativeAdmissionRouting(t *testing.T) {
+	ctx := context.Background()
+	s := integrationStore(t)
+	seedFunds(t, s, 1, 0, 5*UnitsPerYuan)
+	seedFunds(t, s, 2, 0, 5*UnitsPerYuan)
+	nativeFixture(t, s, 1)
+	claude, codex := testDevice(t, s, 1, "claude_code"), testDevice(t, s, 1, "codex_cli")
+	outsider := testDevice(t, s, 2, "claude_code")
+
+	a, err := s.AdmitNative(ctx, identity(1, claude), "messages", []byte(nativeClaude), minimumUnits)
+	require.NoError(t, err)
+	require.NotNil(t, a)
+	require.Equal(t, "native-claude", a.Model)
+	require.EqualValues(t, 901, a.GroupID)
+	require.EqualValues(t, 5*UnitsPerYuan, a.Balance)
+	require.False(t, a.Paying)
+	require.JSONEq(t, nativeClaude, string(a.Body))
+
+	// Responses are never stored at the supplier, and the client's own
+	// diagnostics are not sent on.
+	b, err := s.AdmitNative(ctx, identity(1, codex), "responses", []byte(nativeGPT), minimumUnits)
+	require.NoError(t, err)
+	require.NotNil(t, b)
+	require.EqualValues(t, 902, b.GroupID)
+	require.JSONEq(t, `{"model":"native-gpt","input":"hi","store":false}`, string(b.Body))
+	require.NotEqual(t, a.KeyID, b.KeyID)
+
+	// A model offered to both tools is served to each on its own protocol,
+	// from the one group the model is routed to.
+	for _, tc := range []struct {
+		d        BoundDevice
+		protocol string
+		body     string
+	}{{claude, "messages", `{"model":"native-both","messages":[],"max_tokens":8}`}, {codex, "responses", `{"model":"native-both","input":"hi"}`}} {
+		both, err := s.AdmitNative(ctx, identity(1, tc.d), tc.protocol, []byte(tc.body), minimumUnits)
+		require.NoError(t, err)
+		require.NotNil(t, both, tc.protocol)
+		require.EqualValues(t, 901, both.GroupID)
+	}
+
+	stays := func(name string, d DeviceIdentity, protocol, body string) {
+		t.Helper()
+		got, err := s.AdmitNative(ctx, d, protocol, []byte(body), minimumUnits)
+		require.NoError(t, err, name)
+		require.Nil(t, got, name)
+	}
+	stays("account not enrolled", identity(2, outsider), "messages", nativeClaude)
+	stays("model without a native route", identity(1, claude), "messages", `{"model":"prepaid-only","messages":[],"max_tokens":8}`)
+	stays("model not listed", identity(1, claude), "messages", `{"model":"unknown","messages":[],"max_tokens":8}`)
+	stays("model of the other protocol", identity(1, claude), "messages", `{"model":"native-gpt","messages":[],"max_tokens":8}`)
+	stays("tool on the wrong protocol", identity(1, claude), "responses", nativeGPT)
+	stays("workbuddy", DeviceIdentity{User: 1, ID: codex.ID, Tool: "workbuddy"}, "responses", nativeGPT)
+	// An account that is not enrolled is not even parsed here.
+	stays("unparsed for others", identity(2, outsider), "messages", `{not json`)
+
+	// Each condition alone takes the request off the native path, and
+	// restoring it brings the request back.
+	for _, tc := range []struct{ name, change, restore string }{
+		{"unpublished", `UPDATE public_pricing_catalog SET is_public=false WHERE model_id='native-claude'`, `UPDATE public_pricing_catalog SET is_public=true WHERE model_id='native-claude'`},
+		{"retired", `UPDATE public_pricing_catalog SET deleted_at=now() WHERE model_id='native-claude'`, `UPDATE public_pricing_catalog SET deleted_at=NULL WHERE model_id='native-claude'`},
+		{"tool not offered", `UPDATE public_pricing_catalog SET tools='{codex_cli}' WHERE model_id='native-claude'`, `UPDATE public_pricing_catalog SET tools='{claude_code}' WHERE model_id='native-claude'`},
+		{"group disabled", `UPDATE groups SET status='inactive' WHERE id=901`, `UPDATE groups SET status='active' WHERE id=901`},
+		{"group deleted", `UPDATE groups SET deleted_at=now() WHERE id=901`, `UPDATE groups SET deleted_at=NULL WHERE id=901`},
+		{"subscription group", `UPDATE groups SET subscription_type='subscription' WHERE id=901`, `UPDATE groups SET subscription_type='standard' WHERE id=901`},
+		{"route removed", `DELETE FROM ob_native_routes WHERE model_id='native-claude'`, `INSERT INTO ob_native_routes(model_id,group_id) VALUES ('native-claude',901)`},
+		{"account removed", `DELETE FROM ob_native_accounts WHERE user_id=1`, `INSERT INTO ob_native_accounts(user_id) VALUES (1)`},
+	} {
+		_, err = s.db.Exec(tc.change)
+		require.NoError(t, err, tc.name)
+		stays(tc.name, identity(1, claude), "messages", nativeClaude)
+		_, err = s.db.Exec(tc.restore)
+		require.NoError(t, err, tc.name)
+		back, err := s.AdmitNative(ctx, identity(1, claude), "messages", []byte(nativeClaude), minimumUnits)
+		require.NoError(t, err, tc.name)
+		require.NotNil(t, back, tc.name)
+		require.Equal(t, a.KeyID, back.KeyID, tc.name)
+	}
+}
+
+// The request is held to the rules of the prepaid path, with the same faults.
+func TestNativeAdmissionKeepsRequestRules(t *testing.T) {
+	ctx := context.Background()
+	s := integrationStore(t)
+	seedFunds(t, s, 1, 0, 5*UnitsPerYuan)
+	nativeFixture(t, s, 1)
+	onebridgefixture.PublishFixture(t, s.db, "fixture")
+	claude, codex := testDevice(t, s, 1, "claude_code"), testDevice(t, s, 1, "codex_cli")
+	for _, tc := range []struct {
+		d        BoundDevice
+		protocol string
+		body     string
+	}{
+		{claude, "messages", `{not json`},
+		{claude, "messages", `{"model":"native-claude","model":"other","messages":[],"max_tokens":8}`},
+		{claude, "messages", `{"messages":[],"max_tokens":8}`},
+		{claude, "messages", `{"model":"native-claude","stream":"yes","messages":[],"max_tokens":8}`},
+		{claude, "messages", `{"model":"native-claude","messages":[{"role":"user","content":[{"type":"image","source":{"type":"base64","data":"AA=="}}]}],"max_tokens":8}`},
+		{claude, "messages", `{"model":"native-claude","messages":[],"max_tokens":8,"mcp_servers":[]}`},
+		{claude, "messages", `{"model":"native-claude","messages":[],"max_tokens":8,"tools":[{"type":"web_search_20250305","name":"web_search"}]}`},
+		{codex, "responses", `{"model":"native-gpt","input":"hi","previous_response_id":"resp_1"}`},
+		{codex, "responses", `{"model":"native-gpt","input":"hi","tools":[{"type":"web_search"}]}`},
+		{codex, "responses", `{"model":"native-gpt","input":"hi","client_metadata":{"a":1}}`},
+	} {
+		got, native := s.AdmitNative(ctx, identity(1, tc.d), tc.protocol, []byte(tc.body), minimumUnits)
+		require.Nil(t, got, tc.body)
+		var want *Fault
+		require.ErrorAs(t, native, &want, tc.body)
+		_, prepaid := s.PrepareNative(ctx, identity(1, tc.d), tc.protocol, []byte(tc.body))
+		var have *Fault
+		require.ErrorAs(t, prepaid, &have, tc.body)
+		require.Equal(t, have.Status, want.Status, tc.body)
+		require.Equal(t, have.Reason, want.Reason, tc.body)
+	}
+}
+
+// The balance that admits a request is paid plus grant. A debt counts against
+// the grant, and nothing is held for the request.
+func TestNativeAdmissionBalance(t *testing.T) {
+	ctx := context.Background()
+	s := integrationStore(t)
+	seedFunds(t, s, 1, 2*UnitsPerYuan, 3*UnitsPerYuan)
+	nativeFixture(t, s, 1)
+	d := identity(1, testDevice(t, s, 1, "claude_code"))
+	spend := func(paid, grant int64) {
+		t.Helper()
+		_, err := s.db.Exec(`INSERT INTO ob_wallet_entries(user_id,operation_id,kind,available_paid_delta,available_grant_delta) VALUES (1,$1,'usage',$2,$3)`,
+			"usage:"+uuid.NewString(), -paid, -grant)
+		require.NoError(t, err)
+	}
+	admit := func() (*NativeAdmission, error) {
+		return s.AdmitNative(ctx, d, "messages", []byte(nativeClaude), minimumUnits)
+	}
+
+	a, err := admit()
+	require.NoError(t, err)
+	require.EqualValues(t, 5*UnitsPerYuan, a.Balance)
+	var holds int
+	require.NoError(t, s.db.QueryRow(`SELECT count(*) FROM ob_reservations`).Scan(&holds))
+	require.Zero(t, holds)
+
+	spend(0, 3*UnitsPerYuan) // grant gone, ¥2.00 paid
+	spend(UnitsPerYuan, 0)   // exactly the minimum
+	a, err = admit()
+	require.NoError(t, err)
+	require.EqualValues(t, UnitsPerYuan, a.Balance)
+	units, err := s.WalletBalance(ctx, 1)
+	require.NoError(t, err)
+	require.EqualValues(t, UnitsPerYuan, units)
+
+	spend(1, 0) // one unit under
+	_, err = admit()
+	wantFault(t, err, "insufficient_budget")
+	var f *Fault
+	require.ErrorAs(t, err, &f)
+	require.Equal(t, 402, f.Status)
+
+	spend(4*UnitsPerYuan, 0) // deep in debt
+	units, err = s.WalletBalance(ctx, 1)
+	require.NoError(t, err)
+	require.EqualValues(t, -3*UnitsPerYuan-1, units)
+	_, err = admit()
+	wantFault(t, err, "insufficient_budget")
+
+	// A grant does not lift an account out of a larger debt.
+	require.NoError(t, s.transaction(ctx, func(tx *sql.Tx) error { _, e := credit(ctx, tx, 1, "trial", "late-grant", 0, 3*UnitsPerYuan); return e }))
+	_, err = admit()
+	wantFault(t, err, "insufficient_budget")
+	require.NoError(t, s.transaction(ctx, func(tx *sql.Tx) error { _, e := credit(ctx, tx, 1, "topup", "refill", 2*UnitsPerYuan, 0); return e }))
+	a, err = admit()
+	require.NoError(t, err)
+	require.EqualValues(t, 2*UnitsPerYuan-1, a.Balance)
+
+	// The account page has no negative amount to show.
+	spend(9*UnitsPerYuan, 0)
+	summary, err := s.Summary(ctx, 1)
+	require.NoError(t, err)
+	require.Equal(t, "0", summary.Available)
+}
+
+// An account counts as paying while it has paid in more than was refunded.
+func TestNativeAdmissionPaying(t *testing.T) {
+	ctx := context.Background()
+	s := integrationStore(t)
+	seedFunds(t, s, 1, 10*UnitsPerYuan, 5*UnitsPerYuan)
+	nativeFixture(t, s, 1)
+	d := identity(1, testDevice(t, s, 1, "claude_code"))
+	paying := func() bool {
+		t.Helper()
+		a, err := s.AdmitNative(ctx, d, "messages", []byte(nativeClaude), minimumUnits)
+		require.NoError(t, err)
+		require.NotNil(t, a)
+		return a.Paying
+	}
+	_, err := s.db.Exec(`INSERT INTO ob_payment_channels(method,issuer,merchant_ref,provider_instance_id,enabled) VALUES ('alipay_qr','issuer','merchant',1,true);
+ INSERT INTO ob_products(id,amount_fen,paid_units,enabled) VALUES ('p10',1000,1000000000,true)`)
+	require.NoError(t, err)
+	order := func(id string, user int64, state string) {
+		t.Helper()
+		_, err := s.db.Exec(`INSERT INTO ob_topup_orders(id,user_id,idempotency_key,product_id,method,issuer,merchant_ref,instance_id,amount_fen,paid_units,grant_units,state,expires_at)
+ VALUES ($1,$2,$1,'p10','alipay_qr','issuer','merchant',1,1000,1000000000,0,$3,now()+interval '1 hour')`, id, user, state)
+		require.NoError(t, err)
+	}
+	refund := func(order string, fen int64, state string) {
+		t.Helper()
+		_, err := s.db.Exec(`INSERT INTO ob_refunds(id,order_id,amount_fen,paid_units,state) VALUES ($1,$2,$3,0,$4)`, uuid.NewString(), order, fen, state)
+		require.NoError(t, err)
+	}
+
+	// An opening balance, a grant or an unpaid order is not a payment.
+	require.False(t, paying())
+	order("waiting", 1, "waiting_confirmation")
+	order("expired", 1, "expired")
+	order("pending", 1, "paid_pending_credit")
+	order("other-account", 2, "credited")
+	require.False(t, paying())
+
+	order("first", 1, "credited")
+	require.True(t, paying())
+	refund("first", 400, "succeeded")
+	require.True(t, paying())
+	refund("first", 600, "failed")
+	require.True(t, paying())
+	// A refund on its way out already counts.
+	refund("first", 600, "reserved")
+	require.False(t, paying())
+	order("second", 1, "partially_refunded")
+	require.True(t, paying())
+	refund("second", 1000, "succeeded")
+	require.False(t, paying())
+}
+
+// Each binding gets one api_keys row, created once however many first requests
+// race, and the row is not a credential.
+func TestNativeKeyPerBinding(t *testing.T) {
+	ctx := context.Background()
+	s := integrationStore(t)
+	seedFunds(t, s, 1, 0, 5*UnitsPerYuan)
+	nativeFixture(t, s, 1)
+	first, second := testDevice(t, s, 1, "claude_code"), testDevice(t, s, 1, "claude_code")
+
+	const racers = 16
+	ids := make(chan int64, racers)
+	errs := make(chan error, racers)
+	var wg sync.WaitGroup
+	for range racers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			a, err := s.AdmitNative(ctx, identity(1, first), "messages", []byte(nativeClaude), minimumUnits)
+			if err != nil {
+				errs <- err
+				return
+			}
+			ids <- a.KeyID
+		}()
+	}
+	wg.Wait()
+	close(ids)
+	close(errs)
+	for err := range errs {
+		require.NoError(t, err)
+	}
+	var key int64
+	for id := range ids {
+		if key == 0 {
+			key = id
+		}
+		require.Equal(t, key, id)
+	}
+	other, err := s.AdmitNative(ctx, identity(1, second), "messages", []byte(nativeClaude), minimumUnits)
+	require.NoError(t, err)
+	require.NotEqual(t, key, other.KeyID)
+
+	var rows int
+	var status, secret string
+	var owner int64
+	var group *int64
+	require.NoError(t, s.db.QueryRow(`SELECT count(*) FROM api_keys WHERE user_id=1`).Scan(&rows))
+	require.Equal(t, 2, rows)
+	require.NoError(t, s.db.QueryRow(`SELECT k.user_id,k.status,k.key,k.group_id FROM api_keys k JOIN ob_device_bindings b ON b.api_key_id=k.id WHERE b.id=$1`, first.ID).
+		Scan(&owner, &status, &secret, &group))
+	require.EqualValues(t, 1, owner)
+	require.Equal(t, "disabled", status)
+	require.Nil(t, group)
+	require.Len(t, secret, len("ob-managed-")+48)
+	require.NotContains(t, first.Key, secret[len("ob-managed-"):])
+	// Still no gateway key the account could have made for itself.
+	_, err = s.db.Exec(`INSERT INTO api_keys(user_id,key,name,status) VALUES (1,'sk-self','mine','active')`)
+	require.Error(t, err)
+
+	// A revoked binding gets no key and no admission of its own.
+	revoked := testDevice(t, s, 1, "codex_cli")
+	_, err = s.db.Exec(`UPDATE ob_device_bindings SET state='revoked',revoked_at=now() WHERE id=$1`, revoked.ID)
+	require.NoError(t, err)
+	_, err = s.nativeKey(ctx, identity(1, revoked))
+	wantFault(t, err, "invalid_device_key")
+	_, err = s.nativeKey(ctx, DeviceIdentity{User: 2, ID: first.ID, Tool: "claude_code"})
+	wantFault(t, err, "invalid_device_key")
+
+	// The device list shows the use.
+	var used *time.Time
+	require.NoError(t, s.db.QueryRow(`SELECT last_used_at FROM ob_device_bindings WHERE id=$1`, first.ID).Scan(&used))
+	require.NotNil(t, used)
+	require.WithinDuration(t, time.Now(), *used, time.Minute)
+}
+
+// A binding with a private route for the model keeps that route and its budget.
+func TestNativeAdmissionLeavesPrivateRoutes(t *testing.T) {
+	ctx := context.Background()
+	s := integrationStore(t)
+	codex, _, budget := stagePair(t, s)
+	seedFunds(t, s, 1, 10*UnitsPerYuan, 0)
+	require.NoError(t, ArmPilot(ctx, s.db, budget))
+	_, err := s.db.Exec(`INSERT INTO groups(id,platform) VALUES (902,'openai') ON CONFLICT DO NOTHING;
+ UPDATE public_pricing_catalog SET tools=array_append(tools,'codex_cli') WHERE model_id='sample-1' AND NOT 'codex_cli'=ANY(tools);
+ INSERT INTO ob_native_routes(model_id,group_id) VALUES ('sample-1',902); INSERT INTO ob_native_accounts(user_id) VALUES (1)`)
+	require.NoError(t, err)
+	body := []byte(`{"model":"sample-1","input":"hello","max_output_tokens":64}`)
+
+	private, err := s.AdmitNative(ctx, DeviceIdentity{User: codex.User, ID: codex.Binding, Tool: codex.Tool}, "responses", body, minimumUnits)
+	require.NoError(t, err)
+	require.Nil(t, private)
+	// The prepaid path still serves it from the private route.
+	n, err := preparePilot(s, codex)
+	require.NoError(t, err)
+	require.Equal(t, codex.Binding, n.Rules.PilotBinding)
+
+	// Another binding of the same account has no private route and goes native.
+	plain := testDevice(t, s, 1, "codex_cli")
+	native, err := s.AdmitNative(ctx, identity(1, plain), "responses", body, minimumUnits)
+	require.NoError(t, err)
+	require.NotNil(t, native)
+	require.EqualValues(t, 902, native.GroupID)
+	require.False(t, gjson.GetBytes(native.Body, "store").Bool())
+}
+
+// A prepaid request that settles above its hold takes the rest from what is
+// spendable. A debt left by native usage is not spendable, and settling
+// against it must not hand the account a credit.
+func TestNativeDebtIsNotSpentByPrepaidSettlement(t *testing.T) {
+	ctx := context.Background()
+	s := integrationStore(t)
+	onebridgefixture.PublishFixture(t, s.db, "fixture")
+	seedFunds(t, s, 1, 2*UnitsPerYuan, 0)
+	device := testDevice(t, s, 1, "claude_code")
+	a := Admission{UserID: 1, BindingID: device.ID, RequestID: uuid.NewString(), TariffVersion: "v1", BodyHash: digest("body"),
+		OutputCap: 4096, Hold: UnitsPerYuan, EvidenceDeadline: time.Now().Add(time.Hour)}
+	id, err := s.Reserve(ctx, a)
+	require.NoError(t, err)
+	require.NoError(t, s.Dispatch(ctx, id, a.BodyHash, a.OutputCap))
+	_, err = s.db.Exec(`INSERT INTO ob_wallet_entries(user_id,operation_id,kind,available_paid_delta) VALUES (1,'usage:1:native','usage',$1)`, -3*UnitsPerYuan/2)
+	require.NoError(t, err)
+
+	require.NoError(t, s.Settle(ctx, id, &Receipt{Reference: "over", RetailUnits: 3 * UnitsPerYuan}))
+	var paid, held, captured, extra int64
+	require.NoError(t, s.db.QueryRow(`SELECT available_paid,held_paid FROM ob_wallets WHERE user_id=1`).Scan(&paid, &held))
+	require.EqualValues(t, -UnitsPerYuan/2, paid)
+	require.Zero(t, held)
+	require.NoError(t, s.db.QueryRow(`SELECT captured_units,additional_units FROM ob_reservations WHERE id=$1`, id).Scan(&captured, &extra))
+	require.EqualValues(t, UnitsPerYuan, captured)
+	require.Zero(t, extra)
+
+	// While in debt the account cannot hold funds for a prepaid request either.
+	a.RequestID = uuid.NewString()
+	_, err = s.Reserve(ctx, a)
+	wantFault(t, err, "insufficient_budget")
+}
+
+// A prepaid request from an account in debt is told to top up. A debt is not a
+// route that cannot be priced, which is what a negative balance used to mean.
+func TestNativeDebtIsInsufficientBudgetOnThePrepaidPath(t *testing.T) {
+	ctx := context.Background()
+	s := integrationStore(t)
+	route, _, budget := stagePair(t, s)
+	require.NoError(t, ArmPilot(ctx, s.db, budget))
+	seedFunds(t, s, 1, 0, UnitsPerYuan)
+	_, err := preparePilot(s, route)
+	require.NoError(t, err)
+
+	// The grant is spent and the paid balance is one unit in debt.
+	_, err = s.db.Exec(`INSERT INTO ob_wallet_entries(user_id,operation_id,kind,available_paid_delta,available_grant_delta)
+ VALUES (1,'usage:1:debt','usage',-1,(SELECT -available_grant FROM ob_wallets WHERE user_id=1))`)
+	require.NoError(t, err)
+	var paid, grant int64
+	require.NoError(t, s.db.QueryRow(`SELECT available_paid,available_grant FROM ob_wallets WHERE user_id=1`).Scan(&paid, &grant))
+	require.EqualValues(t, -1, paid)
+	require.Zero(t, grant)
+	_, err = preparePilot(s, route)
+	wantFault(t, err, "insufficient_budget")
+}
+
+// Revoking a binding locks the account and then the binding. The first native
+// request of a binding takes them in the same order, so the two cannot end up
+// waiting for each other.
+func TestNativeKeyLocksTheAccountFirst(t *testing.T) {
+	ctx := context.Background()
+	s := integrationStore(t)
+	seedFunds(t, s, 1, 0, 5*UnitsPerYuan)
+	nativeFixture(t, s, 1)
+	device := testDevice(t, s, 1, "claude_code")
+
+	holder, err := s.db.BeginTx(ctx, nil)
+	require.NoError(t, err)
+	defer func() { _ = holder.Rollback() }()
+	require.NoError(t, lockUser(ctx, holder, 1))
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := s.nativeKey(ctx, identity(1, device))
+		done <- err
+	}()
+	require.Eventually(t, func() bool {
+		var waiting int
+		_ = s.db.QueryRow(`SELECT count(*) FROM pg_stat_activity WHERE wait_event_type='Lock' AND query LIKE 'SELECT id FROM users WHERE id=$1 FOR KEY SHARE%'`).Scan(&waiting)
+		return waiting == 1
+	}, 10*time.Second, 20*time.Millisecond, "the key waits for the account")
+	// While it waits it holds nothing a revoke would need.
+	var id string
+	require.NoError(t, holder.QueryRowContext(ctx, `SELECT id FROM ob_device_bindings WHERE id=$1 FOR UPDATE NOWAIT`, device.ID).Scan(&id))
+	select {
+	case err := <-done:
+		t.Fatalf("the key did not wait for the account: %v", err)
+	default:
+	}
+	require.NoError(t, holder.Commit())
+	require.NoError(t, <-done)
+	require.EqualValues(t, 1, func() (n int) {
+		require.NoError(t, s.db.QueryRow(`SELECT count(*) FROM api_keys WHERE user_id=1`).Scan(&n))
+		return
+	}())
+}

@@ -348,8 +348,17 @@ func applyUsageBillingBatchBalance(ctx context.Context, tx *sql.Tx, userID int64
 		return nil
 	}
 
+	// OneBridge：有钱包的账号从钱包扣，其余账号照旧扣 users.balance。
+	fromWallet, err := debitOneBridgeWallet(ctx, tx, userID, cmds, group.indexes, func(i int, balance float64, sufficient bool) {
+		outcomes[i].Result.NewBalance = &balance
+		outcomes[i].Result.BalanceOverdrafted = !sufficient
+	})
+	if fromWallet || err != nil {
+		return err
+	}
+
 	var newBalance decimal.Decimal
-	err := tx.QueryRowContext(ctx, `
+	err = tx.QueryRowContext(ctx, `
 		UPDATE users
 		SET balance = balance - $1,
 			updated_at = NOW()

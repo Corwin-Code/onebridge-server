@@ -282,7 +282,9 @@ func (s *Store) Settle(ctx context.Context, id string, receipt *Receipt) error {
 			if trial {
 				extraGrant = min(shortage, available.grant)
 			}
-			extraPaid = min(shortage-extraGrant, available.paid)
+			// Native usage can leave the paid balance in debt. A debt covers
+			// nothing, and taking it here would credit the account instead.
+			extraPaid = min(shortage-extraGrant, max(available.paid, 0))
 			if extraGrant+extraPaid < shortage {
 				anomaly = "insufficient_available_balance"
 				if err = logDiscrepancy(ctx, tx, id, "insufficient_available_balance", receipt); err != nil {

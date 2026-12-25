@@ -310,6 +310,10 @@ func (s *BillingCacheService) logCacheWriteDrop(task cacheWriteTask, reason stri
 
 // GetUserBalance 获取用户余额（优先从缓存读取）
 func (s *BillingCacheService) GetUserBalance(ctx context.Context, userID int64) (float64, error) {
+	// OneBridge：由钱包付费的请求读钱包余额，不读 users.balance，也不进余额缓存。
+	if balance, ok, err := oneBridgeWalletBalance(ctx, userID); ok {
+		return balance, err
+	}
 	if s.cache == nil {
 		// Redis不可用，直接查询数据库
 		return s.getUserBalanceFromDB(ctx, userID)

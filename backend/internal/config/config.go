@@ -1779,6 +1779,17 @@ type OneBridgeConfig struct {
 	// Prefixes of the anthropic-beta names that catalog routes do not send on
 	// to the supplier, because they select a price the catalog does not carry.
 	BlockedAnthropicBetas []string `mapstructure:"blocked_anthropic_betas"`
+	// NativeBilling lets device keys use the native gateway, which prices a
+	// request from the usage the supplier reports and charges the wallet after
+	// the response. It applies only to accounts in ob_native_accounts and to
+	// models in ob_native_routes; every other request keeps the prepaid path.
+	NativeBilling bool `mapstructure:"native_billing"`
+	// NativeMinimumBalance is the balance in CNY (paid plus grant) below which
+	// a request on the native path is refused.
+	NativeMinimumBalance float64 `mapstructure:"native_minimum_balance"`
+	// NativeConcurrency is how many requests one account may run at once on the
+	// native path.
+	NativeConcurrency int `mapstructure:"native_concurrency"`
 }
 
 type JWTConfig struct {
@@ -2257,6 +2268,9 @@ func setDefaults() {
 	viper.SetDefault("onebridge.relay_keys", []OneBridgeRelayKey{})
 	viper.SetDefault("onebridge.gateway_origin", "")
 	viper.SetDefault("onebridge.binding_replay_key", "")
+	viper.SetDefault("onebridge.native_billing", false)
+	viper.SetDefault("onebridge.native_minimum_balance", 1.0)
+	viper.SetDefault("onebridge.native_concurrency", 10)
 	viper.SetDefault("billing.user_platform_quota_cache_ttl_seconds", 86400)
 	viper.SetDefault("billing.user_platform_quota_sentinel_ttl_seconds", 3600)
 	viper.SetDefault("billing.inflight_reservation.enabled", true)
@@ -3261,6 +3275,27 @@ func (c *Config) Validate() error {
 	}
 	if c.Billing.MinimumBalanceReserve < 0 {
 		return fmt.Errorf("billing.minimum_balance_reserve must be non-negative")
+	}
+	// A minimum of zero would admit an account whose wallet is empty, and a
+	// concurrency of zero means no limit to the native gateway.
+	if c.OneBridge.NativeBilling && (!(c.OneBridge.NativeMinimumBalance > 0) || c.OneBridge.NativeMinimumBalance > 1_000_000 || c.OneBridge.NativeConcurrency < 1) {
+		return fmt.Errorf("onebridge.native_minimum_balance must be positive and onebridge.native_concurrency at least 1")
+	}
+	// The native path charges after the response, from a usage record task.
+	// Any policy but sync discards tasks when the queue is full, and a
+	// discarded task is a request nobody paid for.
+	if c.OneBridge.NativeBilling && !strings.EqualFold(strings.TrimSpace(c.Gateway.UsageRecord.OverflowPolicy), UsageRecordOverflowPolicySync) {
+		return fmt.Errorf("onebridge.native_billing requires gateway.usage_record.overflow_policy to be %s", UsageRecordOverflowPolicySync)
+	}
+	// Simple mode skips billing altogether, and the native path has no other
+	// way to charge.
+	if c.OneBridge.NativeBilling && NormalizeRunMode(c.RunMode) == RunModeSimple {
+		return fmt.Errorf("onebridge.native_billing requires run_mode to be %s", RunModeStandard)
+	}
+	// With several requests in flight, the reservation is all that keeps their
+	// sum within the balance.
+	if c.OneBridge.NativeBilling && !c.Billing.InflightReservation.Enabled {
+		return fmt.Errorf("onebridge.native_billing requires billing.inflight_reservation.enabled")
 	}
 	if c.Billing.InflightReservation.TTLSeconds < 0 || c.Billing.InflightReservation.DefaultMaxTokens < 0 ||
 		c.Billing.InflightReservation.MaxOutputTokens < 0 || c.Billing.InflightReservation.MaxInputTokens < 0 ||
