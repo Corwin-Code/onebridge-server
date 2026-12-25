@@ -27,9 +27,11 @@ func ManagedNative(c *gin.Context) bool {
 type nativeBilling struct {
 	minimum     int64 // wallet units
 	concurrency int
-	// unpaidOutput is the max_tokens of an account that has never paid.
-	unpaidOutput int64
-	group        func(context.Context, int64) (*service.Group, error)
+	// unpaidConcurrency and unpaidOutput take the place of concurrency and of
+	// the client's max_tokens for an account that has never paid.
+	unpaidConcurrency int
+	unpaidOutput      int64
+	group             func(context.Context, int64) (*service.Group, error)
 	// ceiling estimates the most a request can cost on the given key.
 	ceiling func(context.Context, *service.APIKey, service.InflightEstimateRequest) (float64, bool)
 }
@@ -39,10 +41,11 @@ func newNativeBilling(cfg config.OneBridgeConfig, gateway *service.GatewayServic
 		return nil
 	}
 	return &nativeBilling{
-		minimum:      int64(math.Round(cfg.NativeMinimumBalance * float64(clientbridge.UnitsPerYuan))),
-		concurrency:  cfg.NativeConcurrency,
-		unpaidOutput: int64(cfg.NativeUnpaidOutputTokens),
-		group:        gateway.ResolveGroupByID,
+		minimum:           int64(math.Round(cfg.NativeMinimumBalance * float64(clientbridge.UnitsPerYuan))),
+		concurrency:       cfg.NativeConcurrency,
+		unpaidConcurrency: cfg.NativeUnpaidConcurrency,
+		unpaidOutput:      int64(cfg.NativeUnpaidOutputTokens),
+		group:             gateway.ResolveGroupByID,
 		ceiling: func(ctx context.Context, key *service.APIKey, req service.InflightEstimateRequest) (float64, bool) {
 			// The same split the routes make when they pick a handler.
 			if domain.UsesOpenAIGateway(key.Group.Platform) {
@@ -82,11 +85,19 @@ func (n *nativeBilling) admit(c *gin.Context, store *clientbridge.Store, d clien
 	if !service.IsGroupContextValid(group) {
 		return false, &clientbridge.Fault{Status: 503, Reason: "route_unavailable"}
 	}
+	// The estimate below is per request, and what is set aside for a request
+	// in flight follows the output limit it names. A request that names none,
+	// as those of Codex do, is set aside for far less than it may cost, so an
+	// account that has never paid runs only a few at once.
+	concurrency := n.concurrency
+	if !admission.Paying {
+		concurrency = n.unpaidConcurrency
+	}
 	user := &service.User{
 		ID:          d.User,
 		Role:        service.RoleUser,
 		Status:      service.StatusActive,
-		Concurrency: n.concurrency,
+		Concurrency: concurrency,
 		Balance:     walletYuan(admission.Balance),
 		// The gateway mails its own low-balance notice from this flag. OneBridge
 		// sends the wallet's notice itself, so the gateway's stays off.

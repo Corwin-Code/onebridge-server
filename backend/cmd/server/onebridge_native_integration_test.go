@@ -544,26 +544,24 @@ func TestOneBridgeNativeGateway(t *testing.T) {
 				release()
 			}
 		})
-		// Each request may cost CNY 0.40 at the lowered limit, and that is
-		// what is set aside for it while it runs. Two fit in CNY 1.
-		replies := make(chan gatewayReply, 2)
-		for range 2 {
-			go func() { replies <- w.send("/v1/messages", device, messages(128000, false)) }()
-		}
-		require.Eventually(t, func() bool { return w.supplier.held() == 2 }, 20*time.Second, 20*time.Millisecond)
-		// A third does not, and it is refused while the two are running.
-		third := w.send("/v1/messages", device, messages(128000, false))
-		require.Equal(t, http.StatusForbidden, third.Status, third.Body)
-		require.Contains(t, third.Body, "insufficient balance")
-		require.Equal(t, 2, w.supplier.held())
+		// 400 KB count as 100k input tokens, CNY 0.50, and the lowered limit
+		// adds CNY 0.40. One such request fits in CNY 1, and that much is set
+		// aside for it while it runs.
+		body := fmt.Sprintf(`{"model":%q,"max_tokens":128000,"messages":[{"role":"user","content":%q}]}`, nativeClaudeModel, strings.Repeat("a", 400_000))
+		first := make(chan gatewayReply, 1)
+		go func() { first <- w.send("/v1/messages", device, body) }()
+		require.Eventually(t, func() bool { return w.supplier.held() == 1 }, 20*time.Second, 20*time.Millisecond)
+		// A second does not fit beside it, and it is refused while the first runs.
+		second := w.send("/v1/messages", device, body)
+		require.Equal(t, http.StatusForbidden, second.Status, second.Body)
+		require.Contains(t, second.Body, "insufficient balance")
+		require.Equal(t, 1, w.supplier.held())
 
 		release()
 		released = true
-		for range 2 {
-			reply := <-replies
-			require.Equal(t, http.StatusOK, reply.Status, reply.Body)
-		}
-		require.Equal(t, 2*unitsFor(10, 10, nativeClaudeRate), w.charges(user, 2))
+		reply := <-first
+		require.Equal(t, http.StatusOK, reply.Status, reply.Body)
+		require.Equal(t, unitsFor(10, 10, nativeClaudeRate), w.charges(user, 1))
 	})
 
 	t.Run("the key row of a binding does not sign in", func(t *testing.T) {
@@ -670,6 +668,8 @@ func TestOneBridgeNativeGateway(t *testing.T) {
 
 	t.Run("requests in parallel are each charged once", func(t *testing.T) {
 		user, device := w.account("claude_code", 0, 5*walletUnits, true)
+		// An account that has paid runs all of them at once.
+		w.paying(user)
 		w.supplier.usage(1000, 500)
 		const parallel = 8
 		replies := make(chan gatewayReply, parallel)
@@ -688,8 +688,10 @@ func TestOneBridgeNativeGateway(t *testing.T) {
 		require.Equal(t, want, w.scalar(`SELECT (sum(actual_cost)*100000000)::bigint FROM usage_logs WHERE user_id=$1`, user))
 	})
 
-	t.Run("an account runs ten requests at once and the rest wait", func(t *testing.T) {
-		user, device := w.account("claude_code", 0, 5*walletUnits, true)
+	// atOnce sends the same small request several times at once while the
+	// supplier keeps every one open, and checks how many reached it.
+	atOnce := func(t *testing.T, user int64, device clientbridge.BoundDevice, sent, want int) {
+		t.Helper()
 		w.supplier.usage(10, 10)
 		release := w.supplier.hold()
 		released := false
@@ -698,15 +700,14 @@ func TestOneBridgeNativeGateway(t *testing.T) {
 				release()
 			}
 		})
-		const sent = 12
 		replies := make(chan gatewayReply, sent)
 		for range sent {
 			go func() { replies <- w.send("/v1/messages", device, messages(16, false)) }()
 		}
-		require.Eventually(t, func() bool { return w.supplier.held() == 10 }, 20*time.Second, 20*time.Millisecond)
-		// The other two stay queued at the gateway.
+		require.Eventually(t, func() bool { return w.supplier.held() == want }, 20*time.Second, 20*time.Millisecond)
+		// The others stay queued at the gateway.
 		time.Sleep(time.Second)
-		require.Equal(t, 10, w.supplier.held())
+		require.Equal(t, want, w.supplier.held())
 		require.Empty(t, replies)
 
 		release()
@@ -715,6 +716,17 @@ func TestOneBridgeNativeGateway(t *testing.T) {
 			reply := <-replies
 			require.Equal(t, http.StatusOK, reply.Status, reply.Body)
 		}
-		require.Equal(t, sent*unitsFor(10, 10, nativeClaudeRate), w.charges(user, sent))
+		require.Equal(t, int64(sent)*unitsFor(10, 10, nativeClaudeRate), w.charges(user, sent))
+	}
+
+	t.Run("an account that has paid runs ten requests at once and the rest wait", func(t *testing.T) {
+		user, device := w.account("claude_code", 0, 5*walletUnits, true)
+		w.paying(user)
+		atOnce(t, user, device, 12, 10)
+	})
+
+	t.Run("an account that never paid runs two requests at once and the rest wait", func(t *testing.T) {
+		user, device := w.account("claude_code", 0, 5*walletUnits, true)
+		atOnce(t, user, device, 5, 2)
 	})
 }

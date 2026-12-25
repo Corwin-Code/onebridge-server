@@ -57,6 +57,12 @@ Claude Code 2.1.358 对现行模型每次都带 `max_tokens: 128000`。按这个
 
 所以从未付过费账号的 Codex 请求按没带上限处理：第 4 步的花费上限按最大输出估，见下文。请求自己带了 `max_output_tokens` 时按它估。
 
+### 从未付过费账号的并发
+
+这类账号同时进行的请求数上限是 `onebridge.native_unpaid_concurrency`，默认 2，付过费之后换成 `onebridge.native_concurrency`。超出的请求在网关排队，最多等 30 秒，等不到时以 429 的限流错误结束；排队的请求超过 20 笔时直接返回 429。流式请求在排队期间会收到心跳，这时响应已经以 200 开始，超时的错误在流里返回。
+
+这一条不依赖上游是否执行输出上限。没带上限的请求在途预留只按 `default_max_tokens` 算，预留挡不住几笔同时进行的 Codex 请求，而并发上限把一次能同时花出去的钱限制在“并发数 × 单笔最坏情况”以内。
+
 花费上限用在途预留的同一个估算：（请求体字节数 ÷ 4 × 输入价 + 输出上限 × 输出价）× 倍率。它与预留有两处不同：
 
 - 输入 Token 数不封顶。预留默认封顶在 20 万。
@@ -64,13 +70,13 @@ Claude Code 2.1.358 对现行模型每次都带 `max_tokens: 128000`。按这个
 
 它仍然是估算，不是严格的上界：输入按基础输入价计，不含缓存写入的加价；字节数折算 Token 对中文偏低。差额记成欠费。
 
-通过之后，原生网关照常做自己的余额检查和在途预留，读到的余额是钱包余额。同一账号同时进行的请求数上限是 `onebridge.native_concurrency`，默认 10，超出的请求排队等待。
+通过之后，原生网关照常做自己的余额检查和在途预留，读到的余额是钱包余额。付过费的账号同时进行的请求数上限是 `onebridge.native_concurrency`，默认 10，超出的请求排队等待。
 
 在途预留在下面三种情况下不拦，几笔同时进行的请求合计因此可以超过余额，超出的部分记成欠费：
 
 - 账号没有其他在途请求时，第一笔不论估算多大都放行。从未付过费的账号，这一笔已经过了第 4 步的检查。
 - 读不到钱包或 Redis 出错时放行。
-- 没带输出上限的请求只按 `default_max_tokens` 预留。Codex 的请求都是这样，所以从未付过费的账号同时发几笔 Codex 请求时，合计仍可能超过余额。
+- 没带输出上限的请求只按 `default_max_tokens` 预留。Codex 的请求都是这样，所以从未付过费的账号同时发的两笔 Codex 请求合计仍可能超过余额，上界是两笔各自输出到模型上限。
 
 其余情况下预留不够就拒绝，付过费的账号也一样：新请求的估算加上在途请求的预留超过余额时返回 403，消息是 `insufficient balance`。付过费账号的一笔大请求在途时，同账号的下一笔大请求可能因此被拒绝，前一笔结束后再发即可通过。`billing.inflight_reservation.max_reservation_usd` 可以给单笔预留封顶，它对所有账号生效，封顶之后从未付过费账号的预留也会低于估算。
 
@@ -103,7 +109,8 @@ Claude Code 2.1.358 对现行模型每次都带 `max_tokens: 128000`。按这个
 |---|---|---|---|
 | `onebridge.native_billing` | `ONEBRIDGE_NATIVE_BILLING` | `false` | 总开关 |
 | `onebridge.native_minimum_balance` | `ONEBRIDGE_NATIVE_MINIMUM_BALANCE` | `1` | 准入的最低余额，单位元，必须大于 0 |
-| `onebridge.native_concurrency` | `ONEBRIDGE_NATIVE_CONCURRENCY` | `10` | 单个账号的并发上限，至少为 1 |
+| `onebridge.native_concurrency` | `ONEBRIDGE_NATIVE_CONCURRENCY` | `10` | 付过费账号的并发上限，至少为 1 |
+| `onebridge.native_unpaid_concurrency` | `ONEBRIDGE_NATIVE_UNPAID_CONCURRENCY` | `2` | 从未付过费账号的并发上限，至少为 1，不得大于 `native_concurrency` |
 | `onebridge.native_unpaid_output_tokens` | `ONEBRIDGE_NATIVE_UNPAID_OUTPUT_TOKENS` | `16000` | 从未付过费账号的 Messages 请求的 `max_tokens` 上限，单位 Token，至少为 1024 |
 
 `native_unpaid_output_tokens` 乘以已路由的 Messages 模型里最高的输出价和倍率，就是这类账号一次请求在输出上最多花的钱。它要明显小于试用赠额，否则赠额用掉一部分之后较贵的模型就发不出请求。
@@ -153,7 +160,7 @@ INSERT INTO ob_native_routes(model_id, group_id) VALUES ('example-model', 12);
 cd backend && go test -count=1 -tags=integration ./cmd/server/ -run TestOneBridgeNativeGateway
 ```
 
-它覆盖：赠额先扣、流式与非流式金额一致、欠费后下一次请求被拒绝、从未付费账号按花费上限拦截、从未付费账号的 `max_tokens` 上限写进转给上游的请求而付费后原样转发、没带输出上限的请求按最大输出估算且转发时不加上限、在途请求的预留计入余额、未定价模型不放行、扣款失败后重试且只扣一次、并行请求各扣一次、并发上限、通用 Key 两种协议共用一个身份、设备绑定的 `api_keys` 行不能当 Key 用、未入名单的账号留在预付路径。
+它覆盖：赠额先扣、流式与非流式金额一致、欠费后下一次请求被拒绝、从未付费账号按花费上限拦截、从未付费账号的 `max_tokens` 上限写进转给上游的请求而付费后原样转发、没带输出上限的请求按最大输出估算且转发时不加上限、在途请求的预留计入余额、未定价模型不放行、扣款失败后重试且只扣一次、并行请求各扣一次、付过费与从未付费账号各自的并发上限、通用 Key 两种协议共用一个身份、设备绑定的 `api_keys` 行不能当 Key 用、未入名单的账号留在预付路径。
 
 钱包扣款本身的测试也用 Testcontainers：
 
@@ -177,7 +184,7 @@ cd backend && ONEBRIDGE_TEST_DATABASE_URL=postgresql://... go test -count=1 -tag
 
 - 原生路径的请求体仍按预付路径的规则拒绝，功能还没有放开。Claude Code 2.1.358 的默认请求带 `context_management`（清理 thinking 的上下文编辑），会被拒绝两次，之后客户端自己去掉这个字段和对应的 beta 再发，请求才通过。
 - 输出上限靠上游执行。上游不执行时，从未付费账号的实际花费可以超过估算，网关目前不会自己截断输出。
-- 从未付费账号的 Codex 请求没有并发上的约束：没带输出上限的请求预留只按 `default_max_tokens` 算，几笔同时进行时合计可以超过余额。逐笔的检查仍按最大输出估算。
+- 从未付费账号的 Codex 请求靠并发上限约束，不靠预留：没带输出上限的请求预留只按 `default_max_tokens` 算，同时进行的两笔合计可以超过余额。逐笔的检查仍按最大输出估算。
 - 回复停在输出上限处之后两个工具的表现，只用本地桩模拟过，还没有对真实上游跑过。
 - 用量流水还没有进入运营收入报表，账户页也还不展示欠费金额。
 - 扣款最终失败后的补扣工具和每日欠费清单。

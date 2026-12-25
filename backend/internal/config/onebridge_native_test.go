@@ -8,7 +8,7 @@ import (
 
 // The native path is off unless the operator turns it on, and its limits have
 // the values the billing rules name: CNY 1 to start a request, ten at once,
-// and 16000 output tokens for an account that has never paid.
+// and for an account that has never paid two at once and 16000 output tokens.
 func TestLoadOneBridgeNativeBilling(t *testing.T) {
 	resetViperWithJWTSecret(t)
 	cfg, err := Load()
@@ -16,19 +16,56 @@ func TestLoadOneBridgeNativeBilling(t *testing.T) {
 	require.False(t, cfg.OneBridge.NativeBilling)
 	require.Equal(t, 1.0, cfg.OneBridge.NativeMinimumBalance)
 	require.Equal(t, 10, cfg.OneBridge.NativeConcurrency)
+	require.Equal(t, 2, cfg.OneBridge.NativeUnpaidConcurrency)
 	require.Equal(t, 16000, cfg.OneBridge.NativeUnpaidOutputTokens)
 
 	resetViperWithJWTSecret(t)
 	t.Setenv("ONEBRIDGE_NATIVE_BILLING", "true")
 	t.Setenv("ONEBRIDGE_NATIVE_MINIMUM_BALANCE", "2.5")
 	t.Setenv("ONEBRIDGE_NATIVE_CONCURRENCY", "4")
+	t.Setenv("ONEBRIDGE_NATIVE_UNPAID_CONCURRENCY", "3")
 	t.Setenv("ONEBRIDGE_NATIVE_UNPAID_OUTPUT_TOKENS", "32000")
 	cfg, err = Load()
 	require.NoError(t, err)
 	require.True(t, cfg.OneBridge.NativeBilling)
 	require.Equal(t, 2.5, cfg.OneBridge.NativeMinimumBalance)
 	require.Equal(t, 4, cfg.OneBridge.NativeConcurrency)
+	require.Equal(t, 3, cfg.OneBridge.NativeUnpaidConcurrency)
 	require.Equal(t, 32000, cfg.OneBridge.NativeUnpaidOutputTokens)
+}
+
+// An account that has never paid runs at least one request at once and no more
+// than an account that has.
+func TestLoadOneBridgeNativeBillingBoundsUnpaidConcurrency(t *testing.T) {
+	for name, env := range map[string][2]string{
+		"zero":                        {"0", "10"},
+		"negative":                    {"-1", "10"},
+		"more than a paying account":  {"11", "10"},
+		"more than a lowered ceiling": {"2", "1"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			resetViperWithJWTSecret(t)
+			t.Setenv("ONEBRIDGE_NATIVE_BILLING", "true")
+			t.Setenv("ONEBRIDGE_NATIVE_UNPAID_CONCURRENCY", env[0])
+			t.Setenv("ONEBRIDGE_NATIVE_CONCURRENCY", env[1])
+			_, err := Load()
+			require.ErrorContains(t, err, "onebridge.native_unpaid_concurrency")
+
+			// The same values are inert while the path is off.
+			resetViperWithJWTSecret(t)
+			t.Setenv("ONEBRIDGE_NATIVE_BILLING", "false")
+			t.Setenv("ONEBRIDGE_NATIVE_UNPAID_CONCURRENCY", env[0])
+			t.Setenv("ONEBRIDGE_NATIVE_CONCURRENCY", env[1])
+			_, err = Load()
+			require.NoError(t, err)
+		})
+	}
+	resetViperWithJWTSecret(t)
+	t.Setenv("ONEBRIDGE_NATIVE_BILLING", "true")
+	t.Setenv("ONEBRIDGE_NATIVE_UNPAID_CONCURRENCY", "4")
+	t.Setenv("ONEBRIDGE_NATIVE_CONCURRENCY", "4")
+	_, err := Load()
+	require.NoError(t, err)
 }
 
 // Without a limit an account that never paid could ask for the most a model

@@ -70,9 +70,10 @@ func newNativeEntry(t *testing.T) *nativeEntry {
 		group: &service.Group{ID: 901, Platform: service.PlatformAnthropic, Status: service.StatusActive, Hydrated: true, RateMultiplier: 2}}
 	e.h = &ClientBridgeHandler{store: store, maxBody: 1 << 20}
 	e.h.native = &nativeBilling{
-		minimum:      clientbridge.UnitsPerYuan,
-		concurrency:  10,
-		unpaidOutput: 16000,
+		minimum:           clientbridge.UnitsPerYuan,
+		concurrency:       10,
+		unpaidConcurrency: 2,
+		unpaidOutput:      16000,
 		group: func(_ context.Context, id int64) (*service.Group, error) {
 			e.groups++
 			if e.groupOK != nil {
@@ -167,10 +168,11 @@ func TestManagedGatewayNativeHandOff(t *testing.T) {
 	require.EqualValues(t, 1, seen.key.User.ID)
 	require.Equal(t, service.StatusActive, seen.key.User.Status)
 	require.Equal(t, service.RoleUser, seen.key.User.Role)
-	require.Equal(t, 10, seen.key.User.Concurrency)
+	// The account has never paid, so it runs two requests at once.
+	require.Equal(t, 2, seen.key.User.Concurrency)
 	require.Equal(t, 3.0, seen.key.User.Balance)
 	require.False(t, seen.key.User.BalanceNotifyEnabled)
-	require.Equal(t, middleware.AuthSubject{UserID: 1, Concurrency: 10}, seen.subject)
+	require.Equal(t, middleware.AuthSubject{UserID: 1, Concurrency: 2}, seen.subject)
 	require.Equal(t, service.RoleUser, seen.role)
 	require.EqualValues(t, 1, seen.userID)
 	require.JSONEq(t, nativeMessages, seen.body)
@@ -213,7 +215,8 @@ func TestManagedGatewayNativeResponses(t *testing.T) {
 
 // An account that has never paid is handed on with the lowered max_tokens in
 // its body, and the estimate is asked about that body. A responses request is
-// handed on without a limit and estimated at the most it may produce.
+// handed on without a limit and estimated at the most it may produce. Either
+// way the account runs two requests at once until it has paid.
 func TestManagedGatewayNativeLimitsUnpaidOutput(t *testing.T) {
 	e := newNativeEntry(t)
 	claude, codex := e.device(1, "claude_code"), e.device(1, "codex_cli")
@@ -232,6 +235,8 @@ func TestManagedGatewayNativeLimitsUnpaidOutput(t *testing.T) {
 	require.JSONEq(t, `{"model":"native-gpt","input":"hi","store":false}`, e.seen.body)
 	require.Len(t, e.asked, 2)
 	require.Zero(t, e.asked[1].MaxTokens)
+	require.Equal(t, 2, e.seen.key.User.Concurrency)
+	require.Equal(t, 2, e.seen.subject.Concurrency)
 
 	// A paying account is handed on as its client wrote the request.
 	_, err := e.db.Exec(`INSERT INTO ob_payment_channels(method,issuer,merchant_ref,provider_instance_id,enabled) VALUES ('alipay_qr','issuer','merchant',1,true);
@@ -246,6 +251,8 @@ func TestManagedGatewayNativeLimitsUnpaidOutput(t *testing.T) {
 	require.Equal(t, messages, e.seen.body)
 	require.Len(t, e.asked, 1)
 	require.Equal(t, 128000, e.asked[0].MaxTokens)
+	require.Equal(t, 10, e.seen.key.User.Concurrency)
+	require.Equal(t, 10, e.seen.subject.Concurrency)
 }
 
 // Every refusal ends the request at the entry: nothing after it runs.
@@ -365,10 +372,11 @@ func TestManagedGatewayNativeLeavesOthers(t *testing.T) {
 
 func TestNewNativeBillingFollowsTheSwitch(t *testing.T) {
 	require.Nil(t, newNativeBilling(config.OneBridgeConfig{NativeMinimumBalance: 1, NativeConcurrency: 10}, nil, nil))
-	on := newNativeBilling(config.OneBridgeConfig{NativeBilling: true, NativeMinimumBalance: 1.5, NativeConcurrency: 7, NativeUnpaidOutputTokens: 12000}, nil, nil)
+	on := newNativeBilling(config.OneBridgeConfig{NativeBilling: true, NativeMinimumBalance: 1.5, NativeConcurrency: 7, NativeUnpaidConcurrency: 3, NativeUnpaidOutputTokens: 12000}, nil, nil)
 	require.NotNil(t, on)
 	require.EqualValues(t, 150_000_000, on.minimum)
 	require.Equal(t, 7, on.concurrency)
+	require.Equal(t, 3, on.unpaidConcurrency)
 	require.EqualValues(t, 12000, on.unpaidOutput)
 	// A nil receiver is the switched-off state.
 	var off *nativeBilling
