@@ -77,7 +77,7 @@ func workBuddyCatalog(t *testing.T) *catalogFixture {
 		{"gpt-6.2-sol", "GPT 6.2 Sol", "GPT", "1.00", "0.10", "5.00", 0},
 	} {
 		m := clientbridge.Model{ID: p.id, Name: p.name, Family: p.family, Status: "published", Sort: i + 1,
-			Tools: []string{"claude_code"}, Input: p.input, Read: p.read, Output: p.output,
+			Tools: []string{"claude_code"}, Input: p.input, Read: p.read, Output: p.output, Write: "0.00",
 			Routes: []clientbridge.ModelRoute{{Group: 3, Priority: 1, Upstream: p.id, Enabled: true}}}
 		if p.family == "GPT" {
 			m.Tools = []string{"codex_cli", "workbuddy"}
@@ -193,7 +193,7 @@ func TestModelCatalogWorkBuddyDraftConflict(t *testing.T) {
 	price := wbPrices[0]
 	edit := clientbridge.ModelEdit{Expected: 1, Model: clientbridge.Model{
 		ID: price.id, Name: price.name, Family: price.family, Status: "draft", Tools: []string{"workbuddy"},
-		Input: "4.00", Read: price.read, Output: price.output,
+		Input: "4.00", Read: price.read, Output: price.output, Write: "0",
 	}}
 	f.request("PUT", adminModels+"/"+price.id, edit, 200)
 	f.request("POST", wbBatch, launchRequest(1), 409)

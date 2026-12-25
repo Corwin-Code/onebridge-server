@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,6 +21,7 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/clientbridge"
+	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/repository"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -111,7 +113,7 @@ func (f *catalogFixture) scalar(q string, args ...any) int64 {
 }
 func sampleModel() clientbridge.Model {
 	return clientbridge.Model{ID: "demo", Name: "Demo", Family: "Examples", Status: "published", Sort: 2,
-		Input: "2.00", Read: "0.50", Output: "5.00", Tools: []string{"codex_cli", "workbuddy"},
+		Input: "2.00", Read: "0.50", Output: "5.00", Write: "0.00", Tools: []string{"codex_cli", "workbuddy"},
 		Routes: []clientbridge.ModelRoute{
 			{Group: 1, Priority: 1, Upstream: "inside-a", Enabled: true, Cost: clientbridge.ModelCost{Input: "1.01", Read: "0.10", Output: "2.10"}},
 			{Group: 2, Priority: 2, Upstream: "inside-b", Enabled: true, Cost: clientbridge.ModelCost{Input: "1.55", Read: "0.15", Output: "2.30"}},
@@ -151,6 +153,12 @@ func TestModelCatalogLifecycle(t *testing.T) {
 	m := sampleModel()
 	m.Routes = nil
 	m.Status = "draft"
+	// Every price is stated. A model that leaves the cache write price out is
+	// not saved, and zero counts as a price only when it is written.
+	unpriced := `{"model_id":"unpriced","display_name":"Unpriced","family":"Examples","tools":["claude_code"],"input_price_cny":"2.00","cache_read_price_cny":"0.50","output_price_cny":"5.00"`
+	require.Equal(t, "invalid_model_price", gjson.Get(f.request("POST", adminModels, unpriced+"}", 422).Body.String(), "reason").String())
+	f.request("POST", adminModels, unpriced+`,"cache_write_price_cny":""}`, 422)
+	checkState("[]", "[]")
 	f.request("POST", adminModels, clientbridge.ModelEdit{Model: m}, 200)
 	checkState(`["demo"]`, "[]")
 	f.request("POST", adminModels, clientbridge.ModelEdit{Model: m}, 409)
@@ -165,6 +173,8 @@ func TestModelCatalogLifecycle(t *testing.T) {
 	live := get(tag)
 	tag = live.Header().Get("ETag")
 	require.Equal(t, "0.00", gjson.Get(live.Body.String(), "data.items.0.cache_write_price_cny").String())
+	// The pricing guide's query lists the published models whose cache writes are free.
+	require.EqualValues(t, 1, f.scalar("SELECT count(*) FROM (SELECT model_id, tools, input_price_cny, cache_write_price_cny FROM public_pricing_catalog WHERE status = 'published' AND cache_write_price_cny = 0 ORDER BY model_id) q"))
 	require.EqualValues(t, 1, gjson.Get(live.Body.String(), "data.catalog_version").Int())
 	require.Equal(t, "CNY", gjson.Get(live.Body.String(), "data.currency").String())
 	require.Equal(t, "Demo", gjson.Get(live.Body.String(), "data.items.0.display_name").String())
@@ -176,6 +186,10 @@ func TestModelCatalogLifecycle(t *testing.T) {
 			require.NotContains(t, body, forbidden)
 		}
 	}
+	m = sampleModel()
+	m.Write = ""
+	f.request("PUT", adminModels+"/demo", clientbridge.ModelEdit{Expected: 1, Model: m}, 422)
+	checkState("[]", `["demo"]`)
 	m = sampleModel()
 	m.Input = "4.00"
 	m.Name = "Demo Plus"
@@ -490,23 +504,56 @@ func TestModelCatalogMessages(t *testing.T) {
 	f := newCatalogFixture(t)
 	m := sampleModel()
 	m.Tools = []string{"claude_code"}
+	m.Write = "2.50"
 	m.Routes = []clientbridge.ModelRoute{{Group: 3, Priority: 1, Enabled: true, Upstream: "inside-c"}}
 	f.request("POST", adminModels, clientbridge.ModelEdit{Model: m}, 200)
 	f.request("POST", adminModels+"/publish", clientbridge.ModelPublish{}, 200)
+	// The fixture takes its blocked list the way the server does, from the
+	// configuration through the provider.
+	rdb := redis.NewClient(&redis.Options{Addr: f.cache.Addr()})
+	t.Cleanup(func() { _ = rdb.Close() })
+	provided, err := ProvideClientBridge(f.db, &config.Config{OneBridge: config.OneBridgeConfig{Enabled: true, GatewayOrigin: "https://gateway.invalid",
+		BindingReplayKey: base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{1}, 32)), BlockedAnthropicBetas: []string{"context-1m-", " Fast-Mode- ", ""}}},
+		nil, nil, nil, nil, repository.NewModelCatalogCache(rdb), nil)
+	require.NoError(t, err)
+	f.h.blockedBetas = provided.blockedBetas
 	prefix := `"system":[{"type":"text", "text":"line1\nline2", "cache_control":{"type":"ephemeral"}}],"tools":[{"name":"Z","input_schema":{"type":"object"}},{"name":"A","input_schema":{"type":"object"}}]`
+	var betas [][]string
 	f.h.http = nativeRoundTrip{send: func(r *http.Request) (*http.Response, error) {
 		require.Equal(t, "/v1/messages?beta=true", r.URL.RequestURI())
 		b, e := io.ReadAll(r.Body)
 		require.NoError(t, e)
 		require.Contains(t, string(b), prefix)
-		return nativeReply("application/json", `{"id":"msg1","type":"message","model":"inside-c","stop_reason":"end_turn","usage":{"input_tokens":6,"cache_read_input_tokens":4,"cache_creation_input_tokens":2,"output_tokens":6}}`, 200), nil
+		betas = append(betas, r.Header.Values("anthropic-beta"))
+		return nativeReply("application/json", fmt.Sprintf(`{"id":"%s","type":"message","model":"inside-c","stop_reason":"end_turn","usage":{"input_tokens":6,"cache_read_input_tokens":4,"cache_creation_input_tokens":2,"output_tokens":6}}`, uuid.NewString()), 200), nil
 	}}
 	for _, query := range []string{"beta=false", "x=1", "beta=true&beta=true", "beta=true&x=1"} {
 		f.request("POST", "/v1/messages?"+query, "{}", 422)
 	}
 	require.Zero(t, f.scalar("SELECT count(*) FROM ob_reservations"))
-	f.request("POST", "/v1/messages?beta=true", `{"model":"demo","messages":[{"role":"user","content":"hi"}],"max_tokens":1,`+prefix+"}", 200)
-	require.EqualValues(t, 1, f.scalar("SELECT count(*) FROM ob_reservations WHERE state='settled' AND captured_units=4400 AND input_tokens=12 AND cache_creation_tokens=2"))
+	body := `{"model":"demo","messages":[{"role":"user","content":"hi"}],"max_tokens":1,` + prefix + "}"
+	f.request("POST", "/v1/messages?beta=true", body, 200)
+	// Six input tokens at 2.00, four cache reads at 0.50, six output tokens at
+	// 5.00 and the two cache writes at their own 2.50.
+	require.EqualValues(t, 1, f.scalar("SELECT count(*) FROM ob_reservations WHERE state='settled' AND captured_units=4900 AND input_tokens=12 AND cache_creation_tokens=2"))
+	// A beta that moves a request to a price the catalog does not carry stays
+	// behind, on whichever header line it came. The rest goes on as sent.
+	send := func(lines ...string) {
+		t.Helper()
+		r := httptest.NewRequest("POST", "/v1/messages?beta=true", strings.NewReader(body))
+		r.Header.Set("Authorization", "Bearer "+f.key)
+		r.Header.Set("anthropic-version", "2023-06-01")
+		for _, line := range lines {
+			r.Header.Add("anthropic-beta", line)
+		}
+		w := httptest.NewRecorder()
+		f.api.ServeHTTP(w, r)
+		require.Equal(t, 200, w.Code, w.Body.String())
+	}
+	send("claude-code-20250219, context-1m-2025-08-07", "fast-mode-2026-02-01,interleaved-thinking-2025-05-14")
+	send("CONTEXT-1M-2025-08-07", "fast-mode-2026-02-01")
+	require.Equal(t, [][]string{nil, {"claude-code-20250219,interleaved-thinking-2025-05-14"}, nil}, betas)
+	require.EqualValues(t, 3, f.scalar("SELECT count(*) FROM ob_reservations WHERE state='settled' AND captured_units=4900"))
 }
 
 type modelReadTimeout struct{}

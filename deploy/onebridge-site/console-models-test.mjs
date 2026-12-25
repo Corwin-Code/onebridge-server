@@ -160,6 +160,12 @@ try {
   await fill(field('output_price_cny'),'17.50');
   await click('#model-listed');
   assert.equal(await at('#model-listed').getAttribute('aria-checked'),'true');
+  // The cache write price has no default. A blank one stops the save.
+  assert.equal(await at(field('cache_write_price_cny')).inputValue(),'');
+  await click('#model-save');
+  assert.match(await at('#editor-error').textContent(),/缓存写入单价/);
+  assert.equal(requests.filter(v=>v==='POST /api/admin/models').length,0);
+  await fill(field('cache_write_price_cny'),'6.25');
   await fill(route(2)+' [name=priority]','1');
   await click('#model-save');
   assert.match(await at('#editor-error').textContent(),/不能重复/);
@@ -185,6 +191,7 @@ try {
   const publicModel=(await api()).items[0];
   assert.equal(publicModel.output_price_cny,'17.50');
   assert.equal(publicModel.cache_read_price_cny,'0.20');
+  assert.equal(publicModel.cache_write_price_cny,'6.25');
   assert.doesNotMatch(JSON.stringify(publicModel),/mapped-|cost_cny|routes|group_id/);
   await click(model+' [data-op=edit]');
   assert.ok(await at('#model-id').evaluate(el=>el.readOnly));
@@ -219,6 +226,7 @@ try {
   await fill(field('input_price_cny'),'4.25');
   await fill(field('cache_read_price_cny'),'0.50');
   await fill(field('output_price_cny'),'12.00');
+  await fill(field('cache_write_price_cny'),'0');
   await save();
   await click(model+' [data-op=toggle]');
   assert.match(await at('#model-feedback').textContent(),/至少一个/);

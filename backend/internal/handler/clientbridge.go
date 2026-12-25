@@ -34,6 +34,7 @@ type ClientBridgeHandler struct {
 	cancel        context.CancelFunc
 	done          chan struct{}
 	origin        string
+	blockedBetas  []string
 }
 
 func ProvideClientBridge(db *sql.DB, cfg *config.Config, gateway *service.GatewayService, openai *service.OpenAIGatewayService, upstream service.HTTPUpstream, payments *service.PaymentService, cache service.ModelCatalogCache, slots *service.ConcurrencyService) (*ClientBridgeHandler, error) {
@@ -56,7 +57,8 @@ func ProvideClientBridge(db *sql.DB, cfg *config.Config, gateway *service.Gatewa
 	if err != nil {
 		return nil, err
 	}
-	h := &ClientBridgeHandler{store: store, http: upstream, maxBody: maxBody, payments: payments, origin: strings.TrimRight(cfg.OneBridge.GatewayOrigin, "/"), relay: keys}
+	h := &ClientBridgeHandler{store: store, http: upstream, maxBody: maxBody, payments: payments, origin: strings.TrimRight(cfg.OneBridge.GatewayOrigin, "/"), relay: keys,
+		blockedBetas: betaPrefixes(cfg.OneBridge.BlockedAnthropicBetas)}
 	h.router = newModelRouter(cache, slots.AcquireAccountSlot, cfg.OneBridge.BreakerFailures, cfg.OneBridge.BreakerCooldownSeconds)
 	store.OnPublish(cache.PublishCatalog)
 	h.selectAccount = func(ctx context.Context, protocol string, group *int64, session, model string, user int64) (*service.AccountSelectionResult, error) {

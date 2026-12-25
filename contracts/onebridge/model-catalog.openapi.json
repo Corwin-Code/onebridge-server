@@ -2,7 +2,7 @@
   "openapi": "3.1.1",
   "info": {
     "title": "OneBridge model catalog",
-    "version": "1.1.0",
+    "version": "1.2.0",
     "description": "Published CNY prices per million tokens. Operator operations require an active administrator with catalog privileges."
   },
   "security": [
@@ -910,7 +910,8 @@
           "tools",
           "input_price_cny",
           "cache_read_price_cny",
-          "output_price_cny"
+          "output_price_cny",
+          "cache_write_price_cny"
         ],
         "properties": {
           "expected_version": {

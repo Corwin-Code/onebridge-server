@@ -6,13 +6,23 @@
 
 迁移 269 保留 `public_pricing_catalog` 中的模型身份和历史发布凭证，软删除缺少计费快照的旧展示行。公开列表要求已发布、存在本版计费快照，且至少一个绑定分组具有可用账号。下架和删除立即停止新请求。同名重建复用身份，清空旧绑定和价格，已经结算的账目按原版本查询。
 
-[目录接口契约](../../contracts/onebridge/model-catalog.openapi.json)使用人民币元／百万 Token，金额为十进制字符串。输入、缓存读取和输出分别计价，缓存写入默认 ¥0。旧版 `GET /api/public/pricing` 和 `GET /api/v1/onebridge/prices` 继续从同一目录生成。`?view=website` 也只返回可调用项。
+[目录接口契约](../../contracts/onebridge/model-catalog.openapi.json)使用人民币元／百万 Token，金额为十进制字符串。输入、缓存读取、输出和缓存写入分别计价，新增和编辑时四项都要填写。输入与输出大于零，缓存读取和缓存写入可以填 0，缺少任何一项返回 422 `invalid_model_price`，运营控制台也不再代填。缓存写入按所填单价计费，5 分钟与 1 小时两档写入同价，定价时以上游较高的一档为准。旧版 `GET /api/public/pricing` 和 `GET /api/v1/onebridge/prices` 继续从同一目录生成。`?view=website` 也只返回可调用项。
+
+已保存的价格不会被改写。升级后用只读查询列出缓存写入单价为 0 的已上架模型，逐个确认是否有意为之，需要调整的在控制台改价后重新发布。
+
+```sql
+SELECT model_id, tools, input_price_cny, cache_write_price_cny
+FROM public_pricing_catalog
+WHERE status = 'published' AND cache_write_price_cny = 0
+ORDER BY model_id;
+```
 
 - `GET /api/v1/public/models` 返回 `data.catalog_version` 与 `data.items`，响应带 `Cache-Control: no-cache` 和 `ETag`。复用缓存时发送 `If-None-Match`，未变化返回空体 304。可用账号变化也会改变 ETag。官网、用户控制台和桌面端在启动时拉取，默认每 10 分钟刷新，重新激活时距离上次拉取至少 5 分钟才刷新，也可手动刷新。
 - `GET /api/v1/public/models/events` 是匿名事件流，首次连接和发布版本变化时只发送版本号。接收方发现版本变化后立即重新校验价目。连接中断时保留定时刷新并重连。下架或删除后，网关依据当前发布状态拒绝新调用，在途请求沿用已冻结的价格。
 - 运营席位可从 `GET /api/admin/models` 读取版本与草稿，从 `GET /api/admin/model-route-options` 读取可用分组。`POST /api/admin/models` 新增，`PUT /api/admin/models/{id}` 编辑，`PUT /api/admin/models/{id}/routes` 替换绑定。优先级 1 为主力，其他按数字升序备用。每条映射可记录内部成本，仅运营席位可见。
 - `POST /api/admin/models/publish` 提交 `expected_version`，指定 `model_ids` 时上架选中模型，省略时按草稿状态统一发布。发布在单个事务中生成绑定和价格快照、递增版本并在提交后通知各实例清理内存缓存。版本过期返回 409。`POST /api/admin/models/{id}/unpublish` 与 `DELETE /api/admin/models/{id}` 在查询参数中传入 `expected_version`。
 - 商业请求先冻结余额，按发起时的价格与最终 usage 结算。冻结额是预估上界，不是扣款上限。回执金额超过冻结额时，超出部分只从尚未冻结的可用余额补扣，赠额仅在开放试用的线路上动用，其他在途请求的冻结不受影响。可用余额不足时差额由平台承担，线路继续服务，预留记 `insufficient_available_balance` 并写入 `ob_receipt_discrepancies`。补扣额记入 `additional_units`，回执原值记入 `reported_units`，单笔由平台承担的差额为 `reported_units - captured_units`。回执缺失的请求单独保留冻结，其他请求可用剩余余额。独享验证线路仍隔离运行，扣款封顶于冻结额，回执超界时停用线路。[独享线路的结算](private-routes.md)
+- 目录线路每个模型只有一档价格。Claude Code 请求的 `anthropic-beta` 中，名称以 `onebridge.blocked_anthropic_betas` 所列前缀开头的项不转发给上游，其余原样转发，请求照常进行。默认前缀为 `context-1m-` 和 `fast-mode-`，对应上游另行定价的长上下文与加速输出。请求头分多行发送时逐行处理，匹配不区分大小写。环境变量 `ONEBRIDGE_BLOCKED_ANTHROPIC_BETAS` 用逗号分隔多个前缀。上游新增按请求头另行定价的能力时，先把对应前缀加入列表再开放。
 - 客户端中途断开不取消已派发的上游调用。网关停止向客户端转发，继续读取到终态 usage 并照常结算。断开后最多再读 10 分钟（`orphanedSendLimit`），到时仍无终态才转入待核。同一账户最多 10 个商业请求同时在途（`openSendLimit`），超出时在冻结前返回 429 `concurrency_limited`。在途只统计近一小时内创建、尚未结束的预留，待核预留不占名额。
 - Redis 按用户、模型和会话绑定分组与账号，优先采用 `prompt_cache_key`，其次采用会话标识，缺省按用户与模型区分。两级绑定每次续期 15 分钟。先在组内更换繁忙账号，分组连续 3 次 5xx、429、超时或连接失败后冷却 60 秒。对应配置为 `onebridge.breaker_failures` 和 `onebridge.breaker_cooldown_seconds`。未输出且无副作用的请求允许安全重试，多个发送记录共用一次冻结。冷却结束后已有会话保持原绑定。
 - 未能发出的请求不进入待核。网关把取得上游连接或开始读取请求体视为已发出，域名解析、主机校验、拨号和 TLS 握手阶段的失败都早于这两个信号。这类失败计入分组熔断并换账号重发，带 `store` 的请求同样可以重发。无线路可换时发送记录标为 `failed`，冻结立即释放。已发出但响应丢失的请求也计入熔断，但不重发，冻结保留待核。网关自己结束的发送不计入熔断。
