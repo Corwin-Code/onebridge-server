@@ -23,6 +23,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
+	"github.com/tidwall/gjson"
 )
 
 // nativeHandOff is what the handler after ManagedGateway found in the request.
@@ -51,6 +52,7 @@ type nativeEntry struct {
 	priced  bool
 	asked   []service.InflightEstimateRequest
 	groups  int
+	reply   string // the body of the last answer
 }
 
 func newNativeEntry(t *testing.T) *nativeEntry {
@@ -105,8 +107,10 @@ func newNativeEntry(t *testing.T) *nativeEntry {
 	}
 	// The routes run key authentication after ManagedGateway under this same
 	// condition; here the next handler stands in for everything after it.
-	e.router.POST("/v1/messages", e.h.ManagedGateway, next)
-	e.router.POST("/v1/responses", e.h.ManagedGateway, next)
+	for _, path := range []string{"/v1/messages", "/v1/messages/count_tokens", "/v1/responses", "/v1/responses/compact",
+		"/v1/responses/input_tokens", "/responses/compact", "/backend-api/codex/responses/compact"} {
+		e.router.POST(path, e.h.ManagedGateway, next)
+	}
 	return e
 }
 
@@ -123,7 +127,7 @@ func (e *nativeEntry) post(path, credential, body string) (int, string) {
 	*e.seen = nativeHandOff{}
 	w := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
-	if path == "/v1/messages" {
+	if strings.HasPrefix(path, "/v1/messages") {
 		req.Header.Set("x-api-key", credential)
 	} else {
 		req.Header.Set("Authorization", "Bearer "+credential)
@@ -134,6 +138,7 @@ func (e *nativeEntry) post(path, credential, body string) (int, string) {
 			Reason string `json:"reason"`
 		} `json:"error"`
 	}
+	e.reply = w.Body.String()
 	_ = json.Unmarshal(w.Body.Bytes(), &reply)
 	return w.Code, reply.Error.Reason
 }
@@ -306,17 +311,30 @@ func TestManagedGatewayNativeRefusals(t *testing.T) {
 	refused(http.StatusServiceUnavailable, "service_unavailable")
 	e.priced = true
 
-	// The body rules of the prepaid path apply here too, and they refuse a
-	// request the balance would have let through.
-	for _, body := range []string{
-		`{"model":"native-claude","max_tokens":8,"messages":[],"mcp_servers":[]}`,
-		`{"model":"native-claude","max_tokens":8,"messages":[],"context_management":{"edits":[]}}`,
-		`{"model":"native-claude","max_tokens":8,"messages":[],"tools":[{"type":"web_search_20250305","name":"web_search"}]}`,
+	// What the gateway would not charge for is refused whatever the balance,
+	// and the answer says which part of the request it was.
+	for body, message := range map[string]string{
+		`{"model":"native-claude","max_tokens":8,"messages":[],"mcp_servers":[]}`:                                             "field mcp_servers is not available",
+		`{"model":"native-claude","max_tokens":8,"messages":[],"context_management":{"edits":[{"type":"compact_20260112"}]}}`: "context edit compact_20260112 is not available",
+		`{"model":"native-claude","max_tokens":8,"messages":[],"tools":[{"type":"web_search_20250305","name":"web_search"}]}`: "tool type web_search_20250305 is not available",
 	} {
+		before := len(e.asked)
 		status, reason := e.post("/v1/messages", d.Key, body)
 		require.Equal(t, http.StatusUnprocessableEntity, status, body)
-		require.Equal(t, "unsupported_budget_profile", reason, body)
+		require.Equal(t, "unsupported_feature", reason, body)
+		require.JSONEq(t, `{"type":"error","error":{"type":"invalid_request_error","reason":"unsupported_feature","message":"`+message+`"}}`, e.reply, body)
 		require.False(t, e.seen.reached, body)
+		require.Len(t, e.asked, before, body)
+	}
+	// What the prepaid path turns away and costs only tokens is served.
+	for _, body := range []string{
+		`{"model":"native-claude","max_tokens":8,"messages":[],"context_management":{"edits":[{"type":"clear_thinking_20251015","keep":"all"}]}}`,
+		`{"model":"native-claude","max_tokens":8,"messages":[{"role":"user","content":[{"type":"image","source":{"type":"base64","media_type":"image/png","data":"AA=="}}]}]}`,
+		`{"model":"native-claude","max_tokens":8,"messages":[],"tools":[{"type":"tool_search_tool_bm25_20251119","name":"tool_search_tool_bm25"}],"some_future_field":1}`,
+	} {
+		status, _ := e.post("/v1/messages", d.Key, body)
+		require.Equal(t, http.StatusTeapot, status, body)
+		require.JSONEq(t, body, e.seen.body, body)
 	}
 	admitted()
 
@@ -326,6 +344,120 @@ func TestManagedGatewayNativeRefusals(t *testing.T) {
 	before := e.groups
 	refused(http.StatusPaymentRequired, "insufficient_budget")
 	require.Equal(t, before, e.groups, "refused before anything else is looked up")
+}
+
+// Counting the tokens of a request is admitted like the request, costs
+// nothing, and is handed on as it came.
+func TestManagedGatewayNativeCountTokens(t *testing.T) {
+	e := newNativeEntry(t)
+	claude, codex, outsider := e.device(1, "claude_code"), e.device(1, "codex_cli"), e.device(2, "claude_code")
+	const path = "/v1/messages/count_tokens"
+	// A request this large and with this tool would be cut down or refused
+	// if it were to be answered.
+	body := `{"model":"native-claude","max_tokens":128000,"tools":[{"type":"web_search_20250305","name":"web_search"}],"messages":[{"role":"user","content":"hi"}]}`
+
+	// No worst case is estimated, so neither the price of the model nor what
+	// the balance covers is asked about.
+	e.priced, e.ceiling = false, 1e9
+	status, _ := e.post(path, claude.Key, body)
+	require.Equal(t, http.StatusTeapot, status)
+	require.True(t, e.seen.native)
+	require.Equal(t, body, e.seen.body)
+	require.Empty(t, e.asked)
+	require.EqualValues(t, 901, *e.seen.key.GroupID)
+	require.Equal(t, middleware.AuthSubject{UserID: 1, Concurrency: 2}, e.seen.subject)
+	var keyID int64
+	require.NoError(t, e.db.QueryRow(`SELECT api_key_id FROM ob_device_bindings WHERE id=$1`, claude.ID).Scan(&keyID))
+	require.Equal(t, keyID, e.seen.key.ID)
+
+	// Claude Code adds the beta query to this path as it does to messages.
+	*e.seen = nativeHandOff{}
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, path+"?beta=true", strings.NewReader(body))
+	req.Header.Set("x-api-key", claude.Key)
+	e.router.ServeHTTP(w, req)
+	require.Equal(t, http.StatusTeapot, w.Code)
+	require.True(t, e.seen.native)
+
+	// Only the native gateway counts. A request it does not take is refused,
+	// in the shape Claude Code reads.
+	refused := func(credential, body string, status int, reason string) {
+		t.Helper()
+		got, why := e.post(path, credential, body)
+		require.Equal(t, status, got, body)
+		require.Equal(t, reason, why, body)
+		require.False(t, e.seen.reached, body)
+		require.Equal(t, "error", gjson.Get(e.reply, "type").String(), e.reply)
+		require.False(t, gjson.Get(e.reply, "error.code").Exists(), e.reply)
+	}
+	refused(outsider.Key, body, http.StatusUnprocessableEntity, "unsupported_budget_profile")
+	refused(codex.Key, body, http.StatusUnprocessableEntity, "unsupported_budget_profile")
+	refused(claude.Key, `{"model":"prepaid-only","messages":[]}`, http.StatusUnprocessableEntity, "unsupported_budget_profile")
+	refused(claude.Key, `{"model":"native-claude","model":"other","messages":[]}`, http.StatusUnprocessableEntity, "ambiguous_request")
+	native := e.h.native
+	e.h.native = nil
+	refused(claude.Key, body, http.StatusUnprocessableEntity, "unsupported_budget_profile")
+	e.h.native = native
+	refused("ob_device_"+strings.Repeat("0", 64), body, http.StatusForbidden, "invalid_device_key")
+
+	// Another key is left for key authentication, as on the other paths.
+	status, _ = e.post(path, "sk-not-a-device-key", body)
+	require.Equal(t, http.StatusTeapot, status)
+	require.False(t, e.seen.native)
+
+	// Below the minimum nothing is served, counting included.
+	_, err := e.db.Exec(`INSERT INTO ob_wallet_entries(user_id,operation_id,kind,available_grant_delta) VALUES (1,'usage:1:most','usage',-200000001)`)
+	require.NoError(t, err)
+	refused(claude.Key, body, http.StatusPaymentRequired, "insufficient_budget")
+	require.Empty(t, e.asked)
+}
+
+// Codex asks the supplier to compact a conversation on a path of its own. It
+// is a request like any other on the native gateway.
+func TestManagedGatewayNativeCompact(t *testing.T) {
+	e := newNativeEntry(t)
+	e.group.Platform = service.PlatformOpenAI
+	e.ceiling = 2.5
+	codex, outsider := e.device(1, "codex_cli"), e.device(2, "codex_cli")
+	body := `{"model":"native-gpt","instructions":"be brief","input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"hi"}]}],"client_metadata":{"session_id":"s1"}}`
+	for _, path := range []string{"/v1/responses/compact", "/responses/compact", "/backend-api/codex/responses/compact"} {
+		e.asked = nil
+		status, _ := e.post(path, codex.Key, body)
+		require.Equal(t, http.StatusTeapot, status, path)
+		require.True(t, e.seen.native, path)
+		require.EqualValues(t, 902, *e.seen.key.GroupID, path)
+		require.JSONEq(t, `{"model":"native-gpt","instructions":"be brief","input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"hi"}]}],"store":false}`, e.seen.body, path)
+		// Its worst case is estimated and held against the balance like any other.
+		require.Len(t, e.asked, 1, path)
+		require.Equal(t, "native-gpt", e.asked[0].Model, path)
+	}
+
+	refused := func(path, credential, body string, status int, reason, message string) {
+		t.Helper()
+		got, why := e.post(path, credential, body)
+		require.Equal(t, status, got, body)
+		require.Equal(t, reason, why, body)
+		require.False(t, e.seen.reached, body)
+		require.Equal(t, reason, gjson.Get(e.reply, "error.code").String(), e.reply)
+		require.Equal(t, message, gjson.Get(e.reply, "error.message").String(), e.reply)
+		require.False(t, gjson.Get(e.reply, "type").Exists(), e.reply)
+	}
+	// The gate reads it as it reads a responses request.
+	refused("/v1/responses/compact", codex.Key, `{"model":"native-gpt","input":[],"previous_response_id":"resp_1"}`,
+		http.StatusUnprocessableEntity, "unsupported_feature", "field previous_response_id is not available")
+	refused("/v1/responses/compact", codex.Key, `{"model":"native-gpt","input":[{"type":"additional_tools","role":"developer","tools":[{"type":"web_search"}]}]}`,
+		http.StatusUnprocessableEntity, "unsupported_feature", "tool type web_search is not available")
+	e.ceiling = 3.01
+	refused("/v1/responses/compact", codex.Key, body, http.StatusPaymentRequired, "insufficient_budget", "insufficient budget")
+	e.ceiling = 2.5
+	// The prepaid path has no price for it.
+	refused("/v1/responses/compact", outsider.Key, body, http.StatusUnprocessableEntity, "unsupported_budget_profile", "unsupported budget profile")
+	native := e.h.native
+	e.h.native = nil
+	refused("/v1/responses/compact", codex.Key, body, http.StatusUnprocessableEntity, "unsupported_budget_profile", "unsupported budget profile")
+	e.h.native = native
+	// Counting the input of a responses request is not served on either path.
+	refused("/v1/responses/input_tokens", codex.Key, body, http.StatusUnprocessableEntity, "unsupported_budget_profile", "unsupported budget profile")
 }
 
 // What is not handed over keeps its old course: the prepaid path for device
@@ -380,7 +512,7 @@ func TestNewNativeBillingFollowsTheSwitch(t *testing.T) {
 	require.EqualValues(t, 12000, on.unpaidOutput)
 	// A nil receiver is the switched-off state.
 	var off *nativeBilling
-	handed, err := off.admit(nil, nil, clientbridge.DeviceIdentity{}, "messages", nil)
+	handed, err := off.admit(nil, nil, clientbridge.DeviceIdentity{}, "messages", nil, false)
 	require.False(t, handed)
 	require.NoError(t, err)
 }

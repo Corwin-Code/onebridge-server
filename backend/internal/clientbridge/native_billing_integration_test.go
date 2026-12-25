@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 	"github.com/tidwall/gjson"
+	"github.com/tidwall/sjson"
 
 	"github.com/Wei-Shaw/sub2api/internal/testutil/onebridgefixture"
 )
@@ -47,6 +48,8 @@ const (
 	unpaidOutput = 16000
 )
 
+var limits = NativeLimits{Minimum: minimumUnits, UnpaidOutput: unpaidOutput}
+
 func TestNativeAdmissionRouting(t *testing.T) {
 	ctx := context.Background()
 	s := integrationStore(t)
@@ -56,7 +59,7 @@ func TestNativeAdmissionRouting(t *testing.T) {
 	claude, codex := testDevice(t, s, 1, "claude_code"), testDevice(t, s, 1, "codex_cli")
 	outsider := testDevice(t, s, 2, "claude_code")
 
-	a, err := s.AdmitNative(ctx, identity(1, claude), "messages", []byte(nativeClaude), minimumUnits, unpaidOutput)
+	a, err := s.AdmitNative(ctx, identity(1, claude), "messages", []byte(nativeClaude), limits)
 	require.NoError(t, err)
 	require.NotNil(t, a)
 	require.Equal(t, "native-claude", a.Model)
@@ -67,7 +70,7 @@ func TestNativeAdmissionRouting(t *testing.T) {
 
 	// Responses are never stored at the supplier, and the client's own
 	// diagnostics are not sent on.
-	b, err := s.AdmitNative(ctx, identity(1, codex), "responses", []byte(nativeGPT), minimumUnits, unpaidOutput)
+	b, err := s.AdmitNative(ctx, identity(1, codex), "responses", []byte(nativeGPT), limits)
 	require.NoError(t, err)
 	require.NotNil(t, b)
 	require.EqualValues(t, 902, b.GroupID)
@@ -81,7 +84,7 @@ func TestNativeAdmissionRouting(t *testing.T) {
 		protocol string
 		body     string
 	}{{claude, "messages", `{"model":"native-both","messages":[],"max_tokens":8}`}, {codex, "responses", `{"model":"native-both","input":"hi"}`}} {
-		both, err := s.AdmitNative(ctx, identity(1, tc.d), tc.protocol, []byte(tc.body), minimumUnits, unpaidOutput)
+		both, err := s.AdmitNative(ctx, identity(1, tc.d), tc.protocol, []byte(tc.body), limits)
 		require.NoError(t, err)
 		require.NotNil(t, both, tc.protocol)
 		require.EqualValues(t, 901, both.GroupID)
@@ -89,7 +92,7 @@ func TestNativeAdmissionRouting(t *testing.T) {
 
 	stays := func(name string, d DeviceIdentity, protocol, body string) {
 		t.Helper()
-		got, err := s.AdmitNative(ctx, d, protocol, []byte(body), minimumUnits, unpaidOutput)
+		got, err := s.AdmitNative(ctx, d, protocol, []byte(body), limits)
 		require.NoError(t, err, name)
 		require.Nil(t, got, name)
 	}
@@ -119,7 +122,7 @@ func TestNativeAdmissionRouting(t *testing.T) {
 		stays(tc.name, identity(1, claude), "messages", nativeClaude)
 		_, err = s.db.Exec(tc.restore)
 		require.NoError(t, err, tc.name)
-		back, err := s.AdmitNative(ctx, identity(1, claude), "messages", []byte(nativeClaude), minimumUnits, unpaidOutput)
+		back, err := s.AdmitNative(ctx, identity(1, claude), "messages", []byte(nativeClaude), limits)
 		require.NoError(t, err, tc.name)
 		require.NotNil(t, back, tc.name)
 		require.Equal(t, a.KeyID, back.KeyID, tc.name)
@@ -127,39 +130,160 @@ func TestNativeAdmissionRouting(t *testing.T) {
 }
 
 // The request is held to the rules of the prepaid path, with the same faults.
-func TestNativeAdmissionKeepsRequestRules(t *testing.T) {
+// The native path has a gate of its own. A body it cannot read is refused as
+// before, and so is what the gateway would not charge for. The rest of what
+// the prepaid path turns away is served.
+func TestNativeAdmissionAppliesItsOwnGate(t *testing.T) {
 	ctx := context.Background()
 	s := integrationStore(t)
 	seedFunds(t, s, 1, 0, 5*UnitsPerYuan)
 	nativeFixture(t, s, 1)
 	onebridgefixture.PublishFixture(t, s.db, "fixture")
 	claude, codex := testDevice(t, s, 1, "claude_code"), testDevice(t, s, 1, "codex_cli")
-	for _, tc := range []struct {
-		d        BoundDevice
-		protocol string
-		body     string
-	}{
-		{claude, "messages", `{not json`},
-		{claude, "messages", `{"model":"native-claude","model":"other","messages":[],"max_tokens":8}`},
-		{claude, "messages", `{"messages":[],"max_tokens":8}`},
-		{claude, "messages", `{"model":"native-claude","stream":"yes","messages":[],"max_tokens":8}`},
-		{claude, "messages", `{"model":"native-claude","messages":[{"role":"user","content":[{"type":"image","source":{"type":"base64","data":"AA=="}}]}],"max_tokens":8}`},
-		{claude, "messages", `{"model":"native-claude","messages":[],"max_tokens":8,"mcp_servers":[]}`},
-		{claude, "messages", `{"model":"native-claude","messages":[],"max_tokens":8,"tools":[{"type":"web_search_20250305","name":"web_search"}]}`},
-		{codex, "responses", `{"model":"native-gpt","input":"hi","previous_response_id":"resp_1"}`},
-		{codex, "responses", `{"model":"native-gpt","input":"hi","tools":[{"type":"web_search"}]}`},
-		{codex, "responses", `{"model":"native-gpt","input":"hi","client_metadata":{"a":1}}`},
-	} {
-		got, native := s.AdmitNative(ctx, identity(1, tc.d), tc.protocol, []byte(tc.body), minimumUnits, unpaidOutput)
-		require.Nil(t, got, tc.body)
-		var want *Fault
-		require.ErrorAs(t, native, &want, tc.body)
-		_, prepaid := s.PrepareNative(ctx, identity(1, tc.d), tc.protocol, []byte(tc.body))
-		var have *Fault
-		require.ErrorAs(t, prepaid, &have, tc.body)
-		require.Equal(t, have.Status, want.Status, tc.body)
-		require.Equal(t, have.Reason, want.Reason, tc.body)
+	refused := func(d BoundDevice, protocol, body string) *Fault {
+		t.Helper()
+		got, err := s.AdmitNative(ctx, identity(1, d), protocol, []byte(body), limits)
+		require.Nil(t, got, body)
+		var f *Fault
+		require.ErrorAs(t, err, &f, body)
+		require.Equal(t, 422, f.Status, body)
+		return f
 	}
+	for body, reason := range map[string]string{
+		`{not json`: "invalid_request",
+		`{"model":"native-claude","model":"other","messages":[],"max_tokens":8}`:                                      "ambiguous_request",
+		`{"model":"native-claude","messages":[],"tools":[{"name":"a","type":"custom","type":"web_search_20250305"}]}`: "ambiguous_request",
+		`{"messages":[],"max_tokens":8}`:                                        "invalid_model",
+		`{"model":"native-claude","stream":"yes","messages":[],"max_tokens":8}`: "invalid_request",
+	} {
+		require.Equal(t, reason, refused(claude, "messages", body).Reason, body)
+	}
+	for _, tc := range []struct {
+		d              BoundDevice
+		protocol, body string
+		detail         string
+	}{
+		{claude, "messages", `{"model":"native-claude","messages":[],"max_tokens":8,"mcp_servers":[]}`, "field mcp_servers is not available"},
+		{claude, "messages", `{"model":"native-claude","messages":[],"max_tokens":8,"tools":[{"type":"web_search_20250305","name":"web_search"}]}`, "tool type web_search_20250305 is not available"},
+		{claude, "messages", `{"model":"native-claude","messages":[],"max_tokens":8,"context_management":{"edits":[{"type":"compact_20260112"}]}}`, "context edit compact_20260112 is not available"},
+		{codex, "responses", `{"model":"native-gpt","input":"hi","previous_response_id":"resp_1"}`, "field previous_response_id is not available"},
+		{codex, "responses", `{"model":"native-gpt","input":"hi","tools":[{"type":"web_search"}]}`, "tool type web_search is not available"},
+		{codex, "responses", `{"model":"native-gpt","input":[{"type":"additional_tools","role":"developer","tools":[{"type":"image_generation"}]}]}`, "tool type image_generation is not available"},
+	} {
+		f := refused(tc.d, tc.protocol, tc.body)
+		require.Equal(t, "unsupported_feature", f.Reason, tc.body)
+		require.Equal(t, tc.detail, f.Detail, tc.body)
+	}
+	// A request the native gateway would not serve anyway is not judged here.
+	// It stays on the prepaid path, under the rules of that path.
+	for _, body := range []string{
+		`{"model":"prepaid-only","messages":[],"max_tokens":8,"tools":[{"type":"web_search_20250305","name":"web_search"}]}`,
+		`{"model":"prepaid-only","messages":[],"max_tokens":8,"mcp_servers":[]}`,
+	} {
+		got, err := s.AdmitNative(ctx, identity(1, claude), "messages", []byte(body), limits)
+		require.NoError(t, err, body)
+		require.Nil(t, got, body)
+	}
+	// Nothing was written for a refused request.
+	var keys int
+	require.NoError(t, s.db.QueryRow(`SELECT count(*) FROM ob_device_bindings WHERE api_key_id IS NOT NULL OR last_used_at IS NOT NULL`).Scan(&keys))
+	require.Zero(t, keys)
+
+	// These are served here and refused on the prepaid path.
+	for _, tc := range []struct {
+		d              BoundDevice
+		protocol, body string
+	}{
+		{claude, "messages", `{"model":"native-claude","messages":[{"role":"user","content":[{"type":"image","source":{"type":"base64","data":"AA=="}}]}],"max_tokens":8}`},
+		{claude, "messages", `{"model":"native-claude","messages":[{"role":"user","content":[{"type":"document","source":{"type":"base64","media_type":"application/pdf","data":"AA=="}}]}],"max_tokens":8}`},
+		{claude, "messages", `{"model":"native-claude","messages":[],"max_tokens":8,"context_management":{"edits":[{"type":"clear_thinking_20251015","keep":"all"}]}}`},
+		{claude, "messages", `{"model":"native-claude","messages":[],"max_tokens":8,"tools":[{"type":"tool_search_tool_regex_20251119","name":"tool_search_tool_regex"},{"name":"a","input_schema":{},"defer_loading":true}]}`},
+		{claude, "messages", `{"model":"native-claude","messages":[],"max_tokens":8,"thinking":{"type":"some_future_mode"}}`},
+		{claude, "messages", `{"model":"native-claude","messages":[],"max_tokens":8,"some_future_field":true}`},
+		{codex, "responses", `{"model":"native-gpt","input":"hi","client_metadata":{"a":1}}`},
+		{codex, "responses", `{"model":"native-gpt","input":[{"role":"user","content":[{"type":"input_image","image_url":"data:image/png;base64,AA=="}]}]}`},
+		{codex, "responses", `{"model":"native-gpt","input":"hi","tools":[{"type":"custom","name":"apply_patch"}]}`},
+		{codex, "responses", `{"model":"native-gpt","input":"hi","some_future_field":true}`},
+	} {
+		got, err := s.AdmitNative(ctx, identity(1, tc.d), tc.protocol, []byte(tc.body), limits)
+		require.NoError(t, err, tc.body)
+		require.NotNil(t, got, tc.body)
+		_, err = s.PrepareNative(ctx, identity(1, tc.d), tc.protocol, []byte(tc.body))
+		wantFault(t, err, "unsupported_budget_profile")
+	}
+
+	// What the two tools send by default is served as it comes, apart from
+	// the rewrites this path makes.
+	body, err := sjson.Set(claudeCodeRequest, "model", "native-claude")
+	require.NoError(t, err)
+	got, err := s.AdmitNative(ctx, identity(1, claude), "messages", []byte(body), limits)
+	require.NoError(t, err)
+	want, err := sjson.Set(body, "max_tokens", unpaidOutput)
+	require.NoError(t, err)
+	require.JSONEq(t, want, string(got.Body))
+
+	body, err = sjson.Set(codexRequest, "model", "native-gpt")
+	require.NoError(t, err)
+	got, err = s.AdmitNative(ctx, identity(1, codex), "responses", []byte(body), limits)
+	require.NoError(t, err)
+	want, err = sjson.Delete(body, "client_metadata")
+	require.NoError(t, err)
+	require.JSONEq(t, want, string(got.Body))
+	require.Equal(t, gjson.Get(body, "input").Raw, gjson.GetBytes(got.Body, "input").Raw)
+}
+
+// A count_tokens request is admitted by the rules of a messages request and
+// handed on as it came: nothing is generated, so there is no output to limit
+// and no feature to charge for.
+func TestNativeAdmissionCountsTokens(t *testing.T) {
+	ctx := context.Background()
+	s := integrationStore(t)
+	seedFunds(t, s, 1, 0, 5*UnitsPerYuan)
+	seedFunds(t, s, 2, 0, 5*UnitsPerYuan)
+	nativeFixture(t, s, 1)
+	onebridgefixture.PublishFixture(t, s.db, "fixture")
+	claude, codex := testDevice(t, s, 1, "claude_code"), testDevice(t, s, 1, "codex_cli")
+	counting := NativeLimits{Minimum: minimumUnits, UnpaidOutput: unpaidOutput, Counting: true}
+
+	body := `{"model":"native-claude","max_tokens":128000,"tools":[{"type":"web_search_20250305","name":"web_search"}],"messages":[{"role":"user","content":"hi"}]}`
+	got, err := s.AdmitNative(ctx, identity(1, claude), "messages", []byte(body), counting)
+	require.NoError(t, err)
+	require.Equal(t, body, string(got.Body))
+	require.Equal(t, "native-claude", got.Model)
+	require.EqualValues(t, 901, got.GroupID)
+	require.NotZero(t, got.KeyID)
+	require.False(t, got.Paying)
+
+	// The same body is a request the gate refuses when it is to be answered.
+	_, err = s.AdmitNative(ctx, identity(1, claude), "messages", []byte(body), limits)
+	wantFault(t, err, "unsupported_feature")
+
+	// A body that reads two ways is not handed on either.
+	_, err = s.AdmitNative(ctx, identity(1, claude), "messages", []byte(`{"model":"native-claude","model":"other","messages":[]}`), counting)
+	wantFault(t, err, "ambiguous_request")
+	_, err = s.AdmitNative(ctx, identity(1, claude), "messages", []byte(`{"messages":[]}`), counting)
+	wantFault(t, err, "invalid_model")
+
+	// It stays off the native path where a messages request would.
+	for _, tc := range []struct {
+		user int64
+		d    BoundDevice
+		body string
+	}{
+		{1, claude, `{"model":"prepaid-only","messages":[]}`},
+		{1, codex, `{"model":"native-both","messages":[]}`},
+		{2, testDevice(t, s, 2, "claude_code"), `{"model":"native-claude","messages":[]}`},
+	} {
+		got, err = s.AdmitNative(ctx, identity(tc.user, tc.d), "messages", []byte(tc.body), counting)
+		require.NoError(t, err, tc.body)
+		require.Nil(t, got, tc.body)
+	}
+
+	// An account that cannot start a request cannot count one.
+	_, err = s.db.Exec(`INSERT INTO ob_wallet_entries(user_id,operation_id,kind,available_grant_delta) VALUES (1,'usage:1:most','usage',$1)`, -4*UnitsPerYuan-1)
+	require.NoError(t, err)
+	_, err = s.AdmitNative(ctx, identity(1, claude), "messages", []byte(body), counting)
+	wantFault(t, err, "insufficient_budget")
 }
 
 // The balance that admits a request is paid plus grant. A debt counts against
@@ -177,7 +301,7 @@ func TestNativeAdmissionBalance(t *testing.T) {
 		require.NoError(t, err)
 	}
 	admit := func() (*NativeAdmission, error) {
-		return s.AdmitNative(ctx, d, "messages", []byte(nativeClaude), minimumUnits, unpaidOutput)
+		return s.AdmitNative(ctx, d, "messages", []byte(nativeClaude), limits)
 	}
 
 	a, err := admit()
@@ -235,7 +359,7 @@ func TestNativeAdmissionPaying(t *testing.T) {
 	d := identity(1, testDevice(t, s, 1, "claude_code"))
 	paying := func() bool {
 		t.Helper()
-		a, err := s.AdmitNative(ctx, d, "messages", []byte(nativeClaude), minimumUnits, unpaidOutput)
+		a, err := s.AdmitNative(ctx, d, "messages", []byte(nativeClaude), limits)
 		require.NoError(t, err)
 		require.NotNil(t, a)
 		return a.Paying
@@ -315,7 +439,7 @@ func TestNativeAdmissionLimitsUnpaidOutput(t *testing.T) {
 		if d.Tool == "codex_cli" {
 			protocol = "responses"
 		}
-		return s.AdmitNative(ctx, d, protocol, []byte(body), minimumUnits, unpaidOutput)
+		return s.AdmitNative(ctx, d, protocol, []byte(body), limits)
 	}
 	field := func(d DeviceIdentity) string {
 		if d.Tool == "codex_cli" {
@@ -381,7 +505,7 @@ func TestNativeKeyPerBinding(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			a, err := s.AdmitNative(ctx, identity(1, first), "messages", []byte(nativeClaude), minimumUnits, unpaidOutput)
+			a, err := s.AdmitNative(ctx, identity(1, first), "messages", []byte(nativeClaude), limits)
 			if err != nil {
 				errs <- err
 				return
@@ -402,7 +526,7 @@ func TestNativeKeyPerBinding(t *testing.T) {
 		}
 		require.Equal(t, key, id)
 	}
-	other, err := s.AdmitNative(ctx, identity(1, second), "messages", []byte(nativeClaude), minimumUnits, unpaidOutput)
+	other, err := s.AdmitNative(ctx, identity(1, second), "messages", []byte(nativeClaude), limits)
 	require.NoError(t, err)
 	require.NotEqual(t, key, other.KeyID)
 
@@ -452,7 +576,7 @@ func TestNativeAdmissionLeavesPrivateRoutes(t *testing.T) {
 	require.NoError(t, err)
 	body := []byte(`{"model":"sample-1","input":"hello","max_output_tokens":64}`)
 
-	private, err := s.AdmitNative(ctx, DeviceIdentity{User: codex.User, ID: codex.Binding, Tool: codex.Tool}, "responses", body, minimumUnits, unpaidOutput)
+	private, err := s.AdmitNative(ctx, DeviceIdentity{User: codex.User, ID: codex.Binding, Tool: codex.Tool}, "responses", body, limits)
 	require.NoError(t, err)
 	require.Nil(t, private)
 	// The prepaid path still serves it from the private route.
@@ -462,7 +586,7 @@ func TestNativeAdmissionLeavesPrivateRoutes(t *testing.T) {
 
 	// Another binding of the same account has no private route and goes native.
 	plain := testDevice(t, s, 1, "codex_cli")
-	native, err := s.AdmitNative(ctx, identity(1, plain), "responses", body, minimumUnits, unpaidOutput)
+	native, err := s.AdmitNative(ctx, identity(1, plain), "responses", body, limits)
 	require.NoError(t, err)
 	require.NotNil(t, native)
 	require.EqualValues(t, 902, native.GroupID)

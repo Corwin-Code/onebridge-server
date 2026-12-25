@@ -22,6 +22,9 @@ type Fault struct {
 	Status    int
 	Reason    string
 	BindingID string
+	// Detail says what was refused, for the person reading the error. The
+	// gateway sends it as the message in place of the reason.
+	Detail string
 }
 
 func (e *Fault) Error() string              { return e.Reason }

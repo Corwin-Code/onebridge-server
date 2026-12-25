@@ -69,12 +69,15 @@ func walletYuan(units int64) float64 {
 // built here for one request. Its group is the retail group of the model, so
 // one device reaches every enrolled model, and its user carries only what the
 // gateway reads; the account's money is in the wallet, read through the context.
-func (n *nativeBilling) admit(c *gin.Context, store *clientbridge.Store, d clientbridge.DeviceIdentity, protocol string, raw []byte) (bool, error) {
+//
+// counting marks a count_tokens request. It is admitted by the same rules and
+// then costs nothing, so no worst case is estimated for it.
+func (n *nativeBilling) admit(c *gin.Context, store *clientbridge.Store, d clientbridge.DeviceIdentity, protocol string, raw []byte, counting bool) (bool, error) {
 	if n == nil {
 		return false, nil
 	}
 	ctx := c.Request.Context()
-	admission, err := store.AdmitNative(ctx, d, protocol, raw, n.minimum, n.unpaidOutput)
+	admission, err := store.AdmitNative(ctx, d, protocol, raw, clientbridge.NativeLimits{Minimum: n.minimum, UnpaidOutput: n.unpaidOutput, Counting: counting})
 	if err != nil || admission == nil {
 		return false, err
 	}
@@ -112,26 +115,28 @@ func (n *nativeBilling) admit(c *gin.Context, store *clientbridge.Store, d clien
 		Group:   group,
 		User:    user,
 	}
-	field := "max_tokens"
-	if protocol == "responses" {
-		field = "max_output_tokens"
-	}
-	ceiling, priced := n.ceiling(ctx, key, service.InflightEstimateRequest{
-		Model:     admission.Model,
-		BodyBytes: len(admission.Body),
-		MaxTokens: int(gjson.GetBytes(admission.Body, field).Int()),
-	})
-	// A model the gateway cannot price would be served and then charged
-	// nothing. That is a fault in the route, whoever is asking.
-	if !priced {
-		return false, &clientbridge.Fault{Status: 503, Reason: "route_unavailable"}
-	}
-	// An account that has never paid can lose nothing by running up a debt, so
-	// it may only start a request whose worst case its balance covers. A
-	// messages body carries the lowered output limit by now, which keeps that
-	// worst case small enough for a trial grant to cover.
-	if !admission.Paying && ceiling > user.Balance {
-		return false, &clientbridge.Fault{Status: 402, Reason: "insufficient_budget"}
+	if !counting {
+		field := "max_tokens"
+		if protocol == "responses" {
+			field = "max_output_tokens"
+		}
+		ceiling, priced := n.ceiling(ctx, key, service.InflightEstimateRequest{
+			Model:     admission.Model,
+			BodyBytes: len(admission.Body),
+			MaxTokens: int(gjson.GetBytes(admission.Body, field).Int()),
+		})
+		// A model the gateway cannot price would be served and then charged
+		// nothing. That is a fault in the route, whoever is asking.
+		if !priced {
+			return false, &clientbridge.Fault{Status: 503, Reason: "route_unavailable"}
+		}
+		// An account that has never paid can lose nothing by running up a debt,
+		// so it may only start a request whose worst case its balance covers. A
+		// messages body carries the lowered output limit by now, which keeps
+		// that worst case small enough for a trial grant to cover.
+		if !admission.Paying && ceiling > user.Balance {
+			return false, &clientbridge.Fault{Status: 402, Reason: "insufficient_budget"}
+		}
 	}
 	c.Request = c.Request.WithContext(service.WithOneBridgeWallet(ctx, d.User, func(ctx context.Context) (float64, error) {
 		units, err := store.WalletBalance(ctx, d.User)
