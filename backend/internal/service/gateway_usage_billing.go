@@ -370,9 +370,8 @@ func applyUsageBilling(ctx context.Context, requestID string, usageLog *UsageLog
 		return true, nil
 	}
 
-	applyCtx, cancelApply := detachedBillingContext(ctx)
-	result, err := repo.Apply(applyCtx, cmd)
-	cancelApply()
+	// OneBridge：扣款失败先重试，见 applyUsageBillingWithRetry。
+	result, err := applyUsageBillingWithRetry(ctx, repo, cmd)
 	if err != nil {
 		return false, err
 	}
