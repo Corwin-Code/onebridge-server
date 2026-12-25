@@ -1,0 +1,219 @@
+{
+  "note": "Sample only. The model prices repeat the price file shipped in this repository; the group and account multipliers are made up and are not OneBridge's rates.",
+  "catalogs": ["bundled", "none"],
+  "groups": [
+    {"name": "sample-claude", "platform": "anthropic", "rate_multiplier": 2, "long_context_pricing_enabled": true},
+    {"name": "sample-openai", "platform": "openai", "rate_multiplier": 0.5, "long_context_pricing_enabled": true},
+    {"name": "sample-openai-tiers-off", "platform": "openai", "rate_multiplier": 0.5, "long_context_pricing_enabled": false}
+  ],
+  "accounts": [
+    {"name": "sample-claude-main", "platform": "anthropic", "type": "apikey", "rate_multiplier": 0.8},
+    {"name": "sample-claude-backup", "platform": "anthropic", "type": "apikey", "rate_multiplier": 0.6},
+    {"name": "sample-openai-main", "platform": "openai", "type": "apikey", "rate_multiplier": 0.25}
+  ],
+  "channels": [
+    {
+      "name": "sample-claude",
+      "platform": "anthropic",
+      "groups": ["sample-claude"],
+      "restrict_models": true,
+      "apply_pricing_to_account_stats": true,
+      "model_pricing": [
+        {"models": ["claude-sonnet-5-5"], "input": 2, "output": 10, "cache_write": 2.5, "cache_write_1h": 4, "cache_read": 0.1},
+        {"models": ["claude-haiku-5-5"], "input": 0.1, "output": 0.5, "cache_write": 0.125, "cache_write_1h": 0.2, "cache_read": 0.01,
+          "intervals": [
+            {"min_tokens": 0, "max_tokens": 100000, "input": 0.1, "output": 0.5, "cache_write": 0.125, "cache_write_1h": 0.2, "cache_read": 0.01},
+            {"min_tokens": 100000, "max_tokens": null, "input": 0.5, "output": 2.5, "cache_write": 0.625, "cache_write_1h": 1, "cache_read": 0.05}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "sample-openai",
+      "platform": "openai",
+      "groups": ["sample-openai", "sample-openai-tiers-off"],
+      "restrict_models": true,
+      "apply_pricing_to_account_stats": true,
+      "model_pricing": [
+        {"models": ["gpt-6.2-sol"], "input": 2, "output": 10, "cache_write": 2.5, "cache_write_12h": 5, "cache_read": 0.1,
+          "intervals": [
+            {"min_tokens": 0, "max_tokens": 272000, "input": 2, "output": 10, "cache_write": 2.5, "cache_write_12h": 5, "cache_read": 0.1},
+            {"min_tokens": 272000, "max_tokens": null, "input": 4, "output": 15, "cache_write": 5, "cache_write_12h": 10, "cache_read": 0.2}
+          ]
+        },
+        {"models": ["sample-model-without-catalog-entry"], "input": 3, "output": 12, "cache_write": 3.75, "cache_write_12h": 7.5, "cache_read": 0.3},
+        {"models": ["sample-model-with-time-pricing"], "input": 4, "output": 12, "cache_read": 0.4,
+          "time_pricing": {"timezone": "Asia/Shanghai", "weekdays_only": true, "periods": [{"start_time": "09:00", "end_time": "12:00", "multiplier": 2}, {"start_time": "14:00", "end_time": "18:00", "multiplier": 2}]}
+        },
+        {"models": ["sample-model-without-12h-price"], "input": 2, "output": 10, "cache_write": 2.5, "cache_read": 0.1}
+      ]
+    }
+  ],
+  "cases": [
+    {
+      "name": "sonnet input",
+      "gateway": "messages", "group": "sample-claude", "account": "sample-claude-main", "model": "claude-sonnet-5-5",
+      "at": "2026-12-23T10:00:00+08:00",
+      "usage": {"input_tokens": 1000000, "output_tokens": 0},
+      "list": 2, "charge": 4, "cost": 1.6
+    },
+    {
+      "name": "sonnet output",
+      "gateway": "messages", "group": "sample-claude", "account": "sample-claude-main", "model": "claude-sonnet-5-5",
+      "at": "2026-12-23T10:00:00+08:00",
+      "usage": {"input_tokens": 0, "output_tokens": 1000000},
+      "list": 10, "charge": 20, "cost": 8
+    },
+    {
+      "name": "sonnet cache write 5m",
+      "gateway": "messages", "group": "sample-claude", "account": "sample-claude-main", "model": "claude-sonnet-5-5",
+      "at": "2026-12-23T10:00:00+08:00",
+      "usage": {"input_tokens": 0, "output_tokens": 0, "cache_creation_input_tokens": 1000000, "cache_creation": {"ephemeral_5m_input_tokens": 1000000, "ephemeral_1h_input_tokens": 0}},
+      "list": 2.5, "charge": 5, "cost": 2
+    },
+    {
+      "name": "sonnet cache write 1h",
+      "gateway": "messages", "group": "sample-claude", "account": "sample-claude-main", "model": "claude-sonnet-5-5",
+      "at": "2026-12-23T10:00:00+08:00",
+      "usage": {"input_tokens": 0, "output_tokens": 0, "cache_creation_input_tokens": 1000000, "cache_creation": {"ephemeral_5m_input_tokens": 0, "ephemeral_1h_input_tokens": 1000000}},
+      "list": 4, "charge": 8, "cost": 3.2
+    },
+    {
+      "name": "sonnet cache write without a TTL split bills as 5m",
+      "gateway": "messages", "group": "sample-claude", "account": "sample-claude-main", "model": "claude-sonnet-5-5",
+      "at": "2026-12-23T10:00:00+08:00",
+      "usage": {"input_tokens": 0, "output_tokens": 0, "cache_creation_input_tokens": 1000000},
+      "list": 2.5, "charge": 5, "cost": 2
+    },
+    {
+      "name": "sonnet cache read",
+      "gateway": "messages", "group": "sample-claude", "account": "sample-claude-main", "model": "claude-sonnet-5-5",
+      "at": "2026-12-23T10:00:00+08:00",
+      "usage": {"input_tokens": 0, "output_tokens": 0, "cache_read_input_tokens": 1000000},
+      "list": 0.1, "charge": 0.2, "cost": 0.08
+    },
+    {
+      "name": "sonnet mixed request on the backup account: same charge basis, lower cost",
+      "gateway": "messages", "group": "sample-claude", "account": "sample-claude-backup", "model": "claude-sonnet-5-5",
+      "at": "2026-12-23T10:00:00+08:00",
+      "usage": {"input_tokens": 1000, "output_tokens": 500, "cache_creation_input_tokens": 5000, "cache_creation": {"ephemeral_5m_input_tokens": 2000, "ephemeral_1h_input_tokens": 3000}, "cache_read_input_tokens": 40000},
+      "list": 0.028, "charge": 0.056, "cost": 0.0168
+    },
+    {
+      "name": "haiku prompt of exactly 100000 tokens stays in the lower tier",
+      "gateway": "messages", "group": "sample-claude", "account": "sample-claude-main", "model": "claude-haiku-5-5",
+      "at": "2026-12-23T10:00:00+08:00",
+      "usage": {"input_tokens": 100000, "output_tokens": 0},
+      "list": 0.01, "charge": 0.02, "cost": 0.008
+    },
+    {
+      "name": "haiku prompt of 100001 tokens moves the whole request to the upper tier",
+      "gateway": "messages", "group": "sample-claude", "account": "sample-claude-main", "model": "claude-haiku-5-5",
+      "at": "2026-12-23T10:00:00+08:00",
+      "usage": {"input_tokens": 100001, "output_tokens": 0},
+      "list": 0.0500005, "charge": 0.100001, "cost": 0.0400004
+    },
+    {
+      "name": "haiku tier counts cache reads and writes as prompt",
+      "gateway": "messages", "group": "sample-claude", "account": "sample-claude-main", "model": "claude-haiku-5-5",
+      "at": "2026-12-23T10:00:00+08:00",
+      "usage": {"input_tokens": 1, "output_tokens": 1000, "cache_creation_input_tokens": 40000, "cache_creation": {"ephemeral_5m_input_tokens": 40000, "ephemeral_1h_input_tokens": 0}, "cache_read_input_tokens": 60000},
+      "list": 0.0305005, "charge": 0.061001, "cost": 0.0244004
+    },
+    {
+      "name": "haiku output does not count toward the tier",
+      "gateway": "messages", "group": "sample-claude", "account": "sample-claude-main", "model": "claude-haiku-5-5",
+      "at": "2026-12-23T10:00:00+08:00",
+      "usage": {"input_tokens": 10, "output_tokens": 1000000},
+      "list": 0.500001, "charge": 1.000002, "cost": 0.4000008
+    },
+    {
+      "name": "gpt prompt of exactly 272000 tokens stays in the lower tier",
+      "gateway": "responses", "group": "sample-openai", "account": "sample-openai-main", "model": "gpt-6.2-sol",
+      "at": "2026-12-23T10:00:00+08:00",
+      "usage": {"input_tokens": 272000, "output_tokens": 0},
+      "list": 0.544, "charge": 0.272, "cost": 0.136
+    },
+    {
+      "name": "gpt prompt of 272001 tokens moves the whole request to the upper tier",
+      "gateway": "responses", "group": "sample-openai", "account": "sample-openai-main", "model": "gpt-6.2-sol",
+      "at": "2026-12-23T10:00:00+08:00",
+      "usage": {"input_tokens": 272001, "output_tokens": 1000},
+      "list": 1.103004, "charge": 0.551502, "cost": 0.275751
+    },
+    {
+      "name": "gpt input_tokens includes cache reads and both write lifetimes",
+      "gateway": "responses", "group": "sample-openai", "account": "sample-openai-main", "model": "gpt-6.2-sol",
+      "at": "2026-12-23T10:00:00+08:00",
+      "usage": {"input_tokens": 10000, "input_tokens_details": {"cached_tokens": 6000, "cache_write_tokens": 3000, "cache_write_tokens_details": {"ttl_30m_tokens": 1000, "ttl_12h_tokens": 2000}}, "output_tokens": 500},
+      "list": 0.0201, "charge": 0.01005, "cost": 0.005025
+    },
+    {
+      "name": "a model the price file does not know is billed from the channel alone",
+      "gateway": "responses", "group": "sample-openai", "account": "sample-openai-main", "model": "sample-model-without-catalog-entry",
+      "at": "2026-12-23T10:00:00+08:00",
+      "usage": {"input_tokens": 1000000, "output_tokens": 1000000},
+      "list": 15, "charge": 7.5, "cost": 3.75
+    },
+    {
+      "name": "time pricing: Wednesday 08:59:59 is off-peak",
+      "gateway": "responses", "group": "sample-openai", "account": "sample-openai-main", "model": "sample-model-with-time-pricing",
+      "at": "2026-12-23T08:59:59+08:00",
+      "usage": {"input_tokens": 1000000, "output_tokens": 1000000},
+      "list": 16, "charge": 8.0, "cost": 4.0
+    },
+    {
+      "name": "time pricing: Wednesday 09:00:00 starts the period, and the account cost follows",
+      "gateway": "responses", "group": "sample-openai", "account": "sample-openai-main", "model": "sample-model-with-time-pricing",
+      "at": "2026-12-23T09:00:00+08:00",
+      "usage": {"input_tokens": 1000000, "output_tokens": 1000000},
+      "list": 32, "charge": 16.0, "cost": 8.0
+    },
+    {
+      "name": "time pricing: Wednesday 12:00:00 has left the period",
+      "gateway": "responses", "group": "sample-openai", "account": "sample-openai-main", "model": "sample-model-with-time-pricing",
+      "at": "2026-12-23T12:00:00+08:00",
+      "usage": {"input_tokens": 1000000, "output_tokens": 1000000},
+      "list": 16, "charge": 8.0, "cost": 4.0
+    },
+    {
+      "name": "time pricing: Wednesday 17:59:59 is in the second period",
+      "gateway": "responses", "group": "sample-openai", "account": "sample-openai-main", "model": "sample-model-with-time-pricing",
+      "at": "2026-12-23T17:59:59+08:00",
+      "usage": {"input_tokens": 1000000, "output_tokens": 1000000},
+      "list": 32, "charge": 16.0, "cost": 8.0
+    },
+    {
+      "name": "time pricing: Saturday is off-peak all day",
+      "gateway": "responses", "group": "sample-openai", "account": "sample-openai-main", "model": "sample-model-with-time-pricing",
+      "at": "2026-12-26T10:00:00+08:00",
+      "usage": {"input_tokens": 1000000, "output_tokens": 1000000},
+      "list": 16, "charge": 8.0, "cost": 4.0
+    },
+    {
+      "name": "time pricing: the period is read in the channel's timezone",
+      "gateway": "responses", "group": "sample-openai", "account": "sample-openai-main", "model": "sample-model-with-time-pricing",
+      "at": "2026-12-23T02:00:00Z",
+      "usage": {"input_tokens": 1000000, "output_tokens": 1000000},
+      "list": 32, "charge": 16.0, "cost": 8.0
+    },
+    {
+      "name": "a 12h cache write bills at the short price when the channel sets no 12h price",
+      "gateway": "responses", "group": "sample-openai", "account": "sample-openai-main", "model": "sample-model-without-12h-price",
+      "at": "2026-12-23T10:00:00+08:00",
+      "usage": {"input_tokens": 1000000, "input_tokens_details": {"cache_write_tokens": 1000000, "cache_write_tokens_details": {"ttl_30m_tokens": 0, "ttl_12h_tokens": 1000000}}, "output_tokens": 0},
+      "list": 2.5, "charge": 1.25, "cost": 0.625
+    },
+    {
+      "name": "a group with long-context pricing off always bills the lowest tier",
+      "gateway": "responses", "group": "sample-openai-tiers-off", "account": "sample-openai-main", "model": "gpt-6.2-sol",
+      "at": "2026-12-23T10:00:00+08:00",
+      "usage": {"input_tokens": 1000000, "output_tokens": 0},
+      "list": 2, "charge": 1.0, "cost": 0.5
+    }
+  ],
+  "unlisted": [
+    {"group": "sample-claude", "model": "claude-opus-5-6"},
+    {"group": "sample-openai", "model": "gpt-6.2-astra"}
+  ]
+}
