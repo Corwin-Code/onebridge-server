@@ -1790,6 +1790,14 @@ type OneBridgeConfig struct {
 	// NativeConcurrency is how many requests one account may run at once on the
 	// native path.
 	NativeConcurrency int `mapstructure:"native_concurrency"`
+	// NativeUnpaidConcurrency replaces NativeConcurrency for an account that
+	// has never paid. What such an account can run up in one burst is this many
+	// requests at their worst case, whatever the supplier enforces.
+	NativeUnpaidConcurrency int `mapstructure:"native_unpaid_concurrency"`
+	// NativeUnpaidOutputTokens is the max_tokens written into a native
+	// messages request from an account that has never paid, so that the worst
+	// case of one request stays within what a trial grant covers.
+	NativeUnpaidOutputTokens int `mapstructure:"native_unpaid_output_tokens"`
 }
 
 type JWTConfig struct {
@@ -2271,6 +2279,8 @@ func setDefaults() {
 	viper.SetDefault("onebridge.native_billing", false)
 	viper.SetDefault("onebridge.native_minimum_balance", 1.0)
 	viper.SetDefault("onebridge.native_concurrency", 10)
+	viper.SetDefault("onebridge.native_unpaid_concurrency", 2)
+	viper.SetDefault("onebridge.native_unpaid_output_tokens", 16000)
 	viper.SetDefault("billing.user_platform_quota_cache_ttl_seconds", 86400)
 	viper.SetDefault("billing.user_platform_quota_sentinel_ttl_seconds", 3600)
 	viper.SetDefault("billing.inflight_reservation.enabled", true)
@@ -3280,6 +3290,16 @@ func (c *Config) Validate() error {
 	// concurrency of zero means no limit to the native gateway.
 	if c.OneBridge.NativeBilling && (!(c.OneBridge.NativeMinimumBalance > 0) || c.OneBridge.NativeMinimumBalance > 1_000_000 || c.OneBridge.NativeConcurrency < 1) {
 		return fmt.Errorf("onebridge.native_minimum_balance must be positive and onebridge.native_concurrency at least 1")
+	}
+	// Zero means no limit to the native gateway here too, and an account that
+	// has never paid is not to run more at once than one that has.
+	if c.OneBridge.NativeBilling && (c.OneBridge.NativeUnpaidConcurrency < 1 || c.OneBridge.NativeUnpaidConcurrency > c.OneBridge.NativeConcurrency) {
+		return fmt.Errorf("onebridge.native_unpaid_concurrency must be between 1 and onebridge.native_concurrency")
+	}
+	// Zero would leave an account that never paid without a limit, and a limit
+	// of a few tokens ends every reply before it says anything.
+	if c.OneBridge.NativeBilling && c.OneBridge.NativeUnpaidOutputTokens < 1024 {
+		return fmt.Errorf("onebridge.native_unpaid_output_tokens must be at least 1024")
 	}
 	// The native path charges after the response, from a usage record task.
 	// Any policy but sync discards tasks when the queue is full, and a

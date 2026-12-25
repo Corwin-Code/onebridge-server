@@ -5,6 +5,7 @@ package clientbridge
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -41,7 +42,10 @@ func identity(user int64, d BoundDevice) DeviceIdentity {
 	return DeviceIdentity{User: user, ID: d.ID, Tool: d.Tool}
 }
 
-const minimumUnits = UnitsPerYuan
+const (
+	minimumUnits = UnitsPerYuan
+	unpaidOutput = 16000
+)
 
 func TestNativeAdmissionRouting(t *testing.T) {
 	ctx := context.Background()
@@ -52,7 +56,7 @@ func TestNativeAdmissionRouting(t *testing.T) {
 	claude, codex := testDevice(t, s, 1, "claude_code"), testDevice(t, s, 1, "codex_cli")
 	outsider := testDevice(t, s, 2, "claude_code")
 
-	a, err := s.AdmitNative(ctx, identity(1, claude), "messages", []byte(nativeClaude), minimumUnits)
+	a, err := s.AdmitNative(ctx, identity(1, claude), "messages", []byte(nativeClaude), minimumUnits, unpaidOutput)
 	require.NoError(t, err)
 	require.NotNil(t, a)
 	require.Equal(t, "native-claude", a.Model)
@@ -63,7 +67,7 @@ func TestNativeAdmissionRouting(t *testing.T) {
 
 	// Responses are never stored at the supplier, and the client's own
 	// diagnostics are not sent on.
-	b, err := s.AdmitNative(ctx, identity(1, codex), "responses", []byte(nativeGPT), minimumUnits)
+	b, err := s.AdmitNative(ctx, identity(1, codex), "responses", []byte(nativeGPT), minimumUnits, unpaidOutput)
 	require.NoError(t, err)
 	require.NotNil(t, b)
 	require.EqualValues(t, 902, b.GroupID)
@@ -77,7 +81,7 @@ func TestNativeAdmissionRouting(t *testing.T) {
 		protocol string
 		body     string
 	}{{claude, "messages", `{"model":"native-both","messages":[],"max_tokens":8}`}, {codex, "responses", `{"model":"native-both","input":"hi"}`}} {
-		both, err := s.AdmitNative(ctx, identity(1, tc.d), tc.protocol, []byte(tc.body), minimumUnits)
+		both, err := s.AdmitNative(ctx, identity(1, tc.d), tc.protocol, []byte(tc.body), minimumUnits, unpaidOutput)
 		require.NoError(t, err)
 		require.NotNil(t, both, tc.protocol)
 		require.EqualValues(t, 901, both.GroupID)
@@ -85,7 +89,7 @@ func TestNativeAdmissionRouting(t *testing.T) {
 
 	stays := func(name string, d DeviceIdentity, protocol, body string) {
 		t.Helper()
-		got, err := s.AdmitNative(ctx, d, protocol, []byte(body), minimumUnits)
+		got, err := s.AdmitNative(ctx, d, protocol, []byte(body), minimumUnits, unpaidOutput)
 		require.NoError(t, err, name)
 		require.Nil(t, got, name)
 	}
@@ -115,7 +119,7 @@ func TestNativeAdmissionRouting(t *testing.T) {
 		stays(tc.name, identity(1, claude), "messages", nativeClaude)
 		_, err = s.db.Exec(tc.restore)
 		require.NoError(t, err, tc.name)
-		back, err := s.AdmitNative(ctx, identity(1, claude), "messages", []byte(nativeClaude), minimumUnits)
+		back, err := s.AdmitNative(ctx, identity(1, claude), "messages", []byte(nativeClaude), minimumUnits, unpaidOutput)
 		require.NoError(t, err, tc.name)
 		require.NotNil(t, back, tc.name)
 		require.Equal(t, a.KeyID, back.KeyID, tc.name)
@@ -146,7 +150,7 @@ func TestNativeAdmissionKeepsRequestRules(t *testing.T) {
 		{codex, "responses", `{"model":"native-gpt","input":"hi","tools":[{"type":"web_search"}]}`},
 		{codex, "responses", `{"model":"native-gpt","input":"hi","client_metadata":{"a":1}}`},
 	} {
-		got, native := s.AdmitNative(ctx, identity(1, tc.d), tc.protocol, []byte(tc.body), minimumUnits)
+		got, native := s.AdmitNative(ctx, identity(1, tc.d), tc.protocol, []byte(tc.body), minimumUnits, unpaidOutput)
 		require.Nil(t, got, tc.body)
 		var want *Fault
 		require.ErrorAs(t, native, &want, tc.body)
@@ -173,7 +177,7 @@ func TestNativeAdmissionBalance(t *testing.T) {
 		require.NoError(t, err)
 	}
 	admit := func() (*NativeAdmission, error) {
-		return s.AdmitNative(ctx, d, "messages", []byte(nativeClaude), minimumUnits)
+		return s.AdmitNative(ctx, d, "messages", []byte(nativeClaude), minimumUnits, unpaidOutput)
 	}
 
 	a, err := admit()
@@ -231,7 +235,7 @@ func TestNativeAdmissionPaying(t *testing.T) {
 	d := identity(1, testDevice(t, s, 1, "claude_code"))
 	paying := func() bool {
 		t.Helper()
-		a, err := s.AdmitNative(ctx, d, "messages", []byte(nativeClaude), minimumUnits)
+		a, err := s.AdmitNative(ctx, d, "messages", []byte(nativeClaude), minimumUnits, unpaidOutput)
 		require.NoError(t, err)
 		require.NotNil(t, a)
 		return a.Paying
@@ -274,6 +278,92 @@ func TestNativeAdmissionPaying(t *testing.T) {
 	require.False(t, paying())
 }
 
+// An account that has never paid is served with a lowered max_tokens. Once it
+// has paid, its requests go on as the client wrote them. Responses keep the
+// limit of the client, or none, either way.
+func TestNativeAdmissionLimitsUnpaidOutput(t *testing.T) {
+	ctx := context.Background()
+	s := integrationStore(t)
+	seedFunds(t, s, 1, 0, 5*UnitsPerYuan)
+	nativeFixture(t, s, 1)
+	claude, codex := identity(1, testDevice(t, s, 1, "claude_code")), identity(1, testDevice(t, s, 1, "codex_cli"))
+	const messages, responses = `{"model":"native-claude",%s"messages":[{"role":"user","content":"hi"}]}`, `{"model":"native-gpt",%s"input":"hi"}`
+	cases := []struct {
+		name   string
+		d      DeviceIdentity
+		format string
+		limit  string // as the client wrote it, with its trailing comma
+		want   string // the limit an account that never paid is served with
+	}{
+		{"the most the model produces, as Claude Code asks", claude, messages, `"max_tokens":128000,`, "16000"},
+		{"one over", claude, messages, `"max_tokens":16001,`, "16000"},
+		{"at the limit", claude, messages, `"max_tokens":16000,`, "16000"},
+		{"under the limit", claude, messages, `"max_tokens":4096,`, "4096"},
+		{"zero", claude, messages, `"max_tokens":0,`, "16000"},
+		{"not a number", claude, messages, `"max_tokens":"128000",`, "16000"},
+		{"past any integer", claude, messages, `"max_tokens":1e30,`, "16000"},
+		// The supplier reads this name as max_tokens, so it is lowered too.
+		{"an escaped field name", claude, messages, `"max\u005ftokens":128000,`, "16000"},
+		{"adaptive thinking", claude, messages, `"thinking":{"type":"adaptive"},"max_tokens":128000,`, "16000"},
+		{"a thinking budget that fits", claude, messages, `"thinking":{"type":"enabled","budget_tokens":8000},"max_tokens":64000,`, "16000"},
+		{"none, as Codex sends", codex, responses, ``, ""},
+		{"over, on responses", codex, responses, `"max_output_tokens":64000,`, "64000"},
+		{"under, on responses", codex, responses, `"max_output_tokens":512,`, "512"},
+	}
+	admit := func(d DeviceIdentity, body string) (*NativeAdmission, error) {
+		protocol := "messages"
+		if d.Tool == "codex_cli" {
+			protocol = "responses"
+		}
+		return s.AdmitNative(ctx, d, protocol, []byte(body), minimumUnits, unpaidOutput)
+	}
+	field := func(d DeviceIdentity) string {
+		if d.Tool == "codex_cli" {
+			return "max_output_tokens"
+		}
+		return "max_tokens"
+	}
+	for _, tc := range cases {
+		a, err := admit(tc.d, fmt.Sprintf(tc.format, tc.limit))
+		require.NoError(t, err, tc.name)
+		require.NotNil(t, a, tc.name)
+		require.False(t, a.Paying, tc.name)
+		require.Equal(t, tc.want, gjson.GetBytes(a.Body, field(tc.d)).Raw, tc.name)
+	}
+	// The limit is changed where it stands. Everything else, the order of the
+	// fields included, reaches the supplier as the client sent it.
+	a, err := admit(claude, fmt.Sprintf(messages, `"max_tokens":128000,`))
+	require.NoError(t, err)
+	require.Equal(t, fmt.Sprintf(messages, `"max_tokens":16000,`), string(a.Body))
+
+	// A fixed thinking budget has to stay under max_tokens, so a request whose
+	// budget the lowered limit cannot hold is refused here.
+	const budgeted = `"thinking":{"type":"enabled","budget_tokens":16000},"max_tokens":64000,`
+	got, err := admit(claude, fmt.Sprintf(messages, budgeted))
+	require.Nil(t, got)
+	wantFault(t, err, "unsupported_budget_profile")
+
+	_, err = s.db.Exec(`INSERT INTO ob_payment_channels(method,issuer,merchant_ref,provider_instance_id,enabled) VALUES ('alipay_qr','issuer','merchant',1,true);
+ INSERT INTO ob_products(id,amount_fen,paid_units,enabled) VALUES ('p10',1000,1000000000,true);
+ INSERT INTO ob_topup_orders(id,user_id,idempotency_key,product_id,method,issuer,merchant_ref,instance_id,amount_fen,paid_units,grant_units,state,expires_at)
+ VALUES ('first',1,'first','p10','alipay_qr','issuer','merchant',1,1000,1000000000,0,'credited',now()+interval '1 hour')`)
+	require.NoError(t, err)
+	for _, tc := range append(cases, struct {
+		name   string
+		d      DeviceIdentity
+		format string
+		limit  string
+		want   string
+	}{"a thinking budget over the limit of the unpaid", claude, messages, budgeted, ""}) {
+		body := fmt.Sprintf(tc.format, tc.limit)
+		a, err := admit(tc.d, body)
+		require.NoError(t, err, tc.name)
+		require.NotNil(t, a, tc.name)
+		require.True(t, a.Paying, tc.name)
+		require.Equal(t, gjson.Get(body, field(tc.d)).Raw, gjson.GetBytes(a.Body, field(tc.d)).Raw, tc.name)
+	}
+}
+
 // Each binding gets one api_keys row, created once however many first requests
 // race, and the row is not a credential.
 func TestNativeKeyPerBinding(t *testing.T) {
@@ -291,7 +381,7 @@ func TestNativeKeyPerBinding(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			a, err := s.AdmitNative(ctx, identity(1, first), "messages", []byte(nativeClaude), minimumUnits)
+			a, err := s.AdmitNative(ctx, identity(1, first), "messages", []byte(nativeClaude), minimumUnits, unpaidOutput)
 			if err != nil {
 				errs <- err
 				return
@@ -312,7 +402,7 @@ func TestNativeKeyPerBinding(t *testing.T) {
 		}
 		require.Equal(t, key, id)
 	}
-	other, err := s.AdmitNative(ctx, identity(1, second), "messages", []byte(nativeClaude), minimumUnits)
+	other, err := s.AdmitNative(ctx, identity(1, second), "messages", []byte(nativeClaude), minimumUnits, unpaidOutput)
 	require.NoError(t, err)
 	require.NotEqual(t, key, other.KeyID)
 
@@ -362,7 +452,7 @@ func TestNativeAdmissionLeavesPrivateRoutes(t *testing.T) {
 	require.NoError(t, err)
 	body := []byte(`{"model":"sample-1","input":"hello","max_output_tokens":64}`)
 
-	private, err := s.AdmitNative(ctx, DeviceIdentity{User: codex.User, ID: codex.Binding, Tool: codex.Tool}, "responses", body, minimumUnits)
+	private, err := s.AdmitNative(ctx, DeviceIdentity{User: codex.User, ID: codex.Binding, Tool: codex.Tool}, "responses", body, minimumUnits, unpaidOutput)
 	require.NoError(t, err)
 	require.Nil(t, private)
 	// The prepaid path still serves it from the private route.
@@ -372,7 +462,7 @@ func TestNativeAdmissionLeavesPrivateRoutes(t *testing.T) {
 
 	// Another binding of the same account has no private route and goes native.
 	plain := testDevice(t, s, 1, "codex_cli")
-	native, err := s.AdmitNative(ctx, identity(1, plain), "responses", body, minimumUnits)
+	native, err := s.AdmitNative(ctx, identity(1, plain), "responses", body, minimumUnits, unpaidOutput)
 	require.NoError(t, err)
 	require.NotNil(t, native)
 	require.EqualValues(t, 902, native.GroupID)
