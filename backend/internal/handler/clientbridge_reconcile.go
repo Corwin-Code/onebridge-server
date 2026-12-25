@@ -11,6 +11,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -92,6 +93,15 @@ func (h *ClientBridgeHandler) queryEvidence(ctx context.Context, w clientbridge.
 	if e != nil {
 		return e
 	}
+	return h.channelEvidence(ctx, prov, ch, w)
+}
+
+// channelEvidence asks the channel about one order or refund and records what
+// it proves. A refund keeps its hold until the channel gives a final answer:
+// proof of payment settles it, and the channel's word that the request is over
+// frees it. A refund the channel reports as paid is settled even after the
+// channel has refused the request.
+func (h *ClientBridgeHandler) channelEvidence(ctx context.Context, prov payment.Provider, ch clientbridge.PaymentChannel, w clientbridge.ChannelWork) error {
 	amount := fmt.Sprintf("%d.%02d", w.Fen/100, w.Fen%100)
 	var proof *payment.NativeQRReceipt
 	trade := w.Trade
@@ -109,16 +119,20 @@ func (h *ClientBridgeHandler) queryEvidence(ctx context.Context, w clientbridge.
 		trade = result.TradeNo
 		id = "pay/" + trade
 	} else {
+		over := false
 		if !w.Accepted {
 			res, e := prov.Refund(ctx, payment.RefundRequest{ExternalRefundID: w.Refund, TradeNo: trade, OrderID: w.Order, Amount: amount, Reason: "OneBridge order refund"})
-			if e != nil {
+			switch {
+			case e != nil && res != nil && res.Closed && res.RefundID == w.Refund:
+				over = true
+			case e != nil:
 				return e
-			}
-			if res == nil || res.RefundID == "" {
+			case res == nil || res.RefundID == "":
 				return errors.New("missing refund acceptance")
-			}
-			if e = h.store.RefundAccepted(ctx, w.Refund); e != nil {
-				return e
+			default:
+				if e = h.store.RefundAccepted(ctx, w.Refund); e != nil {
+					return e
+				}
 			}
 		}
 		q, ok := prov.(payment.RefundQueryProvider)
@@ -129,7 +143,17 @@ func (h *ClientBridgeHandler) queryEvidence(ctx context.Context, w clientbridge.
 		if e != nil {
 			return e
 		}
-		if result == nil || result.Status != payment.ProviderStatusSuccess {
+		if result == nil {
+			return nil
+		}
+		if result.Status != payment.ProviderStatusSuccess {
+			if result.RefundID != w.Refund || (!over && !result.Closed) {
+				return nil
+			}
+			if e = h.store.ReleaseFailedRefund(ctx, w.Order, w.Refund); e != nil {
+				return e
+			}
+			slog.Warn("OneBridge refund closed by the channel")
 			return nil
 		}
 		if result.RefundID != w.Refund || result.OriginalTrade != trade {

@@ -545,6 +545,10 @@ func (w *Wxpay) QueryRefund(ctx context.Context, req payment.RefundQueryRequest)
 		}
 	}
 	out := &payment.RefundResponse{RefundID: outRefundNo, Status: status}
+	// CLOSED is final and means the refund failed. ABNORMAL is not final: the
+	// money waits in an intermediate account and the refund can still succeed.
+	out.Closed = res != nil && res.Status != nil && *res.Status == refunddomestic.STATUS_CLOSED &&
+		wxSV(res.OutRefundNo) == outRefundNo && wxSV(res.OutTradeNo) == req.OrderID
 	if res != nil && wxSV(res.OutRefundNo) == outRefundNo && wxSV(res.OutTradeNo) == req.OrderID && res.Amount != nil && res.Amount.Refund != nil && res.SuccessTime != nil {
 		out.OriginalTrade = wxSV(res.TransactionId)
 		out.NativeReceipt = &payment.NativeQRReceipt{OrderID: req.OrderID, Merchant: w.receivingMerchant(), AmountFen: *res.Amount.Refund, Currency: wxSV(res.Amount.Currency), PaidAt: res.SuccessTime.Format(time.RFC3339)}

@@ -31,6 +31,10 @@ const (
 	alipayRefundQueryNotFoundGrace = 10 * time.Minute
 )
 
+// The trade is past its refund period. It is the one refund failure that
+// Alipay documents as beyond retry.
+const alipaySubCodeTradeFinished = "ACQ.TRADE_HAS_FINISHED"
+
 var (
 	alipayTradeWapPay = func(client *alipay.Client, param alipay.TradeWapPay) (*url.URL, error) {
 		return client.TradeWapPay(param)
@@ -369,6 +373,16 @@ func (a *Alipay) Refund(ctx context.Context, req payment.RefundRequest) (*paymen
 	}
 	if result == nil {
 		return nil, fmt.Errorf("alipay TradeRefund: empty response")
+	}
+	// The SDK returns a signed business failure without an error. Alipay asks
+	// for a failed refund to be sent again under the same request number, and
+	// says after a system error that the refund may still have gone through.
+	// The error says that this request was not accepted. The status stays
+	// pending because only a refund query tells whether money has moved under
+	// this request number.
+	if result.IsFailure() {
+		return &payment.RefundResponse{RefundID: outRequestNo, Status: payment.ProviderStatusPending, Closed: result.SubCode == alipaySubCodeTradeFinished},
+			fmt.Errorf("alipay TradeRefund: %w", result.Error)
 	}
 
 	refundStatus := payment.ProviderStatusPending

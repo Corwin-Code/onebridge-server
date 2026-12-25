@@ -36,7 +36,15 @@
 
 渠道下单、通知和后台查单都固定到原单快照。每单使用稳定的商户订单号。通知先验签并核对收款主体、币种、金额和原单。可信事件持久化后才向渠道确认。后台用 `FulfillOrder` 单事务记账和更新状态。默认 15 分钟的二维码过期后，迟到的有效付款仍可履约。对用户显示“已付款待入账”与“已到账”。后台按单限频补查，超出自动查单窗口的旧单由商户对账追查。
 
-退款申请由用户在订单页面提交；管理员审核时，同一事务冻结可退实付额度。退款以稳定的原路退款号重试，通过渠道查询确认实际金额、订单和商户后结算。渠道未给出可信终态时保持预留。微信服务商订单自首笔退款起查单状态为 `REFUND`，退款前取订单总额时与 `SUCCESS` 同样接受，其他状态不发起退款。支付宝退款查询带 `query_options=gmt_refund_pay`，渠道默认不返回退款时间，缺少它无法生成退款凭据。真实渠道验收须对同一订单做两笔部分退款，并核对支付宝查询返回了退款时间。赠额不进入退款。内部中继按合同约定的私有网络部署；直接 TLS 对端、签名时间窗、nonce、签名密钥的商户与事件权限均会校验。`onebridge.relay_keys` 每项包含 id、issuer、merchant、secret（至少 32 字节 Base64）与 allow_refund；通过私有网络策略阻止公网反向代理转发此路径。主机切换后仍调用同一事件入库和履约函数。[微信服务商退款回归](../../backend/internal/payment/provider/wxpay_onebridge_partner_test.go) · [支付宝退款查询回归](../../backend/internal/payment/provider/alipay_onebridge_refund_test.go)
+退款申请由用户在订单页面提交；管理员审核时，同一事务冻结可退实付额度。退款以稳定的原路退款号重试，通过渠道查询确认实际金额、订单和商户后结算。渠道未给出可信终态时保持预留。渠道明确终结且没有出款的退款释放冻结，订单恢复为可退，再次退款须重新申请并使用新的退款号。这样的终态有两种：微信退款查询返回 `CLOSED`；支付宝退款请求返回 `ACQ.TRADE_HAS_FINISHED`（已超过退款期限），且随后的查询没有成功记录。微信的 `ABNORMAL` 不是终态，资金停在退款中间账户，在商户平台或异常退款接口处理成功后转为成功，此前保持预留。支付宝退款请求的其他业务失败不算已受理，按渠道要求以原退款号重发。微信服务商订单自首笔退款起查单状态为 `REFUND`，退款前取订单总额时与 `SUCCESS` 同样接受，其他状态不发起退款。支付宝退款查询带 `query_options=gmt_refund_pay`，渠道默认不返回退款时间，缺少它无法生成退款凭据。真实渠道验收须对同一订单做两笔部分退款，并核对支付宝查询返回了退款时间。赠额不进入退款。内部中继按合同约定的私有网络部署；直接 TLS 对端、签名时间窗、nonce、签名密钥的商户与事件权限均会校验。`onebridge.relay_keys` 每项包含 id、issuer、merchant、secret（至少 32 字节 Base64）与 allow_refund；通过私有网络策略阻止公网反向代理转发此路径。主机切换后仍调用同一事件入库和履约函数。[微信服务商退款回归](../../backend/internal/payment/provider/wxpay_onebridge_partner_test.go) · [微信退款终态回归](../../backend/internal/payment/provider/wxpay_onebridge_refund_test.go) · [支付宝退款回归](../../backend/internal/payment/provider/alipay_onebridge_refund_test.go) · [退款对账回归](../../backend/internal/handler/clientbridge_refund_integration_test.go)
+
+预留超过一天的退款用下面的只读查询列出，逐笔在渠道商户平台核实后按渠道指引处理。`request_accepted` 为假表示渠道一直没有受理这笔退款请求。
+
+```sql
+SELECT r.id,r.order_id,r.amount_fen,r.request_accepted,e.occurred_at FROM ob_refunds r
+  JOIN ob_wallet_entries e ON e.operation_id='refund-hold/'||r.id
+ WHERE r.state='reserved' AND e.occurred_at<now()-interval '1 day' ORDER BY e.occurred_at;
+```
 
 首批试用通过审核的邀请名单进入 `ob_trial_eligibility`，以用户和活动唯一约束，每日预算与赠额流水在同一事务内提交。活动使用 `welcome` 或桌面构建时约定的 ID。关闭原注册赠额并核对旧账历史；上线前已花完且来源不可追溯的存量用户留待审核。新建活动默认每人 ¥5.00，对应 500,000,000 个不可提现的赠额单位。迁移前的活动沿用既定面值，历史流水和幂等重放保留原金额。
 
