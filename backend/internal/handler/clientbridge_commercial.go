@@ -222,7 +222,7 @@ func (h *ClientBridgeHandler) callModel(ctx context.Context, c *gin.Context, n c
 	if n.Protocol == "messages" {
 		req.Header.Set("x-api-key", a.Key)
 		req.Header.Set("anthropic-version", c.GetHeader("anthropic-version"))
-		if beta := c.GetHeader("anthropic-beta"); beta != "" {
+		if beta := suppliedBetas(c.Request.Header.Values("anthropic-beta"), h.blockedBetas); beta != "" {
 			req.Header.Set("anthropic-beta", beta)
 		}
 	} else {

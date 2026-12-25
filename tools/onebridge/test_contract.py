@@ -62,6 +62,13 @@ class ContractTests(unittest.TestCase):
         validator.validate({**page, "items": []})
         for field in ("routes", "cost_cny", "upstream_model", "account_id", "group_id"):
             self.assertFalse(validator.is_valid({**page, "items": [{**model, field: "private"}]}))
+        # An operator states every price. Zero is a price; a missing one is not.
+        edit = Draft202012Validator({"components": spec["components"], "$ref": "#/components/schemas/ModelEdit"})
+        body = dict(expected_version=1, display_name="Demo", family="Examples", tools=["claude_code"],
+                    input_price_cny="1.00", cache_read_price_cny="0.10", output_price_cny="2.00", cache_write_price_cny="0")
+        edit.validate(body)
+        for price in ("input_price_cny", "cache_read_price_cny", "output_price_cny", "cache_write_price_cny"):
+            self.assertFalse(edit.is_valid({k: v for k, v in body.items() if k != price}), price)
 
     def test_account_sync_contract(self):
         spec = json.loads((OAS.parents[1] / "account-sync.openapi.json").read_text(), object_pairs_hook=unique_fields)

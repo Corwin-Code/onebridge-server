@@ -72,6 +72,9 @@ func (s *Store) PublishWorkBuddy(ctx context.Context, operator int64, in WorkBud
 				group := map[string]int64{"Gemini": in.Gemini, "DeepSeek": in.DeepSeek}[m.Family]
 				m.Tools = []string{"workbuddy"}
 				m.Status = "published"
+				// The reference list has no cache write price. The query above
+				// compares the published row against the same zero.
+				m.Write = "0"
 				m.Routes = []ModelRoute{{Group: group, Upstream: upstream, Priority: 1, Enabled: true}}
 				if err = m.validate(); err != nil {
 					return err

@@ -60,9 +60,6 @@ func (m *Model) validate() error {
 	if m.Routes == nil {
 		m.Routes = []ModelRoute{}
 	}
-	if m.Write == "" {
-		m.Write = "0"
-	}
 	if !routeModel.MatchString(m.ID) || strings.Contains(m.ID, "/") || strings.TrimSpace(m.Name) == "" || len(m.Name) > 160 ||
 		strings.TrimSpace(m.Family) == "" || len(m.Family) > 80 || (m.Status != "draft" && m.Status != "published") ||
 		len(m.Tools) == 0 || len(m.Routes) > 64 || m.Sort < 0 || m.Sort > 1_000_000 {
@@ -73,6 +70,8 @@ func (m *Model) validate() error {
 			return fault(422, "invalid_tool")
 		}
 	}
+	// Every price is stated, the cache write price included. A price left out
+	// would otherwise be saved as zero, and usage metered at it would be free.
 	for _, p := range []string{m.Input, m.Read, m.Output, m.Write} {
 		if !retailDecimal.MatchString(p) {
 			return fault(422, "invalid_model_price")

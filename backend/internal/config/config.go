@@ -1776,6 +1776,9 @@ type OneBridgeConfig struct {
 	Enabled                bool                `mapstructure:"enabled"`
 	GatewayOrigin          string              `mapstructure:"gateway_origin"`
 	BindingReplayKey       string              `mapstructure:"binding_replay_key"`
+	// Prefixes of the anthropic-beta names that catalog routes do not send on
+	// to the supplier, because they select a price the catalog does not carry.
+	BlockedAnthropicBetas []string `mapstructure:"blocked_anthropic_betas"`
 }
 
 type JWTConfig struct {
@@ -2249,6 +2252,7 @@ func setDefaults() {
 	viper.SetDefault("onebridge.enabled", false)
 	viper.SetDefault("onebridge.breaker_failures", 3)
 	viper.SetDefault("onebridge.breaker_cooldown_seconds", 60)
+	viper.SetDefault("onebridge.blocked_anthropic_betas", []string{"context-1m-", "fast-mode-"})
 	viper.SetDefault("onebridge.relay_enabled", false)
 	viper.SetDefault("onebridge.relay_keys", []OneBridgeRelayKey{})
 	viper.SetDefault("onebridge.gateway_origin", "")

@@ -394,7 +394,7 @@ function operatorModels({root, q, t, api, notify, signal, alive}) {
     for (const key of ['model_id','display_name','family','sort_order']) field(key).value=model?.[key] ?? (key==='sort_order' ? 0 : '');
     field('model_id').readOnly=!!editing;
     for (const b of qa('[data-tool]')) b.setAttribute('aria-pressed',String(!!model?.tools.includes(b.dataset.tool)));
-    q('#retail-fields').innerHTML=moneyFields(priceFields,model || {cache_write_price_cny:'0.00'});
+    q('#retail-fields').innerHTML=moneyFields(priceFields,model);
     setBasis('primary',18);
     routeList.replaceChildren();
     q('#route-add').disabled=!options.length;
@@ -423,7 +423,9 @@ function operatorModels({root, q, t, api, notify, signal, alive}) {
     body.sort_order=Number(field('sort_order').value);
     if (!body.tools.length) return invalid(t('请至少选择一种支持工具。','Select at least one tool.'),q('[data-tool]'));
     for (const [i,key] of priceFields.entries()) {
-      const val=field(key).value.trim() || (i===3?'0':'');
+      const val=field(key).value.trim();
+      if (i===3 && !val)
+        return invalid(t('请填写缓存写入单价，不单独计费时填 0。','Enter the cache write price. Use 0 when it is not charged.'),field(key));
       if (!pricePattern.test(val) || ((i===0 || i===2) && Number(val)===0))
         return invalid(t('输入与输出单价应大于零，其他单价可为零，最多两位小数。','Input and output must be positive. Use up to two decimals.'),field(key));
       body[key]=Number(val).toFixed(2);
