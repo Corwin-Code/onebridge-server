@@ -70,8 +70,9 @@ func newNativeEntry(t *testing.T) *nativeEntry {
 		group: &service.Group{ID: 901, Platform: service.PlatformAnthropic, Status: service.StatusActive, Hydrated: true, RateMultiplier: 2}}
 	e.h = &ClientBridgeHandler{store: store, maxBody: 1 << 20}
 	e.h.native = &nativeBilling{
-		minimum:     clientbridge.UnitsPerYuan,
-		concurrency: 10,
+		minimum:      clientbridge.UnitsPerYuan,
+		concurrency:  10,
+		unpaidOutput: 16000,
 		group: func(_ context.Context, id int64) (*service.Group, error) {
 			e.groups++
 			if e.groupOK != nil {
@@ -210,6 +211,43 @@ func TestManagedGatewayNativeResponses(t *testing.T) {
 	require.Equal(t, len(e.seen.body), e.asked[0].BodyBytes)
 }
 
+// An account that has never paid is handed on with the lowered max_tokens in
+// its body, and the estimate is asked about that body. A responses request is
+// handed on without a limit and estimated at the most it may produce.
+func TestManagedGatewayNativeLimitsUnpaidOutput(t *testing.T) {
+	e := newNativeEntry(t)
+	claude, codex := e.device(1, "claude_code"), e.device(1, "codex_cli")
+	const messages = `{"model":"native-claude","max_tokens":128000,"messages":[{"role":"user","content":"hi"}]}`
+	const responses = `{"model":"native-gpt","input":"hi"}`
+
+	status, _ := e.post("/v1/messages", claude.Key, messages)
+	require.Equal(t, http.StatusTeapot, status)
+	require.Equal(t, `{"model":"native-claude","max_tokens":16000,"messages":[{"role":"user","content":"hi"}]}`, e.seen.body)
+	require.Len(t, e.asked, 1)
+	require.Equal(t, 16000, e.asked[0].MaxTokens)
+	require.Equal(t, len(e.seen.body), e.asked[0].BodyBytes)
+	e.group.Platform = service.PlatformOpenAI
+	status, _ = e.post("/v1/responses", codex.Key, responses)
+	require.Equal(t, http.StatusTeapot, status)
+	require.JSONEq(t, `{"model":"native-gpt","input":"hi","store":false}`, e.seen.body)
+	require.Len(t, e.asked, 2)
+	require.Zero(t, e.asked[1].MaxTokens)
+
+	// A paying account is handed on as its client wrote the request.
+	_, err := e.db.Exec(`INSERT INTO ob_payment_channels(method,issuer,merchant_ref,provider_instance_id,enabled) VALUES ('alipay_qr','issuer','merchant',1,true);
+ INSERT INTO ob_products(id,amount_fen,paid_units,enabled) VALUES ('p10',1000,1000000000,true);
+ INSERT INTO ob_topup_orders(id,user_id,idempotency_key,product_id,method,issuer,merchant_ref,instance_id,amount_fen,paid_units,grant_units,state,expires_at)
+ VALUES ('first',1,'first','p10','alipay_qr','issuer','merchant',1,1000,1000000000,0,'credited',now()+interval '1 hour')`)
+	require.NoError(t, err)
+	e.asked = nil
+	e.group.Platform = service.PlatformAnthropic
+	status, _ = e.post("/v1/messages", claude.Key, messages)
+	require.Equal(t, http.StatusTeapot, status)
+	require.Equal(t, messages, e.seen.body)
+	require.Len(t, e.asked, 1)
+	require.Equal(t, 128000, e.asked[0].MaxTokens)
+}
+
 // Every refusal ends the request at the entry: nothing after it runs.
 func TestManagedGatewayNativeRefusals(t *testing.T) {
 	e := newNativeEntry(t)
@@ -327,10 +365,11 @@ func TestManagedGatewayNativeLeavesOthers(t *testing.T) {
 
 func TestNewNativeBillingFollowsTheSwitch(t *testing.T) {
 	require.Nil(t, newNativeBilling(config.OneBridgeConfig{NativeMinimumBalance: 1, NativeConcurrency: 10}, nil, nil))
-	on := newNativeBilling(config.OneBridgeConfig{NativeBilling: true, NativeMinimumBalance: 1.5, NativeConcurrency: 7}, nil, nil)
+	on := newNativeBilling(config.OneBridgeConfig{NativeBilling: true, NativeMinimumBalance: 1.5, NativeConcurrency: 7, NativeUnpaidOutputTokens: 12000}, nil, nil)
 	require.NotNil(t, on)
 	require.EqualValues(t, 150_000_000, on.minimum)
 	require.Equal(t, 7, on.concurrency)
+	require.EqualValues(t, 12000, on.unpaidOutput)
 	// A nil receiver is the switched-off state.
 	var off *nativeBilling
 	handed, err := off.admit(nil, nil, clientbridge.DeviceIdentity{}, "messages", nil)

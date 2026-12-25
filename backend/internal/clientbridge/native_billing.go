@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 
+	"github.com/tidwall/gjson"
 	"github.com/tidwall/sjson"
 )
 
@@ -33,10 +34,14 @@ type NativeAdmission struct {
 //
 // The request body is checked by the rules of the prepaid path: the same
 // fields, tools and content types are accepted and refused. What the prepaid
-// path does beyond that is not done here: it does not require an output limit
-// or write one, and it does not check anthropic-version or the anthropic-beta
-// names, which the native gateway handles as it does for any key.
-func (s *Store) AdmitNative(ctx context.Context, d DeviceIdentity, protocol string, raw []byte, minimum int64) (*NativeAdmission, error) {
+// path does beyond that is not done here: it does not require an output limit,
+// and it does not check anthropic-version or the anthropic-beta names, which
+// the native gateway handles as it does for any key.
+//
+// A paying account keeps the output limit its client asked for. On the
+// messages protocol an account that has never paid gets unpaidOutput at most,
+// written into the body.
+func (s *Store) AdmitNative(ctx context.Context, d DeviceIdentity, protocol string, raw []byte, minimum, unpaidOutput int64) (*NativeAdmission, error) {
 	if (d.Tool != "claude_code" || protocol != "messages") && (d.Tool != "codex_cli" || protocol != "responses") {
 		return nil, nil
 	}
@@ -59,7 +64,8 @@ func (s *Store) AdmitNative(ctx context.Context, d DeviceIdentity, protocol stri
 	if out.Body, e = consumeClientMetadata(protocol, obj, raw); e != nil {
 		return nil, e
 	}
-	if _, _, _, e = validateInputs(protocol, obj); e != nil {
+	_, thinking, _, e := validateInputs(protocol, obj)
+	if e != nil {
 		return nil, e
 	}
 
@@ -99,6 +105,14 @@ func (s *Store) AdmitNative(ctx context.Context, d DeviceIdentity, protocol stri
 			return nil, e
 		}
 	}
+	// Responses are left as they are: Codex ends its turn with an error when a
+	// reply stops at the limit, and a request without one is estimated at the
+	// most the model may produce, which the cheaper models there can afford.
+	if !out.Paying && protocol == "messages" {
+		if out.Body, e = limitOutput(out.Body, thinking, unpaidOutput); e != nil {
+			return nil, e
+		}
+	}
 	if out.KeyID = key.Int64; !key.Valid {
 		if out.KeyID, e = s.nativeKey(ctx, d); e != nil {
 			return nil, e
@@ -109,6 +123,25 @@ func (s *Store) AdmitNative(ctx context.Context, d DeviceIdentity, protocol stri
 	// costs a stale timestamp, so it does not fail the request.
 	_, _ = s.db.ExecContext(ctx, `UPDATE ob_device_bindings SET last_used_at=now() WHERE id=$1 AND (last_used_at IS NULL OR last_used_at<now()-interval '1 minute')`, d.ID)
 	return out, nil
+}
+
+// limitOutput lowers max_tokens of a messages request to limit. Claude Code
+// asks for the most its model can produce on every request, and at that the
+// worst case of one request on the larger models is more than a trial grant
+// holds. Claude Code carries on by itself when a reply stops at the limit.
+//
+// The limit written here is the one the admission estimate and the in-flight
+// reservation read. The supplier is the one who enforces it.
+func limitOutput(body []byte, thinking, limit int64) ([]byte, error) {
+	if v := gjson.GetBytes(body, "max_tokens"); v.Type == gjson.Number && v.Int() > 0 && v.Int() <= limit {
+		return body, nil
+	}
+	// A fixed thinking budget has to stay under max_tokens. Lowering the limit
+	// to or below it would send the supplier a request it refuses.
+	if thinking >= limit {
+		return nil, fault(422, "unsupported_budget_profile")
+	}
+	return sjson.SetBytes(body, "max_tokens", limit)
 }
 
 // nativeKey returns the api_keys row of a device binding, creating it on the

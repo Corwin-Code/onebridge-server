@@ -27,7 +27,9 @@ func ManagedNative(c *gin.Context) bool {
 type nativeBilling struct {
 	minimum     int64 // wallet units
 	concurrency int
-	group       func(context.Context, int64) (*service.Group, error)
+	// unpaidOutput is the max_tokens of an account that has never paid.
+	unpaidOutput int64
+	group        func(context.Context, int64) (*service.Group, error)
 	// ceiling estimates the most a request can cost on the given key.
 	ceiling func(context.Context, *service.APIKey, service.InflightEstimateRequest) (float64, bool)
 }
@@ -37,9 +39,10 @@ func newNativeBilling(cfg config.OneBridgeConfig, gateway *service.GatewayServic
 		return nil
 	}
 	return &nativeBilling{
-		minimum:     int64(math.Round(cfg.NativeMinimumBalance * float64(clientbridge.UnitsPerYuan))),
-		concurrency: cfg.NativeConcurrency,
-		group:       gateway.ResolveGroupByID,
+		minimum:      int64(math.Round(cfg.NativeMinimumBalance * float64(clientbridge.UnitsPerYuan))),
+		concurrency:  cfg.NativeConcurrency,
+		unpaidOutput: int64(cfg.NativeUnpaidOutputTokens),
+		group:        gateway.ResolveGroupByID,
 		ceiling: func(ctx context.Context, key *service.APIKey, req service.InflightEstimateRequest) (float64, bool) {
 			// The same split the routes make when they pick a handler.
 			if domain.UsesOpenAIGateway(key.Group.Platform) {
@@ -68,7 +71,7 @@ func (n *nativeBilling) admit(c *gin.Context, store *clientbridge.Store, d clien
 		return false, nil
 	}
 	ctx := c.Request.Context()
-	admission, err := store.AdmitNative(ctx, d, protocol, raw, n.minimum)
+	admission, err := store.AdmitNative(ctx, d, protocol, raw, n.minimum, n.unpaidOutput)
 	if err != nil || admission == nil {
 		return false, err
 	}
@@ -113,7 +116,9 @@ func (n *nativeBilling) admit(c *gin.Context, store *clientbridge.Store, d clien
 		return false, &clientbridge.Fault{Status: 503, Reason: "route_unavailable"}
 	}
 	// An account that has never paid can lose nothing by running up a debt, so
-	// it may only start a request whose worst case its balance covers.
+	// it may only start a request whose worst case its balance covers. A
+	// messages body carries the lowered output limit by now, which keeps that
+	// worst case small enough for a trial grant to cover.
 	if !admission.Paying && ceiling > user.Balance {
 		return false, &clientbridge.Fault{Status: 402, Reason: "insufficient_budget"}
 	}

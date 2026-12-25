@@ -7,7 +7,8 @@ import (
 )
 
 // The native path is off unless the operator turns it on, and its limits have
-// the values the billing rules name: CNY 1 to start a request, ten at once.
+// the values the billing rules name: CNY 1 to start a request, ten at once,
+// and 16000 output tokens for an account that has never paid.
 func TestLoadOneBridgeNativeBilling(t *testing.T) {
 	resetViperWithJWTSecret(t)
 	cfg, err := Load()
@@ -15,16 +16,45 @@ func TestLoadOneBridgeNativeBilling(t *testing.T) {
 	require.False(t, cfg.OneBridge.NativeBilling)
 	require.Equal(t, 1.0, cfg.OneBridge.NativeMinimumBalance)
 	require.Equal(t, 10, cfg.OneBridge.NativeConcurrency)
+	require.Equal(t, 16000, cfg.OneBridge.NativeUnpaidOutputTokens)
 
 	resetViperWithJWTSecret(t)
 	t.Setenv("ONEBRIDGE_NATIVE_BILLING", "true")
 	t.Setenv("ONEBRIDGE_NATIVE_MINIMUM_BALANCE", "2.5")
 	t.Setenv("ONEBRIDGE_NATIVE_CONCURRENCY", "4")
+	t.Setenv("ONEBRIDGE_NATIVE_UNPAID_OUTPUT_TOKENS", "32000")
 	cfg, err = Load()
 	require.NoError(t, err)
 	require.True(t, cfg.OneBridge.NativeBilling)
 	require.Equal(t, 2.5, cfg.OneBridge.NativeMinimumBalance)
 	require.Equal(t, 4, cfg.OneBridge.NativeConcurrency)
+	require.Equal(t, 32000, cfg.OneBridge.NativeUnpaidOutputTokens)
+}
+
+// Without a limit an account that never paid could ask for the most a model
+// produces, and a limit of a few tokens leaves it with no usable reply.
+func TestLoadOneBridgeNativeBillingNeedsAnUnpaidOutputLimit(t *testing.T) {
+	for _, value := range []string{"0", "-1", "1023"} {
+		t.Run(value, func(t *testing.T) {
+			resetViperWithJWTSecret(t)
+			t.Setenv("ONEBRIDGE_NATIVE_BILLING", "true")
+			t.Setenv("ONEBRIDGE_NATIVE_UNPAID_OUTPUT_TOKENS", value)
+			_, err := Load()
+			require.ErrorContains(t, err, "onebridge.native_unpaid_output_tokens")
+
+			// The same value is inert while the path is off.
+			resetViperWithJWTSecret(t)
+			t.Setenv("ONEBRIDGE_NATIVE_BILLING", "false")
+			t.Setenv("ONEBRIDGE_NATIVE_UNPAID_OUTPUT_TOKENS", value)
+			_, err = Load()
+			require.NoError(t, err)
+		})
+	}
+	resetViperWithJWTSecret(t)
+	t.Setenv("ONEBRIDGE_NATIVE_BILLING", "true")
+	t.Setenv("ONEBRIDGE_NATIVE_UNPAID_OUTPUT_TOKENS", "1024")
+	_, err := Load()
+	require.NoError(t, err)
 }
 
 // A minimum of zero would admit an empty wallet, and a concurrency of zero is
