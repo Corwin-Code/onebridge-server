@@ -155,10 +155,16 @@ func (h *ClientBridgeHandler) ManagedGateway(c *gin.Context) {
 		bridgeNativeError(c, &clientbridge.Fault{Status: 413, Reason: "request_too_large"})
 		return
 	}
-	if native, err = h.native.admit(c, h.store, identity, protocol, raw, counting); native || err != nil {
+	var after func()
+	if native, after, err = h.native.admit(c, h.store, identity, protocol, raw, counting); native || err != nil {
 		if err != nil {
 			native = false
 			bridgeNativeError(c, err)
+		}
+		// The native gateway answers in the handlers that follow this one.
+		if after != nil {
+			c.Next()
+			after()
 		}
 		return
 	}

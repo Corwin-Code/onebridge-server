@@ -48,7 +48,7 @@ const (
 	unpaidOutput = 16000
 )
 
-var limits = NativeLimits{Minimum: minimumUnits, UnpaidOutput: unpaidOutput}
+var limits = NativeLimits{Minimum: minimumUnits, UnpaidOutput: unpaidOutput, Gate: defaultGate()}
 
 func TestNativeAdmissionRouting(t *testing.T) {
 	ctx := context.Background()
@@ -133,6 +133,148 @@ func TestNativeAdmissionRouting(t *testing.T) {
 // The native path has a gate of its own. A body it cannot read is refused as
 // before, and so is what the gateway would not charge for. The rest of what
 // the prepaid path turns away is served.
+// An account marked ungated is served what the gate holds against a request,
+// and the admission says what that was. The rest of the path applies to it as
+// to any account.
+func TestNativeAdmissionLetsAnUngatedAccountThrough(t *testing.T) {
+	ctx := context.Background()
+	s := integrationStore(t)
+	seedFunds(t, s, 1, 0, 5*UnitsPerYuan)
+	seedFunds(t, s, 2, 0, 5*UnitsPerYuan)
+	seedFunds(t, s, 3, 0, minimumUnits-1)
+	nativeFixture(t, s, 1, 2, 3)
+	onebridgefixture.PublishFixture(t, s.db, "fixture")
+	_, err := s.db.Exec(`UPDATE ob_native_accounts SET ungated=true WHERE user_id IN (1,3)`)
+	require.NoError(t, err)
+	claude, codex := testDevice(t, s, 1, "claude_code"), testDevice(t, s, 1, "codex_cli")
+
+	const searching = `{"model":"native-claude","messages":[],"max_tokens":128000,"tools":[{"type":"web_search_20260318","name":"web_search"}]}`
+	for _, tc := range []struct {
+		d              BoundDevice
+		protocol, body string
+		refused        string
+	}{
+		{claude, "messages", searching, "tool type web_search_20260318 is not available"},
+		{claude, "messages", `{"model":"native-claude","messages":[],"max_tokens":8,"mcp_servers":[{"type":"url","url":"https://mcp.invalid"}],"speed":"fast"}`, "field mcp_servers is not available"},
+		{claude, "messages", `{"model":"native-claude","messages":[],"max_tokens":8,"compaction":{"type":"summarize"}}`, "field compaction is not available"},
+		{claude, "messages", `{"model":"native-claude","messages":[],"max_tokens":8,"inference_geo":"us"}`, "inference_geo us is not available"},
+		{claude, "messages", `{"model":"native-claude","messages":[],"max_tokens":8,"context_management":{"edits":[{"type":"compact_20260112"}]}}`, "context edit compact_20260112 is not available"},
+		// What the gate cannot read is the supplier's to refuse.
+		{claude, "messages", `{"model":"native-claude","messages":[],"max_tokens":8,"speed":7}`, "invalid_request"},
+		{claude, "messages", `{"model":"native-claude","messages":[],"max_tokens":8,"thinking":{"type":"enabled","budget_tokens":"many"}}`, "invalid_thinking"},
+		// A request the gate has nothing against is marked all the same.
+		{claude, "messages", nativeClaude, ""},
+		{codex, "responses", `{"model":"native-gpt","input":[{"type":"item_reference","id":"msg_1"}],"previous_response_id":"resp_1","tools":[{"type":"web_search"},{"type":"code_interpreter","container":{"type":"auto"}}]}`, "field previous_response_id is not available"},
+		{codex, "responses", `{"model":"native-gpt","input":"hi","service_tier":"priority"}`, "service_tier priority is not available"},
+		{codex, "responses", nativeGPT, ""},
+	} {
+		got, err := s.AdmitNative(ctx, identity(1, tc.d), tc.protocol, []byte(tc.body), limits)
+		require.NoError(t, err, tc.body)
+		require.NotNil(t, got, tc.body)
+		require.True(t, got.Ungated, tc.body)
+		require.Equal(t, tc.refused, got.Refused, tc.body)
+	}
+
+	// The account has never paid, so its output limit is lowered as for any
+	// other, and what it asked for besides goes on unchanged.
+	got, err := s.AdmitNative(ctx, identity(1, claude), "messages", []byte(searching), limits)
+	require.NoError(t, err)
+	require.False(t, got.Paying)
+	require.JSONEq(t, `{"model":"native-claude","messages":[],"max_tokens":16000,"tools":[{"type":"web_search_20260318","name":"web_search"}]}`, string(got.Body))
+	// Nothing is stored at the supplier and the client's own labels stay here.
+	got, err = s.AdmitNative(ctx, identity(1, codex), "responses",
+		[]byte(`{"model":"native-gpt","input":"hi","store":true,"client_metadata":{"session":"s1"},"background":true}`), limits)
+	require.NoError(t, err)
+	require.Equal(t, "field background is not available", got.Refused)
+	require.JSONEq(t, `{"model":"native-gpt","input":"hi","store":false,"background":true}`, string(got.Body))
+	// Counting tokens is judged by no gate, for this account as for others.
+	got, err = s.AdmitNative(ctx, identity(1, claude), "messages", []byte(searching), NativeLimits{Minimum: minimumUnits, UnpaidOutput: unpaidOutput, Counting: true, Gate: defaultGate()})
+	require.NoError(t, err)
+	require.True(t, got.Ungated)
+	require.Empty(t, got.Refused)
+	require.Equal(t, searching, string(got.Body))
+
+	// A request that reads two ways is refused, with or without something the
+	// gate would let through for this account.
+	for _, body := range []string{
+		`{"model":"native-claude","messages":[],"max_tokens":8,"Max_Tokens":128000}`,
+		`{"model":"native-claude","messages":[],"max_tokens":8,"mcp_servers":[],"Stream":true}`,
+		`{"model":"native-claude","messages":[],"max_tokens":8,"tools":[{"name":"a","type":"custom","Type":"web_search_20260318"}]}`,
+		`{"model":"native-claude","model":"native-gpt","messages":[],"max_tokens":8}`,
+	} {
+		got, err := s.AdmitNative(ctx, identity(1, claude), "messages", []byte(body), limits)
+		require.Nil(t, got, body)
+		wantFault(t, err, "ambiguous_request")
+	}
+	got, err = s.AdmitNative(ctx, identity(1, codex), "responses", []byte(`{"model":"native-gpt","input":"hi","Store":true}`), limits)
+	require.Nil(t, got)
+	wantFault(t, err, "ambiguous_request")
+
+	// The minimum balance holds.
+	got, err = s.AdmitNative(ctx, identity(3, testDevice(t, s, 3, "claude_code")), "messages", []byte(searching), limits)
+	require.Nil(t, got)
+	wantFault(t, err, "insufficient_budget")
+	// And an account without the mark is judged by the gate.
+	got, err = s.AdmitNative(ctx, identity(2, testDevice(t, s, 2, "claude_code")), "messages", []byte(searching), limits)
+	require.Nil(t, got)
+	wantFault(t, err, "unsupported_feature")
+	got, err = s.AdmitNative(ctx, identity(2, testDevice(t, s, 2, "codex_cli")), "responses", []byte(nativeGPT), limits)
+	require.NoError(t, err)
+	require.False(t, got.Ungated)
+
+	// A gate has to be given: without one the path would refuse nothing.
+	_, err = s.AdmitNative(ctx, identity(1, claude), "messages", []byte(nativeClaude), NativeLimits{Minimum: minimumUnits})
+	require.ErrorContains(t, err, "no gate")
+}
+
+// What the supplier said of an ungated request is kept as it came.
+func TestRecordUngated(t *testing.T) {
+	ctx := context.Background()
+	s := integrationStore(t)
+	seedFunds(t, s, 1, 0, 5*UnitsPerYuan)
+	const reported = `{"stream":true,"usage":{"input_tokens":10,"output_tokens":20,"server_tool_use":{"web_search_requests":2}},"parts":{"server_tool_use":2,"text":1}}`
+	require.NoError(t, s.RecordUngated(ctx, UngatedRequest{User: 1, Protocol: "messages", Model: "native-claude",
+		Refused: "tool type web_search_20260318 is not available", Status: 200, Reported: []byte(reported)}))
+	require.NoError(t, s.RecordUngated(ctx, UngatedRequest{User: 1, Protocol: "responses", Model: "native-gpt", Status: 502, Reported: []byte(`{}`)}))
+
+	rows, err := s.db.Query(`SELECT protocol,model,refused,status,reported,created_at>now()-interval '1 minute' FROM ob_native_ungated_requests WHERE user_id=1 ORDER BY id`)
+	require.NoError(t, err)
+	defer func() { _ = rows.Close() }()
+	type row struct {
+		protocol, model string
+		refused         sql.NullString
+		status          int
+		reported        []byte
+		recent          bool
+	}
+	var got []row
+	for rows.Next() {
+		var r row
+		require.NoError(t, rows.Scan(&r.protocol, &r.model, &r.refused, &r.status, &r.reported, &r.recent))
+		got = append(got, r)
+	}
+	require.NoError(t, rows.Err())
+	require.Len(t, got, 2)
+	require.Equal(t, "messages", got[0].protocol)
+	require.Equal(t, "native-claude", got[0].model)
+	require.Equal(t, "tool type web_search_20260318 is not available", got[0].refused.String)
+	require.Equal(t, 200, got[0].status)
+	require.JSONEq(t, reported, string(got[0].reported))
+	require.True(t, got[0].recent)
+	// A request the gate had nothing against has no refusal.
+	require.False(t, got[1].refused.Valid)
+	require.Equal(t, 502, got[1].status)
+
+	// The searches of a day are read straight from what was kept.
+	var searches int
+	require.NoError(t, s.db.QueryRow(`SELECT COALESCE(sum((reported#>>'{usage,server_tool_use,web_search_requests}')::int),0) FROM ob_native_ungated_requests`).Scan(&searches))
+	require.Equal(t, 2, searches)
+
+	// A row belongs to a wallet, and to one of the two protocols.
+	require.Error(t, s.RecordUngated(ctx, UngatedRequest{User: 404, Protocol: "messages", Model: "m", Status: 200, Reported: []byte(`{}`)}))
+	require.Error(t, s.RecordUngated(ctx, UngatedRequest{User: 1, Protocol: "chat", Model: "m", Status: 200, Reported: []byte(`{}`)}))
+}
+
 func TestNativeAdmissionAppliesItsOwnGate(t *testing.T) {
 	ctx := context.Background()
 	s := integrationStore(t)
@@ -243,7 +385,7 @@ func TestNativeAdmissionCountsTokens(t *testing.T) {
 	nativeFixture(t, s, 1)
 	onebridgefixture.PublishFixture(t, s.db, "fixture")
 	claude, codex := testDevice(t, s, 1, "claude_code"), testDevice(t, s, 1, "codex_cli")
-	counting := NativeLimits{Minimum: minimumUnits, UnpaidOutput: unpaidOutput, Counting: true}
+	counting := NativeLimits{Minimum: minimumUnits, UnpaidOutput: unpaidOutput, Counting: true, Gate: defaultGate()}
 
 	body := `{"model":"native-claude","max_tokens":128000,"tools":[{"type":"web_search_20250305","name":"web_search"}],"messages":[{"role":"user","content":"hi"}]}`
 	got, err := s.AdmitNative(ctx, identity(1, claude), "messages", []byte(body), counting)

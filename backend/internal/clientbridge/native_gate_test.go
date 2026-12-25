@@ -4,15 +4,30 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/stretchr/testify/require"
 	"github.com/tidwall/gjson"
 )
 
-func gate(t *testing.T, protocol, body string) (int64, error) {
+// defaultGate is the gate an installation starts with.
+func defaultGate() *Gate {
+	lists := config.DefaultNativeGate()
+	return NewGate(GateRules(lists.Messages), GateRules(lists.Responses))
+}
+
+func gateWith(t *testing.T, g *Gate, protocol, body string) (int64, error) {
 	t.Helper()
 	obj, err := decodeObject([]byte(body))
 	require.NoError(t, err, body)
-	return nativeGate(protocol, obj)
+	if err := g.check(protocol, obj); err != nil || protocol != "messages" {
+		return 0, err
+	}
+	return thinkingBudget(obj["thinking"])
+}
+
+func gate(t *testing.T, protocol, body string) (int64, error) {
+	t.Helper()
+	return gateWith(t, defaultGate(), protocol, body)
 }
 
 // The shapes below are those Claude Code 2.1.358 and Codex 0.180.0 send by
@@ -128,13 +143,13 @@ func TestNativeGateRefusesWhatIsNotCharged(t *testing.T) {
 		{"messages", message(`,"container":"cnt_1"`), "field container is not available"},
 		{"messages", message(`,"container":{"skills":[]}`), "field container is not available"},
 		{"messages", message(`,"mcp_servers":[]`), "field mcp_servers is not available"},
+		{"messages", message(`,"fallbacks":"default"`), "field fallbacks is not available"},
+		{"messages", message(`,"fallbacks":[{"model":"claude-opus-4-8"}]`), "field fallbacks is not available"},
 		{"messages", message(`,"mcp\u005fservers":[{"type":"url","url":"https://example.invalid","name":"a"}]`), "field mcp_servers is not available"},
 		{"messages", message(`,"inference_geo":"us"`), "inference_geo us is not available"},
 		{"messages", message(`,"compaction":{"type":"summarize"}`), "field compaction is not available"},
 		{"messages", message(`,"diagnostics":{"cache":true}`), "field diagnostics is not available"},
 		{"messages", message(`,"billing_policy":{"bill_to":"user_profile"}`), "field billing_policy is not available"},
-		{"messages", message(`,"fallbacks":"default"`), "field fallbacks is not available"},
-		{"messages", message(`,"fallbacks":[{"model":"claude-opus-4-8"}]`), "field fallbacks is not available"},
 		{"messages", message(`,"thread":{"id":"th_1"}`), "field thread is not available"},
 		{"messages", message(`,"speed":"fast"`), "speed fast is not available"},
 		{"messages", message(`,"service_tier":"priority"`), "service_tier priority is not available"},
@@ -365,4 +380,137 @@ func TestNativeGateDropsClientMetadata(t *testing.T) {
 	clean, err = dropClientMetadata(obj, untouched)
 	require.NoError(t, err)
 	require.Equal(t, string(untouched), string(clean))
+}
+
+// The lists are the operator's to change. An entry goes when the gateway has
+// learned to charge for what it kept out, and one comes when a supplier starts
+// to charge for something new.
+func TestGateFollowsItsLists(t *testing.T) {
+	changed := func(change func(messages, responses *GateRules)) *Gate {
+		lists := config.DefaultNativeGate()
+		messages, responses := GateRules(lists.Messages), GateRules(lists.Responses)
+		// The default lists are shared, so a change is made to a copy.
+		for _, list := range []*[]string{&messages.Refuse, &messages.Only, &messages.Tools, &messages.ContextEdits,
+			&responses.Refuse, &responses.Only, &responses.Tools} {
+			*list = append([]string(nil), *list...)
+		}
+		change(&messages, &responses)
+		return NewGate(messages, responses)
+	}
+	without := func(list []string, gone ...string) []string {
+		var kept []string
+		for _, entry := range list {
+			if !has(gone, entry) {
+				kept = append(kept, entry)
+			}
+		}
+		return kept
+	}
+	passes := func(g *Gate, protocol, body string) {
+		t.Helper()
+		_, err := gateWith(t, g, protocol, body)
+		require.NoError(t, err, body)
+	}
+	fails := func(g *Gate, protocol, body, reason, detail string) {
+		t.Helper()
+		_, err := gateWith(t, g, protocol, body)
+		var f *Fault
+		require.True(t, errors.As(err, &f), body)
+		require.Equal(t, 422, f.Status, body)
+		require.Equal(t, reason, f.Reason, body)
+		require.Equal(t, detail, f.Detail, body)
+	}
+	message := func(rest string) string { return `{"model":"m","max_tokens":8,"messages":[]` + rest + `}` }
+	response := func(rest string) string { return `{"model":"m","input":"hi"` + rest + `}` }
+	const refused = "unsupported_feature"
+
+	// A tool the gateway has learned to charge for is let through under its
+	// name, in every version or in one.
+	g := changed(func(m, _ *GateRules) { m.Tools = append(m.Tools, "web_search") })
+	passes(g, "messages", message(`,"tools":[{"type":"web_search_20260318","name":"web_search"},{"type":"web_search_20250305","name":"w"}]`))
+	passes(g, "messages", `{"model":"m","messages":[{"role":"system","content":[{"type":"tool_addition","tool":{"type":"tool_definition","definition":{"type":"web_search_20260318","name":"w"}}}]}]}`)
+	fails(g, "messages", message(`,"tools":[{"type":"web_fetch_20260318","name":"web_fetch"}]`), refused, "tool type web_fetch_20260318 is not available")
+	fails(g, "messages", message(`,"tools":[{"type":"web_search_tool_20260318","name":"w"}]`), refused, "tool type web_search_tool_20260318 is not available")
+	g = changed(func(m, _ *GateRules) { m.Tools = append(m.Tools, "web_search_20260318") })
+	passes(g, "messages", message(`,"tools":[{"type":"web_search_20260318","name":"web_search"}]`))
+	fails(g, "messages", message(`,"tools":[{"type":"web_search_20250305","name":"web_search"}]`), refused, "tool type web_search_20250305 is not available")
+
+	// Compaction, in a conversation and on demand.
+	g = changed(func(m, _ *GateRules) {
+		m.ContextEdits = append(m.ContextEdits, "compact")
+		m.Refuse = without(m.Refuse, "compaction", "fallbacks")
+	})
+	passes(g, "messages", message(`,"context_management":{"edits":[{"type":"compact_20260112"},{"type":"clear_thinking_20251015"}]},"compaction":{"type":"summarize"}`))
+	passes(g, "messages", message(`,"fallbacks":"default"`))
+	fails(g, "messages", message(`,"context_management":{"edits":[{"type":"rewrite_20270101"}]}`), refused, "context edit rewrite_20270101 is not available")
+	fails(g, "messages", message(`,"mcp_servers":[]`), refused, "field mcp_servers is not available")
+
+	// A price level with a quote is one more value, and a field without an
+	// entry may hold anything.
+	g = changed(func(m, _ *GateRules) { m.Only = append(m.Only, "speed=fast") })
+	passes(g, "messages", message(`,"speed":"fast"`))
+	passes(g, "messages", message(`,"speed":"standard"`))
+	fails(g, "messages", message(`,"speed":"faster"`), refused, "speed faster is not available")
+	g = changed(func(m, r *GateRules) {
+		m.Only = without(m.Only, "inference_geo=global")
+		r.Only = nil
+	})
+	passes(g, "messages", message(`,"inference_geo":"us"`))
+	fails(g, "messages", message(`,"speed":"fast"`), refused, "speed fast is not available")
+	passes(g, "responses", response(`,"service_tier":"priority"`))
+
+	// Something new that a supplier charges for is kept out by naming it,
+	// wherever in the request it is set.
+	g = changed(func(m, r *GateRules) {
+		m.Refuse = append(m.Refuse, "resumption", "output_config.rendering")
+		r.Refuse = append(r.Refuse, "reasoning.replay.store")
+		r.Only = append(r.Only, "reasoning.mode=standard")
+	})
+	fails(g, "messages", message(`,"resumption":{"type":"enabled"}`), refused, "field resumption is not available")
+	fails(g, "messages", message(`,"output_config":{"effort":"high","rendering":{"type":"image"}}`), refused, "field output_config.rendering is not available")
+	passes(g, "messages", message(`,"output_config":{"effort":"high"}`))
+	passes(g, "messages", message(`,"output_config":{"rendering":null}`))
+	passes(g, "messages", message(`,"output_config":{"rendering":false}`))
+	passes(g, "messages", message(`,"output_config":"rendering"`))
+	passes(g, "messages", message(`,"rendering":{"type":"image"}`))
+	fails(g, "messages", message(`,"output_config":{"Rendering":{"type":"image"}}`), "ambiguous_request", "")
+	fails(g, "responses", response(`,"reasoning":{"replay":{"store":true}}`), refused, "field reasoning.replay.store is not available")
+	fails(g, "responses", response(`,"reasoning":{"Replay":{"store":true}}`), "ambiguous_request", "")
+	fails(g, "responses", response(`,"reasoning":{"replay":{"STORE":true}}`), "ambiguous_request", "")
+	passes(g, "responses", response(`,"reasoning":{"replay":{"keep":true}}`))
+	fails(g, "responses", response(`,"reasoning":{"mode":"deep"}`), refused, "reasoning.mode deep is not available")
+	fails(g, "responses", response(`,"reasoning":{"mode":7}`), "invalid_request", "")
+	passes(g, "responses", response(`,"reasoning":{"mode":"standard","effort":"high"}`))
+
+	// On the responses protocol two types run at either end, and each is let
+	// through at the supplier by an entry of its own.
+	g = changed(func(_, r *GateRules) { r.Tools = append(r.Tools, "shell@supplier", "web_search") })
+	passes(g, "responses", response(`,"tools":[{"type":"shell","environment":{"type":"container_auto"}},{"type":"shell"},{"type":"web_search"}]`))
+	fails(g, "responses", response(`,"tools":[{"type":"tool_search","execution":"server"}]`), refused, "a tool search run by the supplier is not available")
+	fails(g, "responses", response(`,"tools":[{"type":"file_search"}]`), refused, "tool type file_search is not available")
+	g = changed(func(_, r *GateRules) { r.Tools = append(r.Tools, "tool_search@supplier") })
+	passes(g, "responses", response(`,"tools":[{"type":"tool_search","execution":"server"}]`))
+	fails(g, "responses", response(`,"tools":[{"type":"shell","environment":{"type":"container_auto"}}]`), refused, "a shell tool outside a local environment is not available")
+
+	// Items the supplier stored go with previous_response_id.
+	stored := `{"model":"m","previous_response_id":"resp_1","input":[{"type":"item_reference","id":"msg_1"},{"id":"rs_1"}]}`
+	fails(defaultGate(), "responses", `{"model":"m","input":[{"type":"item_reference","id":"msg_1"}]}`, refused, "stored input item is not available")
+	passes(changed(func(_, r *GateRules) { r.Refuse = without(r.Refuse, "previous_response_id") }), "responses", stored)
+
+	// With every list open nothing is refused for what it asks for. A request
+	// that reads two ways still is.
+	open := NewGate(GateRules{Tools: []string{"*"}, ContextEdits: []string{"*"}}, GateRules{Tools: []string{"*"}})
+	passes(open, "messages", message(`,"container":"c","mcp_servers":[{}],"compaction":{},"thread":{},"speed":"fast","inference_geo":"us","service_tier":"priority",
+	  "context_management":{"edits":[{"type":"compact_20260112"}]},"tools":[{"type":"web_search_20260318","name":"w"},{"type":"code_execution_20260521","name":"c"},{"type":"mcp_toolset","mcp_server_name":"m"}]`))
+	passes(open, "messages", `{"model":"m","messages":[{"role":"system","content":[{"type":"tool_addition","tool":{"type":"mcp_tool_reference","server":"m","name":"a"}}]}]}`)
+	passes(open, "responses", stored)
+	passes(open, "responses", response(`,"background":true,"service_tier":"flex","conversation":"conv_1","tools":[{"type":"web_search"},{"type":"code_interpreter","container":{"type":"auto"}},
+	  {"type":"shell","environment":{"type":"container_auto"}},{"type":"tool_search","execution":"server"},{"type":"namespace","name":"n","tools":[{"type":"image_generation"}]}]`))
+	fails(open, "messages", message(`,"Speed":"fast"`), "ambiguous_request", "")
+	// And with every list empty no typed tool and no context edit goes through.
+	closed := NewGate(GateRules{}, GateRules{})
+	passes(closed, "messages", message(`,"tools":[{"name":"a","input_schema":{}},{"type":"custom","name":"b"}],"speed":"fast","container":"c"`))
+	fails(closed, "messages", message(`,"tools":[{"type":"bash_20250124","name":"bash"}]`), refused, "tool type bash_20250124 is not available")
+	fails(closed, "messages", message(`,"context_management":{"edits":[{"type":"clear_thinking_20251015"}]}`), refused, "context edit clear_thinking_20251015 is not available")
+	fails(closed, "responses", response(`,"tools":[{"type":"function","name":"a"}]`), refused, "tool type function is not available")
 }

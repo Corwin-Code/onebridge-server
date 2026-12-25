@@ -53,6 +53,13 @@ type nativeEntry struct {
 	asked   []service.InflightEstimateRequest
 	groups  int
 	reply   string // the body of the last answer
+	// answer, when set, writes the answer of the handler after the entry.
+	answer func(*gin.Context)
+}
+
+func defaultNativeGate() *clientbridge.Gate {
+	lists := config.DefaultNativeGate()
+	return clientbridge.NewGate(clientbridge.GateRules(lists.Messages), clientbridge.GateRules(lists.Responses))
 }
 
 func newNativeEntry(t *testing.T) *nativeEntry {
@@ -76,6 +83,7 @@ func newNativeEntry(t *testing.T) *nativeEntry {
 		concurrency:       10,
 		unpaidConcurrency: 2,
 		unpaidOutput:      16000,
+		gate:              defaultNativeGate(),
 		group: func(_ context.Context, id int64) (*service.Group, error) {
 			e.groups++
 			if e.groupOK != nil {
@@ -103,6 +111,10 @@ func newNativeEntry(t *testing.T) *nativeEntry {
 		raw, _ := io.ReadAll(c.Request.Body)
 		seen.body = string(raw)
 		*e.seen = *seen
+		if e.answer != nil {
+			e.answer(c)
+			return
+		}
 		c.Status(http.StatusTeapot)
 	}
 	// The routes run key authentication after ManagedGateway under this same
@@ -504,15 +516,181 @@ func TestManagedGatewayNativeLeavesOthers(t *testing.T) {
 
 func TestNewNativeBillingFollowsTheSwitch(t *testing.T) {
 	require.Nil(t, newNativeBilling(config.OneBridgeConfig{NativeMinimumBalance: 1, NativeConcurrency: 10}, nil, nil))
-	on := newNativeBilling(config.OneBridgeConfig{NativeBilling: true, NativeMinimumBalance: 1.5, NativeConcurrency: 7, NativeUnpaidConcurrency: 3, NativeUnpaidOutputTokens: 12000}, nil, nil)
+	on := newNativeBilling(config.OneBridgeConfig{NativeBilling: true, NativeMinimumBalance: 1.5, NativeConcurrency: 7, NativeUnpaidConcurrency: 3, NativeUnpaidOutputTokens: 12000,
+		NativeGate: config.DefaultNativeGate()}, nil, nil)
 	require.NotNil(t, on)
+	require.NotNil(t, on.gate)
 	require.EqualValues(t, 150_000_000, on.minimum)
 	require.Equal(t, 7, on.concurrency)
 	require.Equal(t, 3, on.unpaidConcurrency)
 	require.EqualValues(t, 12000, on.unpaidOutput)
 	// A nil receiver is the switched-off state.
 	var off *nativeBilling
-	handed, err := off.admit(nil, nil, clientbridge.DeviceIdentity{}, "messages", nil, false)
+	handed, after, err := off.admit(nil, nil, clientbridge.DeviceIdentity{}, "messages", nil, false)
 	require.False(t, handed)
+	require.Nil(t, after)
 	require.NoError(t, err)
+}
+
+// The gate is built from the lists of the configuration, so an operator opens
+// a feature or keeps a new one out without a release.
+func TestManagedGatewayNativeGateFollowsTheConfiguration(t *testing.T) {
+	e := newNativeEntry(t)
+	d := e.device(1, "claude_code")
+	const searching = `{"model":"native-claude","max_tokens":2048,"tools":[{"type":"web_search_20260318","name":"web_search"}],"messages":[{"role":"user","content":"hi"}]}`
+	const falling = `{"model":"native-claude","max_tokens":2048,"fallbacks":"default","messages":[{"role":"user","content":"hi"}]}`
+	status, reason := e.post("/v1/messages", d.Key, searching)
+	require.Equal(t, http.StatusUnprocessableEntity, status)
+	require.Equal(t, "unsupported_feature", reason)
+	require.Contains(t, e.reply, "tool type web_search_20260318 is not available")
+	status, reason = e.post("/v1/messages", d.Key, falling)
+	require.Equal(t, http.StatusUnprocessableEntity, status)
+	require.Equal(t, "unsupported_feature", reason)
+	require.Contains(t, e.reply, "field fallbacks is not available")
+	const budgeted = `{"model":"native-claude","max_tokens":2048,"output_config":{"task_budget":{"type":"tokens","total":64000}},"messages":[{"role":"user","content":"hi"}]}`
+	status, _ = e.post("/v1/messages", d.Key, budgeted)
+	require.Equal(t, http.StatusTeapot, status)
+
+	// One feature the gateway has learned to charge for is opened, one that
+	// clients have begun to send is opened, and a new one is kept out.
+	lists := config.DefaultNativeGate()
+	lists.Messages.Tools = append(append([]string(nil), lists.Messages.Tools...), "web_search")
+	var refuse []string
+	for _, entry := range lists.Messages.Refuse {
+		if entry != "fallbacks" {
+			refuse = append(refuse, entry)
+		}
+	}
+	lists.Messages.Refuse = append(refuse, "output_config.task_budget")
+	e.h.native.gate = newNativeBilling(config.OneBridgeConfig{NativeBilling: true, NativeGate: lists}, nil, nil).gate
+	status, _ = e.post("/v1/messages", d.Key, searching)
+	require.Equal(t, http.StatusTeapot, status)
+	require.Equal(t, searching, e.seen.body)
+	status, _ = e.post("/v1/messages", d.Key, falling)
+	require.Equal(t, http.StatusTeapot, status)
+	require.Equal(t, falling, e.seen.body)
+	status, reason = e.post("/v1/messages", d.Key, budgeted)
+	require.Equal(t, http.StatusUnprocessableEntity, status)
+	require.Equal(t, "unsupported_feature", reason)
+	require.Contains(t, e.reply, "field output_config.task_budget is not available")
+	require.False(t, e.seen.reached)
+}
+
+type ungatedRow struct {
+	user            int64
+	protocol, model string
+	refused         sql.NullString
+	status          int
+	reported        string
+}
+
+func (e *nativeEntry) ungated() []ungatedRow {
+	e.t.Helper()
+	rows, err := e.db.Query(`SELECT user_id,protocol,model,refused,status,reported FROM ob_native_ungated_requests ORDER BY id`)
+	require.NoError(e.t, err)
+	defer func() { _ = rows.Close() }()
+	var out []ungatedRow
+	for rows.Next() {
+		var r ungatedRow
+		require.NoError(e.t, rows.Scan(&r.user, &r.protocol, &r.model, &r.refused, &r.status, &r.reported))
+		out = append(out, r)
+	}
+	require.NoError(e.t, rows.Err())
+	return out
+}
+
+// An ungated account is served what the gate refuses to others. Its answer
+// reaches the client as the gateway wrote it, and what the answer said of the
+// usage is kept, with what the gate had against the request.
+func TestManagedGatewayNativeUngated(t *testing.T) {
+	e := newNativeEntry(t)
+	_, err := e.db.Exec(`UPDATE ob_native_accounts SET ungated=true WHERE user_id=1; INSERT INTO ob_native_accounts(user_id) VALUES (2)`)
+	require.NoError(t, err)
+	claude, codex, gated := e.device(1, "claude_code"), e.device(1, "codex_cli"), e.device(2, "claude_code")
+
+	const searching = `{"model":"native-claude","max_tokens":2048,"stream":true,"tools":[{"type":"web_search_20260318","name":"web_search"}],"messages":[{"role":"user","content":"hi"}]}`
+	const atStart = `{"input_tokens":1200,"output_tokens":1}`
+	const atEnd = `{"output_tokens":300,"server_tool_use":{"web_search_requests":2},"iterations":[{"type":"message","input_tokens":1200,"output_tokens":300}]}`
+	stream := []string{
+		"event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_1\",\"usage\":" + atStart + "}}\n\n",
+		"event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"server_tool_use\",\"name\":\"web_search\"}}\n\n",
+		"event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"web_search_tool_result\"}}\n\n",
+		"event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":2,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n",
+		"event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":" + atEnd + "}\n\n",
+		"event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n",
+	}
+	e.answer = func(c *gin.Context) {
+		c.Header("Content-Type", "text/event-stream")
+		c.Status(http.StatusOK)
+		for _, event := range stream {
+			_, _ = c.Writer.WriteString(event)
+			c.Writer.Flush()
+		}
+	}
+	status, _ := e.post("/v1/messages", claude.Key, searching)
+	require.Equal(t, http.StatusOK, status)
+	require.True(t, e.seen.native)
+	require.Equal(t, searching, e.seen.body)
+	require.Equal(t, strings.Join(stream, ""), e.reply)
+	rows := e.ungated()
+	require.Len(t, rows, 1)
+	require.EqualValues(t, 1, rows[0].user)
+	require.Equal(t, "messages", rows[0].protocol)
+	require.Equal(t, "native-claude", rows[0].model)
+	require.Equal(t, "tool type web_search_20260318 is not available", rows[0].refused.String)
+	require.Equal(t, http.StatusOK, rows[0].status)
+	require.JSONEq(t, `{"stream":true,"usage":`+atEnd+`,"usage_at_start":`+atStart+`,"parts":{"server_tool_use":1,"web_search_tool_result":1,"text":1}}`, rows[0].reported)
+
+	// A request the gate has nothing against leaves a row too, so that what
+	// was asked for can be set against everything the account ran.
+	const answer = `{"id":"resp_1","object":"response","service_tier":"default","output":[{"type":"web_search_call"},{"type":"message"}],"usage":{"input_tokens":7,"output_tokens":9,"total_tokens":16}}`
+	e.group.Platform = service.PlatformOpenAI
+	e.answer = func(c *gin.Context) { c.Data(http.StatusOK, "application/json", []byte(answer)) }
+	status, _ = e.post("/v1/responses", codex.Key, `{"model":"native-gpt","input":"hi"}`)
+	require.Equal(t, http.StatusOK, status)
+	require.Equal(t, answer, e.reply)
+	status, _ = e.post("/v1/responses", codex.Key, `{"model":"native-gpt","input":"hi","tools":[{"type":"web_search"}],"previous_response_id":"resp_0","store":true}`)
+	require.Equal(t, http.StatusOK, status)
+	require.JSONEq(t, `{"model":"native-gpt","input":"hi","tools":[{"type":"web_search"}],"previous_response_id":"resp_0","store":false}`, e.seen.body)
+	rows = e.ungated()
+	require.Len(t, rows, 3)
+	require.Equal(t, "responses", rows[1].protocol)
+	require.False(t, rows[1].refused.Valid)
+	require.JSONEq(t, `{"stream":false,"usage":{"input_tokens":7,"output_tokens":9,"total_tokens":16},"parts":{"web_search_call":1,"message":1},"service_tier":"default"}`, rows[1].reported)
+	require.Equal(t, "field previous_response_id is not available", rows[2].refused.String)
+
+	// What the supplier refuses is kept with its status and its reason.
+	e.answer = func(c *gin.Context) {
+		c.Data(http.StatusBadRequest, "application/json", []byte(`{"type":"error","error":{"type":"invalid_request_error","message":"web search is not offered on this route"}}`))
+	}
+	e.group.Platform = service.PlatformAnthropic
+	status, _ = e.post("/v1/messages", claude.Key, searching)
+	require.Equal(t, http.StatusBadRequest, status)
+	rows = e.ungated()
+	require.Len(t, rows, 4)
+	require.Equal(t, http.StatusBadRequest, rows[3].status)
+	require.JSONEq(t, `{"stream":false,"error":"web search is not offered on this route"}`, rows[3].reported)
+
+	// Nothing is kept for a count of tokens, for a request refused at the
+	// entry, or for an account without the mark.
+	e.answer = func(c *gin.Context) { c.Data(http.StatusOK, "application/json", []byte(`{"input_tokens":12}`)) }
+	status, _ = e.post("/v1/messages/count_tokens", claude.Key, searching)
+	require.Equal(t, http.StatusOK, status)
+	require.Equal(t, `{"input_tokens":12}`, e.reply)
+	status, reason := e.post("/v1/messages", claude.Key, `{"model":"native-claude","max_tokens":8,"Stream":true,"messages":[]}`)
+	require.Equal(t, http.StatusUnprocessableEntity, status)
+	require.Equal(t, "ambiguous_request", reason)
+	e.ceiling = 3.01
+	status, reason = e.post("/v1/messages", claude.Key, searching)
+	require.Equal(t, http.StatusPaymentRequired, status)
+	require.Equal(t, "insufficient_budget", reason)
+	e.ceiling = 0
+	status, reason = e.post("/v1/messages", gated.Key, searching)
+	require.Equal(t, http.StatusUnprocessableEntity, status)
+	require.Equal(t, "unsupported_feature", reason)
+	require.False(t, e.seen.reached)
+	e.answer = nil
+	status, _ = e.post("/v1/messages", gated.Key, nativeMessages)
+	require.Equal(t, http.StatusTeapot, status)
+	require.Len(t, e.ungated(), 4)
 }
