@@ -529,15 +529,16 @@ try {
         await page.getByText(lang==='en'?'Selected models coming soon':'精选模型接入中',{exact:true}).waitFor();
         assert.equal(await page.locator('#pricing-tbody tr,[data-filter]').count(),0);
         assert.equal(await page.locator('#rules article').count(),3);
-        publicModels=[{model_id:'deepseek-example',display_name:'deepseek-example',family:'DeepSeek',tools:['workbuddy'],input_price_cny:'1.00',cache_read_price_cny:'0.00',output_price_cny:'2.00'}];
+        publicModels=[{model_id:'deepseek-example',display_name:'deepseek-example',family:'DeepSeek',tools:['workbuddy'],input_price_cny:'1.00',cache_read_price_cny:'0.00',cache_write_price_cny:'1.25',output_price_cny:'2.00'}];
         await page.reload();
         await page.locator('[data-filter="DeepSeek"]').waitFor();
         assert.deepEqual(await page.locator('#pricing-tbody tr td:first-child').allInnerTexts(),['deepseek-example']);
         assert.equal(await page.locator('[data-filter=Grok]').count(),0);
         assert.equal(await page.locator('#pricing-tbody').getByText('¥0.00',{exact:true}).count(),1);
+        assert.deepEqual(await page.locator('#pricing-tbody tr td:nth-child(n+3):nth-child(-n+6)').allInnerTexts(),['¥1.00','¥0.00','¥1.25','¥2.00']);
         publicModels=[];
       }
-      if(path==='/pricing'){assert.equal(await page.locator('#pricing-tbody').count(),1);assert.equal(await page.locator('table.table-fixed th').count(),6);assert.equal(await page.locator('footer a[href*="github.com"]').count(),0);}
+      if(path==='/pricing'){assert.equal(await page.locator('#pricing-tbody').count(),1);assert.equal(await page.locator('table.table-fixed th').count(),7);assert.equal(await page.locator('footer a[href*="github.com"]').count(),0);}
     }
   }
   page.off('console',recordError);

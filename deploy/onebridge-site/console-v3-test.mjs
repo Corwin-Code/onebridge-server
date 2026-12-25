@@ -100,13 +100,14 @@ export async function consoleRegression(browser,configure,origin) {
       await f.getByText('精选模型接入中',{exact:true}).waitFor();
       assert.equal(await f.locator('#console-pricing-body tr,[data-price-filter]').count(),0);
       await pg.evaluate(()=>window.setCatalog([{model_id:'deepseek-example',display_name:'deepseek-example',family:'DeepSeek',tools:['workbuddy'],
-        input_price_cny:'1.00',cache_read_price_cny:'0.10',output_price_cny:'2.00'}]));
+        input_price_cny:'1.00',cache_read_price_cny:'0.10',cache_write_price_cny:'1.25',output_price_cny:'2.00'}]));
       await f.locator('[data-price-filter="DeepSeek"]').click();
       assert.deepEqual(await f.locator('[data-price-filter]').allInnerTexts(),['全部 (1)','DeepSeek (1)']);
       assert.deepEqual(await f.locator('#console-pricing-body tr td:first-child').allInnerTexts(),['deepseek-example']);
       assert.doesNotMatch(await f.locator('#view-pricing').innerText(),/暂未开放调用|单一透明人民币单价|粘性缓存自动省费|在线开具电子发票/);
       assert.equal(await f.locator('#view-pricing>div').evaluate(el=>el.getBoundingClientRect().bottom),height-24);
-      assert.deepEqual(await f.locator('#view-pricing th').allInnerTexts(),['模型名称','所属系列','输入 (¥/1M)','缓存读取 (¥/1M)','输出 (¥/1M)','适用工具']);
+      assert.deepEqual(await f.locator('#view-pricing th').allInnerTexts(),['模型名称','所属系列','输入 (¥/1M)','缓存读取 (¥/1M)','缓存写入 (¥/1M)','输出 (¥/1M)','适用工具']);
+      assert.deepEqual(await f.locator('#console-pricing-body tr td:nth-child(n+3):nth-child(-n+6)').allInnerTexts(),['¥1.00','¥0.10','¥1.25','¥2.00']);
       await pg.evaluate(()=>window.setCatalog([]));
       await f.getByText('精选模型接入中',{exact:true}).waitFor();
       await f.locator('[data-user-tab=referral]').click();

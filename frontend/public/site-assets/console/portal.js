@@ -156,9 +156,10 @@
         td.dataset.label=by('pricing-table').querySelectorAll('th')[td.cellIndex].textContent;return td;}
       cell(p.display_name||p.model_id,'py-4 pl-7 pr-4 font-mono font-bold text-charcoal-950 break-words');
       cell(p.family,'py-4 px-4 text-sm text-charcoal-700');
-      cell('¥'+p.input_price_cny,'py-4 px-4 text-right font-mono font-semibold text-charcoal-950 tabular-nums whitespace-nowrap');
-      cell('¥'+p.cache_read_price_cny,'py-4 px-4 text-right font-mono font-bold text-clay-600 tabular-nums whitespace-nowrap');
-      cell('¥'+p.output_price_cny,'py-4 px-4 text-right font-mono text-charcoal-700 tabular-nums whitespace-nowrap');
+      cell('¥'+p.input_price_cny,'py-4 px-3 text-right font-mono font-semibold text-charcoal-950 tabular-nums whitespace-nowrap');
+      cell('¥'+p.cache_read_price_cny,'py-4 px-3 text-right font-mono font-bold text-clay-600 tabular-nums whitespace-nowrap');
+      cell(p.cache_write_price_cny==null?'—':'¥'+p.cache_write_price_cny,'py-4 px-3 text-right font-mono text-charcoal-700 tabular-nums whitespace-nowrap');
+      cell('¥'+p.output_price_cny,'py-4 px-3 text-right font-mono text-charcoal-700 tabular-nums whitespace-nowrap');
       const label=p.tools.map(x=>toolNames[x]||x).join(' · ');
       cell(label,'py-4 pl-4 pr-7 text-right text-xs text-charcoal-500');
     }
