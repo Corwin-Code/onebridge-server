@@ -17,7 +17,7 @@
     },
     "x-usage-policy": {
       "mode": "pay_after_use",
-      "scope": "账户和模型都已开通按用量后付时，设备 Key 在 /v1/messages、/v1/messages/count_tokens、/v1/responses 和 /v1/responses/compact 上的请求。其余请求仍按 x-prepaid-policy 预付。",
+      "scope": "Claude Code 和 Codex 的设备 Key 在 /v1/messages、/v1/messages/count_tokens、/v1/responses 和 /v1/responses/compact 上的请求。所有账户都适用，不需要另行开通；模型须在 profile 的 routes 中对该工具列出。WorkBuddy 的 /v1/chat/completions 和绑定了专属线路的设备仍按 x-prepaid-policy 预付。",
       "charge": "请求结束后按上游回报的实际用量扣款，单价取扣款时模型目录的现行价，含长提示词分档、缓存写入时长档和时段价。不冻结，不按 tariff_version 锁价。先扣赠额，再扣实付。",
       "minimum_available_units": "100000000",
       "arrears": "一笔请求的费用超过余额时照实扣除，差额记为欠费：available_units 为 0，arrears_units 为欠费额。欠费期间新请求返回 402，充值先抵欠费。",
@@ -992,7 +992,7 @@
         ],
         "x-onebridge-stage": "existing-route / PR2 budget",
         "summary": "Messages 原生文本 / SSE",
-        "description": "原生协议。预付请求按固定 tariff_version 拦截不能证明整笔零售上界的路线，试用或低余额账户跨设备、CLI 的并发为 1。按用量后付的请求不冻结，准入、并发和扣款见 x-usage-policy，服务端不放行的请求项在转发前拒绝。",
+        "description": "原生协议，按用量后付：不冻结，准入、并发和扣款见 x-usage-policy，服务端不放行的请求项在转发前拒绝。模型没有对该工具列出时返回 503，不转为预付。",
         "security": [
           {
             "DeviceXApiKey": []
@@ -1039,7 +1039,7 @@
             "$ref": "#/components/responses/Reserved"
           },
           "422": {
-            "description": "unsupported_budget_profile：调用方上限、思考配置或工具最低可用档与线路不兼容。unsupported_feature（按用量后付）：请求里有服务端不放行的项，message 写明是哪一项，未转发，不扣费。ambiguous_request（按用量后付）：请求里有只差大小写的键名，未转发。",
+            "description": "unsupported_feature：请求里有服务端不放行的项，message 写明是哪一项，未转发，不扣费。ambiguous_request：请求里有只差大小写的键名或重复的键，未转发。unsupported_budget_profile：从未付过费的账户带了不小于其输出上限的固定 thinking 预算，或地址带了不支持的查询参数。",
             "content": {
               "application/json": {
                 "schema": {
@@ -1052,7 +1052,7 @@
             "$ref": "#/components/responses/Busy"
           },
           "503": {
-            "description": "service_unavailable。线路不可用、无法证实有效出站上界，或按用量后付的模型暂时取不到价格。尚未转发。",
+            "description": "service_unavailable。模型没有对该工具列出，线路不可用，暂时取不到价格，或专属线路无法证实有效出站上界。尚未转发。",
             "content": {
               "application/json": {
                 "schema": {
@@ -1075,7 +1075,7 @@
         ],
         "x-onebridge-stage": "existing-route",
         "summary": "Messages 输入 Token 计数",
-        "description": "只对按用量后付的请求提供，按 Messages 请求的同一条件判断。不生成内容，不计费，不占并发。",
+        "description": "按 Messages 请求的同一条件判断。不生成内容，不计费，不占并发。",
         "security": [
           {
             "DeviceXApiKey": []
@@ -1123,7 +1123,7 @@
             "$ref": "#/components/responses/Budget"
           },
           "422": {
-            "description": "unsupported_budget_profile。账户或模型没有开通按用量后付，这个地址不提供预付请求。",
+            "description": "请求体不是合法 JSON 或没有写模型；有重复的键时为 ambiguous_request。这个地址不做 unsupported_feature 检查。",
             "content": {
               "application/json": {
                 "schema": {
@@ -1134,6 +1134,26 @@
           },
           "default": {
             "$ref": "#/components/responses/NativeFailure"
+          },
+          "503": {
+            "description": "service_unavailable。模型没有对该工具列出，或暂时取不到价格。尚未转发。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "wrong_device_tool。设备 Key 所属的工具不使用这个地址。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
           }
         }
       }
@@ -1146,7 +1166,7 @@
         ],
         "x-onebridge-stage": "existing-route / PR2 budget",
         "summary": "Responses 原生文本 / SSE",
-        "description": "原生协议。预付请求按固定 tariff_version 拦截不能证明整笔零售上界的路线，试用或低余额账户跨设备、CLI 的并发为 1。按用量后付的请求不冻结，准入、并发和扣款见 x-usage-policy，服务端不放行的请求项在转发前拒绝。",
+        "description": "原生协议，按用量后付：不冻结，准入、并发和扣款见 x-usage-policy，服务端不放行的请求项在转发前拒绝。模型没有对该工具列出时返回 503，不转为预付。绑定了专属线路的设备在这个地址上仍按 x-prepaid-policy 预付：按固定 tariff_version 冻结，拦截不能证明整笔零售上界的请求。",
         "security": [
           {
             "DeviceBearer": []
@@ -1190,7 +1210,7 @@
             "$ref": "#/components/responses/Reserved"
           },
           "422": {
-            "description": "unsupported_budget_profile：调用方上限、思考配置或工具最低可用档与线路不兼容。unsupported_feature（按用量后付）：请求里有服务端不放行的项，message 写明是哪一项，未转发，不扣费。ambiguous_request（按用量后付）：请求里有只差大小写的键名，未转发。",
+            "description": "unsupported_feature：请求里有服务端不放行的项，message 写明是哪一项，未转发，不扣费。ambiguous_request：请求里有只差大小写的键名或重复的键，未转发。unsupported_budget_profile：地址带了查询参数；在专属线路的预付请求上，也表示调用方上限或工具最低可用档与线路不兼容。",
             "content": {
               "application/json": {
                 "schema": {
@@ -1203,7 +1223,7 @@
             "$ref": "#/components/responses/Busy"
           },
           "503": {
-            "description": "service_unavailable。线路不可用、无法证实有效出站上界，或按用量后付的模型暂时取不到价格。尚未转发。",
+            "description": "service_unavailable。模型没有对该工具列出，线路不可用，暂时取不到价格，或专属线路无法证实有效出站上界。尚未转发。",
             "content": {
               "application/json": {
                 "schema": {
@@ -1226,7 +1246,7 @@
         ],
         "x-onebridge-stage": "existing-route",
         "summary": "Responses 对话压缩",
-        "description": "只对按用量后付的请求提供，按一笔普通的 Responses 请求准入和计费。/responses/compact 和 /backend-api/codex/responses/compact 是同一个接口。",
+        "description": "按一笔普通的 Responses 请求准入和计费。/responses/compact 和 /backend-api/codex/responses/compact 是同一个接口。绑定了专属线路的设备不提供。",
         "security": [
           {
             "DeviceBearer": []
@@ -1260,7 +1280,7 @@
             "$ref": "#/components/responses/Reserved"
           },
           "422": {
-            "description": "unsupported_budget_profile。账户或模型没有开通按用量后付，这个地址不提供预付请求。也用于 unsupported_feature 和 ambiguous_request。",
+            "description": "unsupported_budget_profile。设备绑定了专属线路，这个地址不提供预付请求。也用于 unsupported_feature 和 ambiguous_request。",
             "content": {
               "application/json": {
                 "schema": {
@@ -1273,7 +1293,7 @@
             "$ref": "#/components/responses/Busy"
           },
           "503": {
-            "description": "service_unavailable。线路不可用、无法证实有效出站上界，或按用量后付的模型暂时取不到价格。尚未转发。",
+            "description": "service_unavailable。模型没有对该工具列出，线路不可用，或暂时取不到价格。尚未转发。",
             "content": {
               "application/json": {
                 "schema": {
@@ -2269,7 +2289,7 @@
         }
       },
       "Reserved": {
-        "description": "按用量后付：这笔请求的估算加上本账户在途请求的预留超过余额。消息为 insufficient balance，不带 reason。在途请求结束后可以重试。",
+        "description": "按用量后付：这笔请求的估算加上本账户在途请求的预留超过余额。消息为 insufficient balance，不带 reason。在途请求结束后可以重试。也用于 wrong_device_tool（带 reason）：设备 Key 所属的工具不使用这个地址，例如 Codex 的 Key 请求 /v1/messages。",
         "content": {
           "application/json": {
             "schema": {
@@ -2616,7 +2636,7 @@
           "tariff_version": {
             "type": "string",
             "minLength": 1,
-            "description": "请求入场时锁定的不可变零售价版本。上游来源与报价单位、固定换算、加价、长上下文和缓存 TTL 档位在服务端发布时固化。只描述预付路线，按用量后付的价格以模型目录为准。"
+            "description": "上架记录的版本标识。workbuddy 路线按它预付：请求入场时锁定的不可变零售价版本，上游来源与报价单位、固定换算、加价、长上下文和缓存 TTL 档位在服务端发布时固化。claude_code 和 codex_cli 路线按用量后付，这一项不是计费依据，价格以模型目录为准。"
           },
           "trial_available": {
             "type": "boolean"
@@ -2630,12 +2650,20 @@
             "items": {
               "$ref": "#/components/schemas/RetailTokenBand"
             },
-            "description": "同一 tariff_version 内按上下文上界升序公布的零售价格，末档为 null。适用的 token 路线提供。其他计量与未确认的价格可缺省。只描述预付路线，按用量后付的价格以模型目录为准。"
+            "description": "同一 tariff_version 内按上下文上界升序公布的零售价格，末档为 null。只在预付的 workbuddy 路线上提供，其他计量与未确认的价格可缺省。claude_code 和 codex_cli 路线不带这一项，价格以模型目录为准。"
           }
         },
         "examples": [
           {
             "tool": "codex_cli",
+            "protocol": "responses",
+            "model": "fixture-text",
+            "tariff_version": "fixture-tariff-1",
+            "trial_available": true,
+            "active_test_allowed": false
+          },
+          {
+            "tool": "workbuddy",
             "protocol": "responses",
             "model": "fixture-text",
             "tariff_version": "fixture-tariff-1",

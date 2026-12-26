@@ -49,7 +49,7 @@ func preparePilot(s *Store, p PrivateRoute) (NativeRequest, error) {
 			return NativeRequest{}, err
 		}
 	}
-	return s.PrepareNative(context.Background(), DeviceIdentity{User: p.User, ID: p.Binding, Tool: p.Tool}, "responses", raw)
+	return s.PrepareNative(context.Background(), DeviceIdentity{User: p.User, ID: p.Binding, Tool: p.Tool}, raw)
 }
 func sendPilot(s *Store, n NativeRequest) error {
 	h := sha256.Sum256(n.Body)

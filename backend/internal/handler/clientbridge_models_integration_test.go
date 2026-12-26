@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -21,7 +20,6 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/clientbridge"
-	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/repository"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -36,7 +34,13 @@ import (
 
 const adminModels = "/api/admin/models"
 const publicModels = "/api/v1/public/models"
-const modelInput = `{"model":"demo","input":"hello","prompt_cache_key":"shared","max_output_tokens":2}`
+
+// The catalog's routes carry WorkBuddy's requests: a hold before the send, and
+// a settlement from the supplier's receipt. Claude Code and Codex go to the
+// native gateway and never reach them.
+const modelPath = "/v1/chat/completions"
+const modelInput = `{"model":"demo","messages":[{"role":"user","content":"hello"}],"prompt_cache_key":"shared","max_tokens":2}`
+const modelStream = `{"model":"demo","stream":true,"messages":[{"role":"user","content":"hello"}],"prompt_cache_key":"shared","max_tokens":2}`
 
 func circuitKey(group int64) string { return fmt.Sprintf("onebridge:group:{%d}", group) }
 
@@ -96,7 +100,6 @@ func (f *catalogFixture) request(method, url string, in any, code int, tags ...s
 	if method == "POST" && strings.HasPrefix(url, "/v1/") {
 		r.Header.Set("Authorization", "Bearer "+f.key)
 	}
-	r.Header.Set("anthropic-version", "2023-06-01")
 	if len(tags) > 0 {
 		r.Header.Set("If-None-Match", tags[0])
 	}
@@ -104,6 +107,25 @@ func (f *catalogFixture) request(method, url string, in any, code int, tags ...s
 	f.api.ServeHTTP(w, r)
 	require.Equal(f.t, code, w.Code, "%s %s %s", method, url, w.Body.String())
 	return w
+}
+
+// serve lists models for the native path and gives the handler a path that
+// prices them, as the server's always does.
+func (f *catalogFixture) serve(models ...string) {
+	f.t.Helper()
+	for _, model := range models {
+		_, err := f.db.Exec(`INSERT INTO ob_native_routes(model_id,group_id) VALUES ($1,1)`, model)
+		require.NoError(f.t, err)
+	}
+	f.h.native = &nativeBilling{minimum: clientbridge.UnitsPerYuan, concurrency: 10, unpaidConcurrency: 2, unpaidOutput: 16000, gate: defaultNativeGate(),
+		group: func(_ context.Context, id int64) (*service.Group, error) {
+			return &service.Group{ID: id, Platform: service.PlatformOpenAI, Status: service.StatusActive, Hydrated: true, RateMultiplier: 1}, nil
+		},
+		prices: func(context.Context, *service.Group, string) (*service.ContextPricingSchedule, float64, error) {
+			in, out := 1e-6, 2e-6
+			return &service.ContextPricingSchedule{Tiers: []service.ContextPricingTier{{Input: &in, Output: &out}}}, 1, nil
+		},
+	}
 }
 func (f *catalogFixture) scalar(q string, args ...any) int64 {
 	f.t.Helper()
@@ -202,15 +224,15 @@ func TestModelCatalogLifecycle(t *testing.T) {
 	_, err := f.db.Exec("UPDATE accounts SET schedulable=false")
 	require.NoError(t, err)
 	require.Equal(t, "[]", gjson.Get(get(tag).Body.String(), "data.items").Raw)
-	f.request("POST", "/v1/responses", modelInput, 503)
+	f.request("POST", modelPath, modelInput, 503)
 	_, err = f.db.Exec("UPDATE accounts SET schedulable=true")
 	require.NoError(t, err)
 	f.request("POST", adminModels+"/demo/unpublish?expected_version=2", "", 200)
 	require.Equal(t, "[]", gjson.Get(get("").Body.String(), "data.items").Raw)
-	f.request("POST", "/v1/responses", modelInput, 503)
+	f.request("POST", modelPath, modelInput, 503)
 	f.request("POST", adminModels+"/publish", clientbridge.ModelPublish{Expected: 3, IDs: []string{"demo"}}, 200)
 	f.request("DELETE", adminModels+"/demo?expected_version=4", "", 200)
-	f.request("POST", "/v1/responses", modelInput, 503)
+	f.request("POST", modelPath, modelInput, 503)
 	require.EqualValues(t, 1, f.scalar("SELECT count(*) FROM public_pricing_catalog WHERE deleted_at IS NOT NULL"))
 	require.Equal(t, "[]", gjson.Get(f.request("GET", adminModels, "", 200).Body.String(), "data.items").Raw)
 	m.Routes = nil
@@ -246,7 +268,7 @@ func TestModelCatalogAffinity(t *testing.T) {
 	}}
 	run := func(want int) {
 		t.Helper()
-		w := f.request("POST", "/v1/responses", modelInput, want)
+		w := f.request("POST", modelPath, modelInput, want)
 		if want == 200 {
 			require.Equal(t, "demo", gjson.Get(w.Body.String(), "model").String())
 		}
@@ -306,10 +328,11 @@ func TestModelCatalogPriceLock(t *testing.T) {
 			f.request("POST", adminModels+"/publish", clientbridge.ModelPublish{Expected: 1}, 200)
 		}
 		frame := fmt.Sprintf(`{"type":"response.completed","response":{"id":"stream-%d","object":"response","status":"completed","model":"inside-a","usage":{"input_tokens":10,"input_tokens_details":{"cached_tokens":4},"output_tokens":1000}}}`, count)
-		return nativeReply("text/event-stream", "event: response.completed\ndata: "+frame+"\n\ndata: [DONE]\n\n", 200), nil
+		created := fmt.Sprintf(`{"type":"response.created","response":{"id":"stream-%d","object":"response","status":"in_progress","model":"inside-a"}}`, count)
+		return nativeReply("text/event-stream", "data: "+created+"\n\nevent: response.completed\ndata: "+frame+"\n\ndata: [DONE]\n\n", 200), nil
 	}}
 	for i, expected := range []int64{501400, 801400} {
-		w := f.request("POST", "/v1/responses", strings.Replace(modelInput, `"input":`, `"stream":true,"input":`, 1), 200)
+		w := f.request("POST", modelPath, modelStream, 200)
 		require.Contains(t, w.Body.String(), `"model":"demo"`)
 		require.NotContains(t, w.Body.String(), "inside-a")
 		ref := fmt.Sprintf("stream-%d", i+1)
@@ -329,12 +352,12 @@ func TestModelCatalogProtection(t *testing.T) {
 	f := newCatalogFixture(t)
 	f.publish()
 	f.h.http = nativeRoundTrip{send: func(r *http.Request) (*http.Response, error) { return modelReply(r, 2000000), nil }}
-	f.request("POST", "/v1/responses", modelInput, 200)
+	f.request("POST", modelPath, modelInput, 200)
 	require.EqualValues(t, 300000000, f.scalar("SELECT captured_units FROM ob_reservations"))
 	require.EqualValues(t, 1000001400, f.scalar("SELECT reported_units FROM ob_reservations"))
 	require.EqualValues(t, 0, f.scalar("SELECT held_paid+held_grant+available_paid+available_grant FROM ob_wallets WHERE user_id=1"))
 	require.EqualValues(t, 1, f.scalar("SELECT count(*) FROM ob_receipt_discrepancies WHERE observed_state='insufficient_available_balance'"))
-	f.request("POST", "/v1/responses", modelInput, 402)
+	f.request("POST", modelPath, modelInput, 402)
 	require.EqualValues(t, 1, f.scalar("SELECT count(*) FROM ob_route_attempts"))
 	require.EqualValues(t, 4, f.scalar("SELECT count(*) FROM ob_effective_routes WHERE enabled"))
 }
@@ -364,62 +387,21 @@ func TestModelCatalogSafeRetries(t *testing.T) {
 		}
 		return modelReply(r, 3), nil
 	}}
-	f.request("POST", "/v1/responses", modelInput, 200)
+	f.request("POST", modelPath, modelInput, 200)
 	require.Equal(t, 2, calls)
 	require.False(t, f.cache.Exists(circuitKey(1)+":streak"))
-	// Nothing is stored at the supplier, so a request that asked for it is as
-	// safe to send again as any other.
-	f.request("POST", "/v1/responses", strings.Replace(modelInput, `"input":`, `"store":true,"input":`, 1), 200)
+	// A refusal passes the request on to another account as well.
+	f.request("POST", modelPath, modelInput, 200)
 	require.Equal(t, 4, calls)
-	w := f.request("POST", "/v1/responses", strings.Replace(modelInput, `"input":`, `"stream":true,"input":`, 1), 200)
+	w := f.request("POST", modelPath, modelStream, 200)
 	require.Contains(t, w.Body.String(), "hello")
 	require.Equal(t, 5, calls)
 	require.EqualValues(t, 1, f.scalar("SELECT count(*) FROM ob_reservations WHERE state='pending_evidence'"))
-	f.request("POST", "/v1/responses", modelInput, 200)
+	f.request("POST", modelPath, modelInput, 200)
 	require.Equal(t, 6, calls)
 	require.EqualValues(t, 3, f.scalar("SELECT count(*) FROM ob_reservations WHERE state='settled'"))
 }
 
-// The hold is sized from the request's bytes. A reference to an item kept at
-// the supplier would add input no hold has counted, so it is refused before
-// any money is held, and nothing sent through the gateway is kept there.
-func TestModelCatalogStatelessResponses(t *testing.T) {
-	f := newCatalogFixture(t)
-	f.publish()
-	var sent [][]byte
-	f.h.http = nativeRoundTrip{send: func(r *http.Request) (*http.Response, error) {
-		b, e := io.ReadAll(r.Body)
-		require.NoError(t, e)
-		sent = append(sent, b)
-		return modelReply(r, 3), nil
-	}}
-	wallet := f.scalar("SELECT available_paid+available_grant FROM ob_wallets WHERE user_id=1")
-	for _, input := range []string{
-		`[{"type":"item_reference","id":"msg_0123456789abcdef"}]`,
-		`[{"id":"msg_0123456789abcdef"}]`,
-		`[{"role":"user","content":"hello"},{"type":null,"id":"msg_0123456789abcdef"}]`,
-	} {
-		for _, store := range []string{"", `"store":true,`, `"store":false,`} {
-			w := f.request("POST", "/v1/responses", `{"model":"demo",`+store+`"input":`+input+`,"max_output_tokens":2}`, 422)
-			require.Contains(t, w.Body.String(), "unsupported_budget_profile")
-		}
-	}
-	require.Empty(t, sent)
-	require.EqualValues(t, 0, f.scalar("SELECT count(*) FROM ob_reservations"))
-	require.Equal(t, wallet, f.scalar("SELECT available_paid+available_grant FROM ob_wallets WHERE user_id=1"))
-
-	history := `[{"role":"user","content":"hello"},{"role":"assistant","id":"msg_0123456789abcdef","content":[{"type":"output_text","text":"kept  as sent"}]},{"role":"user","content":"again"}]`
-	for _, store := range []string{"", `"store":true,`, `"store":false,`} {
-		f.request("POST", "/v1/responses", `{"model":"demo",`+store+`"input":`+history+`,"max_output_tokens":2}`, 200)
-	}
-	require.Len(t, sent, 3)
-	for _, b := range sent {
-		require.Equal(t, "false", gjson.GetBytes(b, "store").Raw)
-		require.Equal(t, history, gjson.GetBytes(b, "input").Raw)
-		require.EqualValues(t, 1, strings.Count(string(b), `"store"`))
-	}
-	require.EqualValues(t, 3, f.scalar("SELECT count(*) FROM ob_reservations WHERE state='settled'"))
-}
 func TestModelCatalogWorkBuddy(t *testing.T) {
 	f := newCatalogFixture(t)
 	m := sampleModel()
@@ -448,22 +430,31 @@ func TestModelCatalogWorkBuddy(t *testing.T) {
 	}
 	require.EqualValues(t, 3, f.scalar("SELECT count(*) FROM ob_reservations WHERE state='settled' AND captured_units=5000 AND cache_creation_tokens=2"))
 }
-func TestModelCatalogCodexMetadata(t *testing.T) {
+
+// The two tools of the native gateway are not served here, whatever a model
+// was published with: its catalog tariff for them is a listing and holds no
+// budget. A query string is refused on every path.
+func TestModelCatalogKeepsToWorkBuddy(t *testing.T) {
 	f := newCatalogFixture(t)
 	f.publish()
-	f.h.http = nativeRoundTrip{send: func(r *http.Request) (*http.Response, error) {
-		b, e := io.ReadAll(r.Body)
-		require.NoError(t, e)
-		require.Equal(t, "/v1/responses", r.URL.RequestURI())
-		require.False(t, gjson.GetBytes(b, "client_metadata").Exists())
-		require.Equal(t, "shared", gjson.GetBytes(b, "prompt_cache_key").String())
-		require.Equal(t, "inside-a", gjson.GetBytes(b, "model").String())
-		return modelReply(r, 2), nil
+	f.h.http = nativeRoundTrip{send: func(*http.Request) (*http.Response, error) {
+		t.Fatal("a request reached the supplier")
+		return nil, nil
 	}}
-	f.request("POST", "/v1/responses?beta=true", modelInput, 422)
-	f.request("POST", "/v1/chat/completions?beta=true", modelInput, 422)
-	f.request("POST", "/v1/responses", `{"client_metadata":{"client":"codex"},`+modelInput[1:], 200)
-	require.EqualValues(t, 1, f.scalar("SELECT count(*) FROM ob_reservations WHERE state='settled' AND cache_read_tokens=4 AND captured_units=2400"))
+	const responses = `{"model":"demo","input":"hello","max_output_tokens":2}`
+	const messages = `{"model":"demo","messages":[{"role":"user","content":"hello"}],"max_tokens":2}`
+	// The prepaid path on its own, as a handler without the native path has
+	// it: a catalog tariff of Codex holds no budget, and messages is not spoken.
+	f.request("POST", "/v1/responses", responses, 503)
+	f.request("POST", "/v1/messages", messages, 422)
+	f.request("POST", "/v1/responses?beta=true", `{"model":"demo","input":"hello"}`, 422)
+	f.request("POST", modelPath+"?beta=true", modelInput, 422)
+	// The server always has the native path. A model published for Codex and
+	// not routed there is refused by it, and nothing falls through to a hold.
+	f.serve()
+	f.request("POST", "/v1/responses", responses, 503)
+	f.request("POST", "/v1/messages", messages, 503)
+	require.Zero(t, f.scalar("SELECT count(*) FROM ob_reservations"))
 }
 
 func TestModelCatalogDeviceContract(t *testing.T) {
@@ -481,8 +472,16 @@ func TestModelCatalogDeviceContract(t *testing.T) {
 		require.Equal(t, code, w.Code)
 		return w
 	}
+	// Published for Codex and not listed for the native path: a client is not
+	// told of a route it cannot use.
+	f.serve()
+	unserved := call("GET", "profile", "0.1.0-draft.4", "", 200)
+	require.Len(t, gjson.Get(unserved.Body.String(), "data.routes").Array(), 1)
+	require.Equal(t, "workbuddy", gjson.Get(unserved.Body.String(), "data.routes.0.tool").String())
+	f.serve("demo")
 	legacy := call("GET", "profile", "", "", 200)
 	active := call("GET", "profile", "0.1.0-draft.4", "", 200)
+	require.NotEqual(t, unserved.Header().Get("ETag"), active.Header().Get("ETag"))
 	require.NotEqual(t, legacy.Header().Get("ETag"), active.Header().Get("ETag"))
 	require.Contains(t, active.Header().Get("Vary"), "OneBridge-Contract")
 	require.Equal(t, "0.1.0-draft.2", gjson.Get(legacy.Body.String(), "data.contract_version").String())
@@ -493,80 +492,16 @@ func TestModelCatalogDeviceContract(t *testing.T) {
 	require.EqualValues(t, 8, p.Get("credit_scale").Int())
 	require.Len(t, p.Get("routes").Array(), 2)
 	for _, tool := range []string{"codex_cli", "workbuddy"} {
-		require.Equal(t, "demo", p.Get(`routes.#(tool=="`+tool+`").model`).String())
+		route := p.Get(`routes.#(tool=="` + tool + `")`)
+		require.Equal(t, "demo", route.Get("model").String())
+		require.NotEmpty(t, route.Get("tariff_version").String())
+		// Codex pays what the model catalog states. WorkBuddy's route carries
+		// the prices it is held and settled at.
+		require.Equal(t, tool == "workbuddy", route.Get("retail_token_bands").Exists(), tool)
 		body := fmt.Sprintf(`{"tool":%q,"installation_id":%q,"label":"Fixture"}`, tool, uuid.NewString())
 		dev := call("POST", "devices/bind", deviceContract, body, 201)
 		require.Equal(t, tool, gjson.Get(dev.Body.String(), "data.tool").String())
 	}
-}
-
-func TestModelCatalogMessages(t *testing.T) {
-	f := newCatalogFixture(t)
-	m := sampleModel()
-	m.Tools = []string{"claude_code"}
-	m.Write = "2.50"
-	m.Routes = []clientbridge.ModelRoute{{Group: 3, Priority: 1, Enabled: true, Upstream: "inside-c"}}
-	f.request("POST", adminModels, clientbridge.ModelEdit{Model: m}, 200)
-	f.request("POST", adminModels+"/publish", clientbridge.ModelPublish{}, 200)
-	// The fixture takes its blocked list the way the server does, from the
-	// configuration through the provider.
-	rdb := redis.NewClient(&redis.Options{Addr: f.cache.Addr()})
-	t.Cleanup(func() { _ = rdb.Close() })
-	provided, err := ProvideClientBridge(f.db, &config.Config{OneBridge: config.OneBridgeConfig{Enabled: true, GatewayOrigin: "https://gateway.invalid",
-		BindingReplayKey: base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{1}, 32)), BlockedAnthropicBetas: []string{"context-1m-", " Fast-Mode- ", ""}}},
-		nil, nil, nil, nil, repository.NewModelCatalogCache(rdb), nil)
-	require.NoError(t, err)
-	f.h.blockedBetas = provided.blockedBetas
-	prefix := `"system":[{"type":"text", "text":"line1\nline2", "cache_control":{"type":"ephemeral"}}],"tools":[{"name":"Z","input_schema":{"type":"object"}},{"name":"A","input_schema":{"type":"object"}}]`
-	var betas [][]string
-	var sent []byte
-	f.h.http = nativeRoundTrip{send: func(r *http.Request) (*http.Response, error) {
-		require.Equal(t, "/v1/messages?beta=true", r.URL.RequestURI())
-		b, e := io.ReadAll(r.Body)
-		require.NoError(t, e)
-		require.Contains(t, string(b), prefix)
-		sent = b
-		betas = append(betas, r.Header.Values("anthropic-beta"))
-		return nativeReply("application/json", fmt.Sprintf(`{"id":"%s","type":"message","model":"inside-c","stop_reason":"end_turn","usage":{"input_tokens":6,"cache_read_input_tokens":4,"cache_creation_input_tokens":2,"output_tokens":6}}`, uuid.NewString()), 200), nil
-	}}
-	for _, query := range []string{"beta=false", "x=1", "beta=true&beta=true", "beta=true&x=1"} {
-		f.request("POST", "/v1/messages?"+query, "{}", 422)
-	}
-	require.Zero(t, f.scalar("SELECT count(*) FROM ob_reservations"))
-	body := `{"model":"demo","messages":[{"role":"user","content":"hi"}],"max_tokens":1,` + prefix + "}"
-	f.request("POST", "/v1/messages?beta=true", body, 200)
-	// Six input tokens at 2.00, four cache reads at 0.50, six output tokens at
-	// 5.00 and the two cache writes at their own 2.50.
-	require.EqualValues(t, 1, f.scalar("SELECT count(*) FROM ob_reservations WHERE state='settled' AND captured_units=4900 AND input_tokens=12 AND cache_creation_tokens=2"))
-	// A beta that moves a request to a price the catalog does not carry stays
-	// behind, on whichever header line it came. The rest goes on as sent.
-	send := func(lines ...string) {
-		t.Helper()
-		r := httptest.NewRequest("POST", "/v1/messages?beta=true", strings.NewReader(body))
-		r.Header.Set("Authorization", "Bearer "+f.key)
-		r.Header.Set("anthropic-version", "2023-06-01")
-		for _, line := range lines {
-			r.Header.Add("anthropic-beta", line)
-		}
-		w := httptest.NewRecorder()
-		f.api.ServeHTTP(w, r)
-		require.Equal(t, 200, w.Code, w.Body.String())
-	}
-	send("claude-code-20250219, context-1m-2025-08-07", "fast-mode-2026-02-01,interleaved-thinking-2025-05-14")
-	send("CONTEXT-1M-2025-08-07", "fast-mode-2026-02-01")
-	require.Equal(t, [][]string{nil, {"claude-code-20250219,interleaved-thinking-2025-05-14"}, nil}, betas)
-	require.EqualValues(t, 3, f.scalar("SELECT count(*) FROM ob_reservations WHERE state='settled' AND captured_units=4900"))
-	// Claude Code asks current models to think adaptively and names an effort.
-	// Both reach the supplier as sent, and the charge is the usual one. A
-	// budget beside the adaptive mode is refused before any hold.
-	adaptive := `{"model":"demo","messages":[{"role":"user","content":"hi"}],"max_tokens":1,"thinking":{"type":"adaptive","display":"summarized"},"output_config":{"effort":"medium"},` + prefix + "}"
-	f.request("POST", "/v1/messages?beta=true", adaptive, 200)
-	require.Equal(t, `{"type":"adaptive","display":"summarized"}`, gjson.GetBytes(sent, "thinking").Raw)
-	require.Equal(t, "medium", gjson.GetBytes(sent, "output_config.effort").String())
-	require.EqualValues(t, 4, f.scalar("SELECT count(*) FROM ob_reservations WHERE state='settled' AND captured_units=4900"))
-	budgeted := strings.Replace(adaptive, `"display":"summarized"`, `"budget_tokens":2048`, 1)
-	require.Equal(t, "unsupported_budget_profile", gjson.Get(f.request("POST", "/v1/messages?beta=true", budgeted, 422).Body.String(), "error.reason").String())
-	require.EqualValues(t, 4, f.scalar("SELECT count(*) FROM ob_reservations"))
 }
 
 type modelReadTimeout struct{}
@@ -597,7 +532,7 @@ func TestModelCatalogUnsentRequests(t *testing.T) {
 	run := func(body string, want int, sent ...string) {
 		t.Helper()
 		hosts = nil
-		f.request("POST", "/v1/responses", body, want)
+		f.request("POST", modelPath, body, want)
 		require.Equal(t, sent, hosts)
 	}
 	held := func() int64 { return f.scalar("SELECT held_grant+held_paid FROM ob_wallets WHERE user_id=1") }
@@ -615,10 +550,8 @@ func TestModelCatalogUnsentRequests(t *testing.T) {
 	require.EqualValues(t, 1, count("settled"))
 
 	// With the whole group unreachable nothing was sent, so nothing stays held.
-	// Stored conversation state does not pin a request that never left.
 	down["second.invalid"] = true
-	stored := strings.Replace(modelInput, `"input":`, `"store":true,"input":`, 1)
-	run(stored, 502, "second.invalid", "first.invalid")
+	run(modelInput, 502, "second.invalid", "first.invalid")
 	require.EqualValues(t, 1, count("released"))
 	require.EqualValues(t, 0, count("pending_evidence"))
 	require.EqualValues(t, 0, held())
@@ -692,9 +625,9 @@ func TestModelCatalogBreaker(t *testing.T) {
 		require.Equal(t, "backup.invalid", r.URL.Host)
 		return modelReply(r, 2), nil
 	}}
-	f.request("POST", "/v1/responses", modelInput, 200)
+	f.request("POST", modelPath, modelInput, 200)
 	f.cache.FastForward(62 * time.Second)
-	f.request("POST", "/v1/responses", modelInput, 200)
+	f.request("POST", modelPath, modelInput, 200)
 	require.Equal(t, 3, calls)
 	// A caller can change both settings without changing the default.
 	custom := newModelRouter(peer.cache, peer.acquire, 2, 12)
@@ -730,7 +663,7 @@ func TestModelCatalogBusyPoolAndInvalidPublication(t *testing.T) {
 	f.request("POST", adminModels+"/publish", clientbridge.ModelPublish{}, 200)
 	_, err := f.db.Exec("UPDATE accounts SET schedulable=false WHERE id IN(10,11)")
 	require.NoError(t, err)
-	f.request("POST", "/v1/responses", modelInput, 503)
+	f.request("POST", modelPath, modelInput, 503)
 	require.EqualValues(t, 0, f.scalar("SELECT count(*) FROM ob_route_attempts"))
 	require.EqualValues(t, 0, f.scalar("SELECT held_grant FROM ob_wallets WHERE user_id=1"))
 	n := clientbridge.NativeRequest{Model: "demo", Body: []byte(modelInput)}
@@ -760,17 +693,17 @@ func TestModelCatalogThreeRoundsWithCircuit(t *testing.T) {
 		}
 		return modelReply(r, 6), nil
 	}}
-	f.request("POST", "/v1/responses", modelInput, 200)
+	f.request("POST", modelPath, modelInput, 200)
 	// The shared conversation's second turn sees the third consecutive 500.
 	for i := 0; i < 2; i++ {
 		peer := strings.Replace(modelInput, "shared", fmt.Sprintf("peer-%d", i), 1)
-		f.request("POST", "/v1/responses", peer, 502)
+		f.request("POST", modelPath, peer, 502)
 		require.False(t, f.cache.Exists(circuitKey(1)+":open"))
 	}
-	f.request("POST", "/v1/responses", modelInput, 200)
+	f.request("POST", modelPath, modelInput, 200)
 	require.Equal(t, time.Minute, f.cache.TTL(circuitKey(1)+":open"))
 	f.cache.FastForward(61 * time.Second)
-	f.request("POST", "/v1/responses", modelInput, 200)
+	f.request("POST", modelPath, modelInput, 200)
 	require.Equal(t, []string{"first.invalid", "first.invalid", "backup.invalid", "backup.invalid"}, hosts)
 	require.EqualValues(t, 3, f.scalar("SELECT count(*) FROM ob_reservations WHERE state='settled' AND captured_units=4400"))
 	require.EqualValues(t, 3, f.scalar("SELECT count(*) FROM ob_wallet_entries WHERE kind='settle'"))
@@ -789,7 +722,7 @@ func TestModelCatalogConcurrentCalls(t *testing.T) {
 		go func() {
 			defer group.Done()
 			<-start
-			f.request("POST", "/v1/responses", modelInput, 200)
+			f.request("POST", modelPath, modelInput, 200)
 		}()
 	}
 	close(start)
@@ -812,7 +745,7 @@ func TestModelCatalogAbandonedStream(t *testing.T) {
 	}}
 	client, leave := context.WithCancel(context.Background())
 	defer leave()
-	r := httptest.NewRequest("POST", "/v1/responses", strings.NewReader(strings.Replace(modelInput, `"input":`, `"stream":true,"input":`, 1))).WithContext(client)
+	r := httptest.NewRequest("POST", modelPath, strings.NewReader(modelStream)).WithContext(client)
 	r.Header.Set("Authorization", "Bearer "+f.key)
 	w := httptest.NewRecorder()
 	done := make(chan struct{})
@@ -858,17 +791,17 @@ func TestModelCatalogOpenSendLimit(t *testing.T) {
 		group.Add(1)
 		go func() {
 			defer group.Done()
-			f.request("POST", "/v1/responses", modelInput, 200)
+			f.request("POST", modelPath, modelInput, 200)
 		}()
 	}
 	for i := 0; i < limit; i++ {
 		<-entered
 	}
-	w := f.request("POST", "/v1/responses", modelInput, 429)
+	w := f.request("POST", modelPath, modelInput, 429)
 	require.Equal(t, "concurrency_limited", gjson.Get(w.Body.String(), "error.reason").String())
 	require.EqualValues(t, limit, f.scalar("SELECT count(*) FROM ob_reservations"))
 	close(release)
 	group.Wait()
-	f.request("POST", "/v1/responses", modelInput, 200)
+	f.request("POST", modelPath, modelInput, 200)
 	require.EqualValues(t, limit+1, f.scalar("SELECT count(*) FROM ob_reservations WHERE state='settled'"))
 }

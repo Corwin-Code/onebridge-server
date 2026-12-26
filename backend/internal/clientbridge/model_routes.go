@@ -28,7 +28,7 @@ func (s *Store) Targets(ctx context.Context, n NativeRequest) ([]Target, error) 
       AND t.rules->>'catalog_version'=src.rules->>'catalog_version' AND t.retail_bands=src.retail_bands
  JOIN ob_routes r ON r.tariff_version=t.version AND r.enabled
  LEFT JOIN ob_model_accounts a ON (a.model_id,a.pricing_version,a.group_id)=(m.model_id,m.pricing_version,m.group_id)
- WHERE src.version=$1 AND ((src.protocol='responses' AND g.platform='openai') OR (src.protocol='messages' AND g.platform='anthropic'))
+ WHERE src.version=$1 AND src.protocol='responses' AND g.platform='openai'
  ORDER BY m.priority,a.account_id`, n.Version)
 	if e != nil {
 		return nil, e
@@ -75,7 +75,7 @@ func (s *Store) BeginAttempt(ctx context.Context, n NativeRequest, t Target, ord
    JOIN ob_routes lane ON lane.tariff_version=v.version AND lane.enabled
    WHERE r.id=$1 AND r.state='dispatching' AND r.deadline>now() AND r.tariff_version=$2 AND r.fingerprint=$3
      AND m.group_id=$4 AND m.account_id=$5 AND m.origin=$6 AND m.upstream_model=$7 AND v.version=$8
-     AND ((v.protocol='responses' AND m.platform='openai') OR (v.protocol='messages' AND m.platform='anthropic'))
+     AND v.protocol='responses' AND m.platform='openai'
      AND u.status='active' AND u.deleted_at IS NULL AND b.state='active' AND (b.expires_at IS NULL OR b.expires_at>now())
      AND ($9::integer=1 OR EXISTS(SELECT FROM ob_route_attempts prior WHERE prior.reservation_id=r.id
         AND prior.ordinal=$9::integer-1 AND prior.outcome='retryable'))

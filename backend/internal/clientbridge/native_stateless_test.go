@@ -13,7 +13,7 @@ func TestResponsesHistoryTravelsInTheRequest(t *testing.T) {
 	check := func(input string) error {
 		obj, err := decodeObject([]byte(`{"model":"demo","input":` + input + `}`))
 		require.NoError(t, err)
-		_, _, _, err = validateInputs("responses", obj)
+		_, _, err = validateInputs(obj)
 		return err
 	}
 	for _, input := range []string{
@@ -43,9 +43,20 @@ func TestResponsesHistoryTravelsInTheRequest(t *testing.T) {
 	} {
 		require.EqualError(t, check(input), "unsupported_budget_profile", input)
 	}
-	// Messages requests have no such form; their history is left as it was.
-	obj, err := decodeObject([]byte(`{"model":"demo","max_tokens":8,"messages":[{"role":"user","content":"hello"}]}`))
-	require.NoError(t, err)
-	_, _, _, err = validateInputs("messages", obj)
-	require.NoError(t, err)
+}
+
+// The prepaid path speaks the Responses protocol only. A field of the messages
+// protocol is one it has no rule for.
+func TestPrepaidRequestsAreResponses(t *testing.T) {
+	for _, body := range []string{
+		`{"model":"demo","max_tokens":8,"messages":[{"role":"user","content":"hello"}]}`,
+		`{"model":"demo","input":"hello","thinking":{"type":"adaptive"}}`,
+		`{"model":"demo","input":"hello","system":"be brief"}`,
+		`{"model":"demo","input":"hello","tools":[{"name":"run","input_schema":{}}]}`,
+	} {
+		obj, err := decodeObject([]byte(body))
+		require.NoError(t, err)
+		_, _, err = validateInputs(obj)
+		require.EqualError(t, err, "unsupported_budget_profile", body)
+	}
 }

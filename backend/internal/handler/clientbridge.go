@@ -25,7 +25,7 @@ import (
 
 type ClientBridgeHandler struct {
 	router        *modelRouter
-	selectAccount func(context.Context, string, *int64, string, string, int64) (*service.AccountSelectionResult, error)
+	selectAccount func(ctx context.Context, group *int64, session, model string) (*service.AccountSelectionResult, error)
 	store         *clientbridge.Store
 	http          service.HTTPUpstream
 	maxBody       int64
@@ -34,7 +34,6 @@ type ClientBridgeHandler struct {
 	cancel        context.CancelFunc
 	done          chan struct{}
 	origin        string
-	blockedBetas  []string
 	native        *nativeBilling
 }
 
@@ -58,15 +57,12 @@ func ProvideClientBridge(db *sql.DB, cfg *config.Config, gateway *service.Gatewa
 	if err != nil {
 		return nil, err
 	}
-	h := &ClientBridgeHandler{store: store, http: upstream, maxBody: maxBody, payments: payments, origin: strings.TrimRight(cfg.OneBridge.GatewayOrigin, "/"), relay: keys,
-		blockedBetas: betaPrefixes(cfg.OneBridge.BlockedAnthropicBetas)}
+	h := &ClientBridgeHandler{store: store, http: upstream, maxBody: maxBody, payments: payments, origin: strings.TrimRight(cfg.OneBridge.GatewayOrigin, "/"), relay: keys}
 	h.router = newModelRouter(cache, slots.AcquireAccountSlot, cfg.OneBridge.BreakerFailures, cfg.OneBridge.BreakerCooldownSeconds)
 	h.native = newNativeBilling(cfg.OneBridge, gateway, openai)
 	store.OnPublish(cache.PublishCatalog)
-	h.selectAccount = func(ctx context.Context, protocol string, group *int64, session, model string, user int64) (*service.AccountSelectionResult, error) {
-		if protocol == "messages" {
-			return gateway.SelectAccountWithLoadAwareness(ctx, group, session, model, nil, "", user)
-		}
+	// The prepaid path sends Responses requests only.
+	h.selectAccount = func(ctx context.Context, group *int64, session, model string) (*service.AccountSelectionResult, error) {
 		return openai.SelectAccountWithLoadAwareness(ctx, group, session, model, nil)
 	}
 	return h, nil
@@ -289,6 +285,9 @@ func (h *ClientBridgeHandler) Profile(c *gin.Context) {
 		return
 	}
 	routes, err := h.store.Routes(c.Request.Context(), user)
+	if err == nil {
+		routes, err = h.offered(c.Request.Context(), routes)
+	}
 	if err != nil {
 		bridgeFailure(c, err)
 		return

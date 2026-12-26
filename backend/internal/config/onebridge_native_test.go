@@ -6,28 +6,27 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The native path is off unless the operator turns it on, and its limits have
-// the values the billing rules name: CNY 1 to start a request, ten at once,
-// and for an account that has never paid two at once and 16000 output tokens.
+// The limits of the native path have the values the billing rules name: CNY 1
+// to start a request, ten at once, and for an account that has never paid two
+// at once and 16000 output tokens.
 func TestLoadOneBridgeNativeBilling(t *testing.T) {
 	resetViperWithJWTSecret(t)
 	cfg, err := Load()
 	require.NoError(t, err)
-	require.False(t, cfg.OneBridge.NativeBilling)
 	require.Equal(t, 1.0, cfg.OneBridge.NativeMinimumBalance)
 	require.Equal(t, 10, cfg.OneBridge.NativeConcurrency)
 	require.Equal(t, 2, cfg.OneBridge.NativeUnpaidConcurrency)
 	require.Equal(t, 16000, cfg.OneBridge.NativeUnpaidOutputTokens)
 
 	resetViperWithJWTSecret(t)
-	t.Setenv("ONEBRIDGE_NATIVE_BILLING", "true")
+	t.Setenv("ONEBRIDGE_ENABLED", "true")
 	t.Setenv("ONEBRIDGE_NATIVE_MINIMUM_BALANCE", "2.5")
 	t.Setenv("ONEBRIDGE_NATIVE_CONCURRENCY", "4")
 	t.Setenv("ONEBRIDGE_NATIVE_UNPAID_CONCURRENCY", "3")
 	t.Setenv("ONEBRIDGE_NATIVE_UNPAID_OUTPUT_TOKENS", "32000")
 	cfg, err = Load()
 	require.NoError(t, err)
-	require.True(t, cfg.OneBridge.NativeBilling)
+	require.True(t, cfg.OneBridge.Enabled)
 	require.Equal(t, 2.5, cfg.OneBridge.NativeMinimumBalance)
 	require.Equal(t, 4, cfg.OneBridge.NativeConcurrency)
 	require.Equal(t, 3, cfg.OneBridge.NativeUnpaidConcurrency)
@@ -45,15 +44,15 @@ func TestLoadOneBridgeNativeBillingBoundsUnpaidConcurrency(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			resetViperWithJWTSecret(t)
-			t.Setenv("ONEBRIDGE_NATIVE_BILLING", "true")
+			t.Setenv("ONEBRIDGE_ENABLED", "true")
 			t.Setenv("ONEBRIDGE_NATIVE_UNPAID_CONCURRENCY", env[0])
 			t.Setenv("ONEBRIDGE_NATIVE_CONCURRENCY", env[1])
 			_, err := Load()
 			require.ErrorContains(t, err, "onebridge.native_unpaid_concurrency")
 
-			// The same values are inert while the path is off.
+			// The same values are inert where OneBridge is off.
 			resetViperWithJWTSecret(t)
-			t.Setenv("ONEBRIDGE_NATIVE_BILLING", "false")
+			t.Setenv("ONEBRIDGE_ENABLED", "false")
 			t.Setenv("ONEBRIDGE_NATIVE_UNPAID_CONCURRENCY", env[0])
 			t.Setenv("ONEBRIDGE_NATIVE_CONCURRENCY", env[1])
 			_, err = Load()
@@ -61,7 +60,7 @@ func TestLoadOneBridgeNativeBillingBoundsUnpaidConcurrency(t *testing.T) {
 		})
 	}
 	resetViperWithJWTSecret(t)
-	t.Setenv("ONEBRIDGE_NATIVE_BILLING", "true")
+	t.Setenv("ONEBRIDGE_ENABLED", "true")
 	t.Setenv("ONEBRIDGE_NATIVE_UNPAID_CONCURRENCY", "4")
 	t.Setenv("ONEBRIDGE_NATIVE_CONCURRENCY", "4")
 	_, err := Load()
@@ -74,28 +73,28 @@ func TestLoadOneBridgeNativeBillingNeedsAnUnpaidOutputLimit(t *testing.T) {
 	for _, value := range []string{"0", "-1", "1023"} {
 		t.Run(value, func(t *testing.T) {
 			resetViperWithJWTSecret(t)
-			t.Setenv("ONEBRIDGE_NATIVE_BILLING", "true")
+			t.Setenv("ONEBRIDGE_ENABLED", "true")
 			t.Setenv("ONEBRIDGE_NATIVE_UNPAID_OUTPUT_TOKENS", value)
 			_, err := Load()
 			require.ErrorContains(t, err, "onebridge.native_unpaid_output_tokens")
 
-			// The same value is inert while the path is off.
+			// The same value is inert where OneBridge is off.
 			resetViperWithJWTSecret(t)
-			t.Setenv("ONEBRIDGE_NATIVE_BILLING", "false")
+			t.Setenv("ONEBRIDGE_ENABLED", "false")
 			t.Setenv("ONEBRIDGE_NATIVE_UNPAID_OUTPUT_TOKENS", value)
 			_, err = Load()
 			require.NoError(t, err)
 		})
 	}
 	resetViperWithJWTSecret(t)
-	t.Setenv("ONEBRIDGE_NATIVE_BILLING", "true")
+	t.Setenv("ONEBRIDGE_ENABLED", "true")
 	t.Setenv("ONEBRIDGE_NATIVE_UNPAID_OUTPUT_TOKENS", "1024")
 	_, err := Load()
 	require.NoError(t, err)
 }
 
 // A minimum of zero would admit an empty wallet, and a concurrency of zero is
-// no limit at all to the gateway. Neither is accepted once the path is on.
+// no limit at all to the gateway. Neither is accepted where OneBridge is on.
 func TestLoadOneBridgeNativeBillingRejectsOpenLimits(t *testing.T) {
 	for name, env := range map[string][2]string{
 		"zero minimum":     {"ONEBRIDGE_NATIVE_MINIMUM_BALANCE", "0"},
@@ -105,14 +104,14 @@ func TestLoadOneBridgeNativeBillingRejectsOpenLimits(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			resetViperWithJWTSecret(t)
-			t.Setenv("ONEBRIDGE_NATIVE_BILLING", "true")
+			t.Setenv("ONEBRIDGE_ENABLED", "true")
 			t.Setenv(env[0], env[1])
 			_, err := Load()
 			require.ErrorContains(t, err, "onebridge.native_minimum_balance")
 
-			// The same values are inert while the path is off.
+			// The same values are inert where OneBridge is off.
 			resetViperWithJWTSecret(t)
-			t.Setenv("ONEBRIDGE_NATIVE_BILLING", "false")
+			t.Setenv("ONEBRIDGE_ENABLED", "false")
 			t.Setenv(env[0], env[1])
 			_, err = Load()
 			require.NoError(t, err)
@@ -127,20 +126,20 @@ func TestLoadOneBridgeNativeBillingNeedsEveryUsageRecord(t *testing.T) {
 		t.Run(policy, func(t *testing.T) {
 			resetViperWithJWTSecret(t)
 			t.Setenv("GATEWAY_USAGE_RECORD_OVERFLOW_POLICY", policy)
-			t.Setenv("ONEBRIDGE_NATIVE_BILLING", "true")
+			t.Setenv("ONEBRIDGE_ENABLED", "true")
 			_, err := Load()
 			require.ErrorContains(t, err, "gateway.usage_record.overflow_policy")
 
 			resetViperWithJWTSecret(t)
 			t.Setenv("GATEWAY_USAGE_RECORD_OVERFLOW_POLICY", policy)
-			t.Setenv("ONEBRIDGE_NATIVE_BILLING", "false")
+			t.Setenv("ONEBRIDGE_ENABLED", "false")
 			_, err = Load()
 			require.NoError(t, err)
 		})
 	}
 	resetViperWithJWTSecret(t)
 	t.Setenv("GATEWAY_USAGE_RECORD_OVERFLOW_POLICY", "Sync")
-	t.Setenv("ONEBRIDGE_NATIVE_BILLING", "true")
+	t.Setenv("ONEBRIDGE_ENABLED", "true")
 	_, err := Load()
 	require.NoError(t, err)
 }
@@ -155,13 +154,13 @@ func TestLoadOneBridgeNativeBillingNeedsBilling(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			resetViperWithJWTSecret(t)
 			t.Setenv(tc.key, tc.value)
-			t.Setenv("ONEBRIDGE_NATIVE_BILLING", "true")
+			t.Setenv("ONEBRIDGE_ENABLED", "true")
 			_, err := Load()
 			require.ErrorContains(t, err, tc.message)
 
 			resetViperWithJWTSecret(t)
 			t.Setenv(tc.key, tc.value)
-			t.Setenv("ONEBRIDGE_NATIVE_BILLING", "false")
+			t.Setenv("ONEBRIDGE_ENABLED", "false")
 			_, err = Load()
 			require.NoError(t, err)
 		})

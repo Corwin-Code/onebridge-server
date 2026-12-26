@@ -45,6 +45,17 @@ func TestRetailPrice(t *testing.T) {
 	}
 }
 
+// price fills item the way the catalog does for a model the native path
+// serves. It leaves item as it was when it returns an error.
+func (n *nativeBilling) price(ctx context.Context, group *service.Group, item *clientbridge.Price) error {
+	bands, hours, err := n.retail(ctx, group, item.Model)
+	if err != nil {
+		return err
+	}
+	nativeOffer{group: group, bands: bands, hours: hours}.state(item)
+	return nil
+}
+
 func TestNativePriceFillsACatalogItem(t *testing.T) {
 	ctx := context.Background()
 	limit := 200000

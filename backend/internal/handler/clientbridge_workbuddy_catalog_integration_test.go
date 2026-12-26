@@ -68,6 +68,7 @@ func workBuddyCatalog(t *testing.T) *catalogFixture {
 	inbox := f.h.Notifications(NewAnnouncementHandler(service.NewAnnouncementService(surfaceNews{}, surfaceReads{read: map[int64]time.Time{}}, surfacePeople{}, surfaceMemberships{})))
 	f.api.GET(wbInbox, session, inbox)
 	f.api.POST(wbInbox+"/:id/read", session, inbox)
+	var native []string
 	for i, p := range []wbPrice{
 		{"claude-fable-5-2", "Claude Fable 5.2", "Claude", "18.00", "1.80", "90.00", 0},
 		{"claude-opus-5-5", "Claude Opus 5.5", "Claude", "9.00", "0.90", "45.00", 0},
@@ -84,8 +85,11 @@ func workBuddyCatalog(t *testing.T) *catalogFixture {
 			m.Routes = []clientbridge.ModelRoute{{Group: 1, Priority: 1, Upstream: p.id, Enabled: true}, {Group: 2, Priority: 2, Upstream: p.id, Enabled: true}}
 		}
 		f.request("POST", adminModels, clientbridge.ModelEdit{Model: m}, 200)
+		native = append(native, p.id)
 	}
 	f.request("POST", adminModels+"/publish", clientbridge.ModelPublish{}, 200)
+	// Claude Code and Codex reach these six through the native gateway.
+	f.serve(native...)
 	return f
 }
 

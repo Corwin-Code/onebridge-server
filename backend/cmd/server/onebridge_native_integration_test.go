@@ -230,8 +230,9 @@ func (w *nativeWorld) scalar(query string, args ...any) int64 {
 	return n
 }
 
-// account creates a user with a wallet and one device key for the tool.
-func (w *nativeWorld) account(tool string, paid, grant int64, enrolled bool) (int64, clientbridge.BoundDevice) {
+// account creates a user with a wallet and one device key for the tool. That
+// is all an account needs to be served.
+func (w *nativeWorld) account(tool string, paid, grant int64) (int64, clientbridge.BoundDevice) {
 	w.t.Helper()
 	var user int64
 	require.NoError(w.t, w.db.QueryRow(`INSERT INTO users(email,password_hash,role,status) VALUES ($1,'fixture','user','active') RETURNING id`,
@@ -242,9 +243,6 @@ func (w *nativeWorld) account(tool string, paid, grant int64, enrolled bool) (in
 	}
 	if grant > 0 {
 		w.exec(`INSERT INTO ob_wallet_entries(user_id,operation_id,kind,available_grant_delta) VALUES ($1,'fixture-grant','trial',$2)`, user, grant)
-	}
-	if enrolled {
-		w.exec(`INSERT INTO ob_native_accounts(user_id) VALUES ($1)`, user)
 	}
 	device, created, err := w.store.Bind(context.Background(), user, uuid.NewString(), clientbridge.DeviceBind{Installation: uuid.NewString(), Tool: tool})
 	require.NoError(w.t, err)
@@ -412,7 +410,6 @@ onebridge:
   enabled: true
   gateway_origin: "https://gateway.invalid"
   binding_replay_key: "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="
-  native_billing: true
   native_gate:
     messages:
       refuse: [%s]
@@ -441,7 +438,7 @@ func TestOneBridgeNativeGateway(t *testing.T) {
 	}
 
 	t.Run("a request is charged to the wallet, grant first", func(t *testing.T) {
-		user, device := w.account("claude_code", 3*walletUnits, 5*walletUnits, true)
+		user, device := w.account("claude_code", 3*walletUnits, 5*walletUnits)
 		w.supplier.usage(1000, 500)
 		before := len(w.supplier.seen())
 
@@ -481,7 +478,7 @@ func TestOneBridgeNativeGateway(t *testing.T) {
 	})
 
 	t.Run("a streamed request is charged the same", func(t *testing.T) {
-		user, device := w.account("claude_code", 0, 5*walletUnits, true)
+		user, device := w.account("claude_code", 0, 5*walletUnits)
 		w.supplier.usage(2000, 300)
 		reply := w.send("/v1/messages", device, messages(1024, true))
 		require.Equal(t, http.StatusOK, reply.Status, reply.Body)
@@ -490,7 +487,7 @@ func TestOneBridgeNativeGateway(t *testing.T) {
 	})
 
 	t.Run("usage beyond the balance leaves a debt and stops the next request", func(t *testing.T) {
-		user, device := w.account("claude_code", 12*walletUnits/10, 0, true)
+		user, device := w.account("claude_code", 12*walletUnits/10, 0)
 		w.paying(user)
 		w.supplier.usage(0, 100_000)
 		reply := w.send("/v1/messages", device, messages(1024, false))
@@ -520,7 +517,7 @@ func TestOneBridgeNativeGateway(t *testing.T) {
 	}
 
 	t.Run("an account that never paid cannot start what it cannot cover", func(t *testing.T) {
-		user, device := w.account("claude_code", 0, 28*walletUnits/10, true)
+		user, device := w.account("claude_code", 0, 28*walletUnits/10)
 		before := len(w.supplier.seen())
 		// Two megabytes count as 500k input tokens, CNY 2.50 at this rate, and
 		// the output limit of an account that never paid adds CNY 0.40. The
@@ -551,7 +548,7 @@ func TestOneBridgeNativeGateway(t *testing.T) {
 		// Claude Code asks for the most its model produces on every request.
 		// At CNY 3.20 that is more than this account holds; at the lowered
 		// limit it is CNY 0.40.
-		user, device := w.account("claude_code", 0, 2*walletUnits, true)
+		user, device := w.account("claude_code", 0, 2*walletUnits)
 		reply := w.send("/v1/messages", device, messages(128000, false))
 		require.Equal(t, http.StatusOK, reply.Status, reply.Body)
 		require.EqualValues(t, unpaidOutput, gjson.GetBytes(last(), "max_tokens").Int())
@@ -572,7 +569,7 @@ func TestOneBridgeNativeGateway(t *testing.T) {
 
 	t.Run("a request without an output limit is taken at the most it may produce", func(t *testing.T) {
 		// Codex sends no output limit at all, and none is written for it.
-		user, device := w.account("codex_cli", 0, 12*walletUnits/10, true)
+		user, device := w.account("codex_cli", 0, 12*walletUnits/10)
 		before := len(w.supplier.seen())
 		// 2.4 MB count as 600k input tokens, CNY 0.60 at this rate. With no
 		// limit of its own the request may produce 128k output tokens, CNY 0.64
@@ -599,7 +596,7 @@ func TestOneBridgeNativeGateway(t *testing.T) {
 	})
 
 	t.Run("what an account that never paid has in flight counts against its balance", func(t *testing.T) {
-		user, device := w.account("claude_code", 0, walletUnits, true)
+		user, device := w.account("claude_code", 0, walletUnits)
 		w.supplier.usage(10, 10)
 		release := w.supplier.hold()
 		released := false
@@ -629,7 +626,7 @@ func TestOneBridgeNativeGateway(t *testing.T) {
 	})
 
 	t.Run("the key row of a binding does not sign in", func(t *testing.T) {
-		user, device := w.account("claude_code", 5*walletUnits, 0, true)
+		user, device := w.account("claude_code", 5*walletUnits, 0)
 		w.paying(user)
 		w.supplier.usage(10, 10)
 		reply := w.send("/v1/messages", device, messages(1024, false))
@@ -649,7 +646,7 @@ func TestOneBridgeNativeGateway(t *testing.T) {
 	})
 
 	t.Run("a charge that fails is tried again and lands once", func(t *testing.T) {
-		user, device := w.account("claude_code", 0, 5*walletUnits, true)
+		user, device := w.account("claude_code", 0, 5*walletUnits)
 		w.exec(`CREATE SEQUENCE native_fixture_failures`)
 		w.exec(`CREATE FUNCTION native_fixture_fail() RETURNS trigger LANGUAGE plpgsql AS $$
  BEGIN IF nextval('native_fixture_failures') <= 2 THEN RAISE EXCEPTION 'fixture: ledger unavailable'; END IF; RETURN NEW; END $$`)
@@ -670,19 +667,21 @@ func TestOneBridgeNativeGateway(t *testing.T) {
 		require.Equal(t, want, w.scalar(`SELECT (actual_cost*100000000)::bigint FROM usage_logs WHERE user_id=$1`, user))
 	})
 
-	t.Run("an account that is not enrolled keeps the prepaid path", func(t *testing.T) {
-		user, device := w.account("claude_code", 0, 5*walletUnits, false)
+	t.Run("an account nobody entered anywhere is served like any other", func(t *testing.T) {
+		user, device := w.account("claude_code", 0, 5*walletUnits)
+		require.Zero(t, w.scalar(`SELECT count(*) FROM ob_native_accounts WHERE user_id=$1`, user))
+		w.supplier.usage(1000, 500)
 		before := len(w.supplier.seen())
 		reply := w.send("/v1/messages", device, messages(1024, false))
-		require.NotEqual(t, http.StatusOK, reply.Status, reply.Body)
-		require.Len(t, w.supplier.seen(), before)
-		require.Zero(t, w.scalar(`SELECT count(*) FROM ob_wallet_entries WHERE user_id=$1 AND kind='usage'`, user))
-		require.Zero(t, w.scalar(`SELECT count(*) FROM usage_logs WHERE user_id=$1`, user))
-		require.Zero(t, w.scalar(`SELECT count(*) FROM api_keys WHERE user_id=$1`, user))
+		require.Equal(t, http.StatusOK, reply.Status, reply.Body)
+		require.Len(t, w.supplier.seen(), before+1)
+		require.Equal(t, unitsFor(1000, 500, nativeClaudeRate), w.charges(user, 1))
+		// Nothing of it went through the prepaid ledger.
+		require.Zero(t, w.scalar(`SELECT count(*) FROM ob_reservations WHERE user_id=$1`, user))
 	})
 
 	t.Run("codex is served on the responses protocol", func(t *testing.T) {
-		user, device := w.account("codex_cli", 0, 5*walletUnits, true)
+		user, device := w.account("codex_cli", 0, 5*walletUnits)
 		w.supplier.usage(4000, 200)
 		before := len(w.supplier.seen())
 		body := fmt.Sprintf(`{"model":%q,"input":"hi","max_output_tokens":1024,"store":true,"client_metadata":{"session":"s1"}}`, nativeOpenAIModel)
@@ -701,7 +700,7 @@ func TestOneBridgeNativeGateway(t *testing.T) {
 	})
 
 	t.Run("a console key serves both protocols from one identity", func(t *testing.T) {
-		user, _ := w.account("claude_code", 0, 5*walletUnits, true)
+		user, _ := w.account("claude_code", 0, 5*walletUnits)
 		device, created, err := w.store.IssueAPIKey(context.Background(), user, uuid.NewString(), "Development")
 		require.NoError(t, err)
 		require.True(t, created)
@@ -721,7 +720,7 @@ func TestOneBridgeNativeGateway(t *testing.T) {
 	})
 
 	t.Run("a model nobody priced is not served", func(t *testing.T) {
-		user, device := w.account("claude_code", 5*walletUnits, 0, true)
+		user, device := w.account("claude_code", 5*walletUnits, 0)
 		w.paying(user)
 		before := len(w.supplier.seen())
 		reply := w.send("/v1/messages", device, fmt.Sprintf(`{"model":%q,"max_tokens":16,"messages":[{"role":"user","content":"hi"}]}`, nativeUnpricedModel))
@@ -731,7 +730,7 @@ func TestOneBridgeNativeGateway(t *testing.T) {
 	})
 
 	t.Run("requests in parallel are each charged once", func(t *testing.T) {
-		user, device := w.account("claude_code", 0, 5*walletUnits, true)
+		user, device := w.account("claude_code", 0, 5*walletUnits)
 		// An account that has paid runs all of them at once.
 		w.paying(user)
 		w.supplier.usage(1000, 500)
@@ -784,13 +783,13 @@ func TestOneBridgeNativeGateway(t *testing.T) {
 	}
 
 	t.Run("an account that has paid runs ten requests at once and the rest wait", func(t *testing.T) {
-		user, device := w.account("claude_code", 0, 5*walletUnits, true)
+		user, device := w.account("claude_code", 0, 5*walletUnits)
 		w.paying(user)
 		atOnce(t, user, device, 12, 10)
 	})
 
 	t.Run("an account that never paid runs two requests at once and the rest wait", func(t *testing.T) {
-		user, device := w.account("claude_code", 0, 5*walletUnits, true)
+		user, device := w.account("claude_code", 0, 5*walletUnits)
 		atOnce(t, user, device, 5, 2)
 	})
 
@@ -829,7 +828,7 @@ func TestOneBridgeNativeGateway(t *testing.T) {
   {"type":"message","role":"user","content":[{"type":"input_text","text":"hi"}]}]}`, nativeOpenAIModel)
 
 	t.Run("what claude code sends by default is served as it comes", func(t *testing.T) {
-		user, device := w.account("claude_code", 5*walletUnits, 0, true)
+		user, device := w.account("claude_code", 5*walletUnits, 0)
 		w.paying(user)
 		w.supplier.usage(1200, 80)
 		before := len(w.supplier.seen())
@@ -850,7 +849,7 @@ func TestOneBridgeNativeGateway(t *testing.T) {
 	})
 
 	t.Run("what codex sends by default is served without its client metadata", func(t *testing.T) {
-		user, device := w.account("codex_cli", 0, 5*walletUnits, true)
+		user, device := w.account("codex_cli", 0, 5*walletUnits)
 		w.supplier.usage(900, 40)
 		before := len(w.supplier.seen())
 		reply := w.send("/v1/responses", device, codex)
@@ -870,9 +869,9 @@ func TestOneBridgeNativeGateway(t *testing.T) {
 	})
 
 	t.Run("what the gateway cannot charge for does not reach the supplier", func(t *testing.T) {
-		claudeUser, claude := w.account("claude_code", 5*walletUnits, 0, true)
+		claudeUser, claude := w.account("claude_code", 5*walletUnits, 0)
 		w.paying(claudeUser)
-		codexUser, codexDevice := w.account("codex_cli", 5*walletUnits, 0, true)
+		codexUser, codexDevice := w.account("codex_cli", 5*walletUnits, 0)
 		w.paying(codexUser)
 		before := len(w.supplier.seen())
 		with := func(body, field, value string) string {
@@ -928,11 +927,11 @@ func TestOneBridgeNativeGateway(t *testing.T) {
 	})
 
 	t.Run("an ungated account is served what the gate refuses, and what the supplier reports is kept", func(t *testing.T) {
-		claudeUser, claude := w.account("claude_code", 5*walletUnits, 0, true)
+		claudeUser, claude := w.account("claude_code", 5*walletUnits, 0)
 		w.paying(claudeUser)
-		codexUser, codexDevice := w.account("codex_cli", 5*walletUnits, 0, true)
+		codexUser, codexDevice := w.account("codex_cli", 5*walletUnits, 0)
 		w.paying(codexUser)
-		w.exec(`UPDATE ob_native_accounts SET ungated=true WHERE user_id IN ($1,$2)`, claudeUser, codexUser)
+		w.exec(`INSERT INTO ob_native_accounts(user_id,ungated) VALUES ($1,true),($2,true)`, claudeUser, codexUser)
 		w.supplier.usage(1500, 60)
 		w.supplier.searching(true)
 		defer w.supplier.searching(false)
@@ -1024,7 +1023,7 @@ func TestOneBridgeNativeGateway(t *testing.T) {
 		require.Equal(t, http.StatusUnprocessableEntity, reply.Status, reply.Body)
 		require.Equal(t, "ambiguous_request", reply.reason(), reply.Body)
 		// And nothing is kept for an account without the mark.
-		other, plain := w.account("claude_code", 5*walletUnits, 0, true)
+		other, plain := w.account("claude_code", 5*walletUnits, 0)
 		w.paying(other)
 		reply = w.send("/v1/messages?beta=true", plain, claudeCode, "anthropic-beta", claudeCodeBetas)
 		require.Equal(t, http.StatusOK, reply.Status, reply.Body)
@@ -1034,7 +1033,7 @@ func TestOneBridgeNativeGateway(t *testing.T) {
 	})
 
 	t.Run("counting tokens is passed on and costs nothing", func(t *testing.T) {
-		user, device := w.account("claude_code", 0, 2*walletUnits, true)
+		user, device := w.account("claude_code", 0, 2*walletUnits)
 		w.supplier.usage(4321, 0)
 		before := len(w.supplier.seen())
 		// The count is of the request as the client would send it, so the
@@ -1057,17 +1056,18 @@ func TestOneBridgeNativeGateway(t *testing.T) {
 		require.Zero(t, paid)
 		require.EqualValues(t, 2*walletUnits, grant)
 
-		// An account outside the native path has nowhere to count.
-		outsider, other := w.account("claude_code", 0, 2*walletUnits, false)
-		reply = w.send("/v1/messages/count_tokens?beta=true", other, body)
-		require.Equal(t, http.StatusUnprocessableEntity, reply.Status, reply.Body)
-		require.Equal(t, "unsupported_budget_profile", reply.reason())
+		// A model the path does not list has nowhere to count.
+		unlisted := strings.Replace(body, nativeClaudeModel, "unlisted-model", 1)
+		require.NotEqual(t, body, unlisted)
+		reply = w.send("/v1/messages/count_tokens?beta=true", device, unlisted)
+		require.Equal(t, http.StatusServiceUnavailable, reply.Status, reply.Body)
+		require.Equal(t, "service_unavailable", reply.reason())
 		require.Equal(t, "error", gjson.Get(reply.Body, "type").String())
-		untouched(t, outsider, before+1)
+		untouched(t, user, before+1)
 	})
 
 	t.Run("a compaction codex asks for is charged like a request", func(t *testing.T) {
-		user, device := w.account("codex_cli", 0, 5*walletUnits, true)
+		user, device := w.account("codex_cli", 0, 5*walletUnits)
 		w.supplier.usage(3000, 150)
 		before := len(w.supplier.seen())
 		body, err := sjson.Delete(codex, "stream")

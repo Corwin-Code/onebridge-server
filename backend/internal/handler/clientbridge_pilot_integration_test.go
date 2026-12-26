@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/clientbridge"
+	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/Wei-Shaw/sub2api/internal/testutil/onebridgefixture"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -60,7 +61,19 @@ func TestPrivateMeteredTools(t *testing.T) {
 		b.Lanes = append(b.Lanes, clientbridge.PilotLane{Base: v.Base, Posts: 3, PerPost: 2000000, Scale: &scale, Trial: true})
 	}
 	require.NoError(t, clientbridge.ArmPilot(ctx, db, b))
-	h := &ClientBridgeHandler{store: store, maxBody: 1 << 20}
+	// The model is one the native path serves to every other Codex binding.
+	// A binding is kept from it only while its private route is in effect.
+	// The path here has no group to serve from, so what reaches it is counted
+	// and refused.
+	_, err = db.Exec(`UPDATE public_pricing_catalog SET tools='{codex_cli,workbuddy}' WHERE model_id='demo';
+ INSERT INTO ob_native_routes(model_id,group_id) VALUES ('demo',10)`)
+	require.NoError(t, err)
+	handed := 0
+	h := &ClientBridgeHandler{store: store, maxBody: 1 << 20, native: &nativeBilling{minimum: clientbridge.UnitsPerYuan, gate: defaultNativeGate(),
+		group: func(context.Context, int64) (*service.Group, error) {
+			handed++
+			return nil, service.ErrGroupNotFound
+		}}}
 	router := gin.New()
 	router.POST("/v1/chat/completions", h.ManagedGateway)
 	router.POST("/v1/responses", h.ManagedGateway)
@@ -74,12 +87,25 @@ func TestPrivateMeteredTools(t *testing.T) {
 	}
 	universal, _, err := store.IssueAPIKey(ctx, 1, uuid.NewString(), "fixture")
 	require.NoError(t, err)
+	// A key without a private route is the native path's.
 	require.NotEqual(t, 200, call("/v1/responses", universal.Key, `{"model":"demo","input":"test"}`).Code)
+	require.Equal(t, 1, handed)
+	// The hold is sized from the request's bytes. A reference to an item kept
+	// at the supplier would add input no hold has counted, so it is refused
+	// before any money is held.
+	for _, input := range []string{`[{"type":"item_reference","id":"msg_0123456789abcdef"}]`, `[{"id":"msg_0123456789abcdef"}]`} {
+		w := call("/v1/responses", devices["codex_cli"].Key, `{"model":"demo","input":`+input+`,"max_output_tokens":64}`)
+		require.Equal(t, 422, w.Code, w.Body.String())
+		require.Contains(t, w.Body.String(), "unsupported_budget_profile")
+	}
+	var held int
+	require.NoError(t, db.QueryRow("SELECT count(*) FROM ob_reservations").Scan(&held))
+	require.Zero(t, held)
 	previousSession := ""
 	for _, tool := range labels {
 		path := "/v1/responses"
 		body := []string{
-			`{"model":"demo","input":"hello","tools":[{"type":"function","name":"echo"}],"stream":true,"max_output_tokens":8192}`,
+			`{"model":"demo","input":"hello","tools":[{"type":"function","name":"echo"}],"stream":true,"max_output_tokens":8192,"store":true,"client_metadata":{"client":"codex"}}`,
 			`{"model":"demo","input":[{"type":"function_call","call_id":"call_1","name":"echo","arguments":"{}"},{"type":"function_call_output","call_id":"call_1","output":"ok"}],"stream":true,"max_output_tokens":64}`,
 		}
 		if tool == "workbuddy" {
@@ -109,10 +135,16 @@ func TestPrivateMeteredTools(t *testing.T) {
 				raw, e := io.ReadAll(req.Body)
 				require.NoError(t, e)
 				var final struct {
-					Cap int `json:"max_output_tokens"`
+					Cap   int   `json:"max_output_tokens"`
+					Store *bool `json:"store"`
 				}
 				require.NoError(t, json.Unmarshal(raw, &final))
 				require.Equal(t, []int{4096, 64}[turn], final.Cap)
+				// Nothing sent through the gateway is kept at the supplier,
+				// and what Codex says of itself stays here.
+				require.NotNil(t, final.Store)
+				require.False(t, *final.Store)
+				require.NotContains(t, string(raw), "client_metadata")
 				events := []string{`{"type":"response.created","response":{"id":"REF","model":"demo","status":"in_progress"}}`}
 				if turn == 0 {
 					events = append(events, `{"type":"response.output_item.added","output_index":0,"item":{"type":"function_call","name":"echo","call_id":"call_1","id":"item1"}}`,
@@ -179,7 +211,11 @@ func TestPrivateMeteredTools(t *testing.T) {
 	require.EqualValues(t, 30200, authorized)
 	require.EqualValues(t, 281000, reported)
 	require.EqualValues(t, 691, output)
+	// The overrun stops the campaign. Its bindings stay on the prepaid path,
+	// which refuses them: the supplier is not called again, and nothing that
+	// had a private route was handed to the native path.
 	require.NotEqual(t, 200, call("/v1/responses", devices["codex_cli"].Key, `{"model":"demo","input":"continue"}`).Code)
+	require.Equal(t, 1, handed)
 	require.Equal(t, 1, hits)
 	summary, err = store.Summary(ctx, 1)
 	require.NoError(t, err)

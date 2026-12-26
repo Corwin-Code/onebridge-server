@@ -69,10 +69,6 @@ func detachedSend(client context.Context, limit time.Duration) (context.Context,
 
 func (h *ClientBridgeHandler) sendCommercial(c *gin.Context, n clientbridge.NativeRequest, session string, sendSession bool, stream *apicompat.ResponsesEventToChatState, start time.Time, dispatched, settled *bool) {
 	ctx := c.Request.Context()
-	if n.Protocol == "messages" && c.GetHeader("anthropic-version") != "2023-06-01" {
-		bridgeNativeError(c, &clientbridge.Fault{Status: 422, Reason: "unsupported_version"})
-		return
-	}
 	if h.router == nil {
 		bridgeNativeError(c, errNoTarget)
 		return
@@ -219,15 +215,7 @@ func (h *ClientBridgeHandler) callModel(ctx context.Context, c *gin.Context, n c
 	} else {
 		req.Header.Set("Accept", "application/json")
 	}
-	if n.Protocol == "messages" {
-		req.Header.Set("x-api-key", a.Key)
-		req.Header.Set("anthropic-version", c.GetHeader("anthropic-version"))
-		if beta := suppliedBetas(c.Request.Header.Values("anthropic-beta"), h.blockedBetas); beta != "" {
-			req.Header.Set("anthropic-beta", beta)
-		}
-	} else {
-		req.Header.Set("Authorization", "Bearer "+a.Key)
-	}
+	req.Header.Set("Authorization", "Bearer "+a.Key)
 	if sendSession {
 		req.Header.Set("session_id", session)
 	}

@@ -3,7 +3,7 @@
   "info": {
     "title": "OneBridge model catalog",
     "version": "2.0.0",
-    "description": "Published CNY prices per million tokens. A model billed after use is listed at the prices the billing engine charges when the catalog is read: its four flat prices are those of the first band outside the listed hours, and its bands, cache-write durations and hours are listed beside them. A model on the prepaid path keeps the prices set when it was published. Operator operations require an active administrator with catalog privileges."
+    "description": "Published CNY prices per million tokens. Claude Code and Codex are billed after use: a model listed for either is one the gateway serves to it now, at the prices the billing engine charges when the catalog is read. Its four flat prices are those of the first band outside the listed hours, and its bands, cache-write durations and hours are listed beside them. A model the gateway does not serve to those tools is not listed for them. WorkBuddy is prepaid at the prices set when a model was published; a model listed for WorkBuddy alone shows those. Operator operations require an active administrator with catalog privileges."
   },
   "security": [
     {
