@@ -139,7 +139,7 @@ try {
       assert.ok(main.includes(english ? "California, United States" : "美国加利福尼亚州"));
       assert.doesNotMatch(main, /运营方|operator:|pricing version|selected route|digest|challenge/i);
       if (english) assert.doesNotMatch(await page.locator("body").innerText(), /\p{Script=Han}/u);
-      await eqText("main header time", english ? "Updated December 13, 2026" : "更新于 2026 年 12 月 13 日");
+      await eqText("main header time", english ? "Updated December 26, 2026" : "更新于 2026 年 12 月 26 日");
       assert.equal(await page.locator("main > section").evaluate(el => getComputedStyle(el).paddingTop), "32px");
       await press("#btn-lang-toggle");await press('[data-land-lang="'+(lang==="en"?"zh":"en")+'"]');
       assert.equal(await page.locator("html").getAttribute("lang"),lang==="en"?"zh-CN":"en");

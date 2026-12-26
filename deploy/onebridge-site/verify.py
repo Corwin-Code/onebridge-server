@@ -67,7 +67,7 @@ def inspect_html(body, path, lang):
     expected_scripts = ["lucide", "portal"]
     if path in ("/privacy", "/terms"):
         expected_scripts.insert(1, "policy")
-        require(doc.attributes("time", datetime="2026-12-13"), f"{path} update date")
+        require(doc.attributes("time", datetime="2026-12-26"), f"{path} update date")
         require("superagi.ai@gmail.com" in html and "legal.operator" not in html, f"{path} contact")
         if lang == "en":
             require(not re.search(r"[\u3400-\u9fff]", html), f"{path} untranslated English HTML")

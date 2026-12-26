@@ -320,7 +320,7 @@
               </div>
               <h3 class="font-heading text-2xl font-bold text-white leading-snug" data-i18n="why.c2Title">逐笔可查的透明账单</h3>
               <p class="prose-measure text-stone-300" data-i18n-html="why.c2Desc">
-                按 OneBridge 官方价目表计费。每笔账单都能查到输入、缓存读取和输出的用量及费用。
+                按 OneBridge 官方价目表计费。每笔账单都能查到输入、缓存读写和输出的用量及费用。
               </p>
             </div>
             <div class="rounded-2xl bg-white/5 border border-white/10 p-5 space-y-3.5">
@@ -353,7 +353,7 @@
             <div class="claude-well rounded-2xl p-5 space-y-1">
               <div class="text-2xl font-bold text-clay-600 tabular-nums" data-i18n="why.c3Tag">粘性缓存省 60%+</div>
               <div class="text-sm font-medium text-charcoal-950" data-i18n="why.c3StatLabel">长对话缓存命中自动降本</div>
-              <div class="text-xs text-charcoal-500" data-i18n="why.c3Example">示例按缓存命中率 75%、读取单价为输入单价的 10% 计算。实际节省以账单为准。</div>
+              <div class="text-xs text-charcoal-500" data-i18n="why.c3Example">示例按缓存命中率 75%、读取单价为输入单价的 10% 计算，未计缓存写入。实际节省以账单为准。</div>
             </div>
           </article>
 
@@ -614,7 +614,7 @@
         'stage.hint': "桌面客户端使用场景",
         'why.c1m3Value': '0 进程',
         'why.c2Mode': '公开价目 · 实时结算',
-        'why.c3Example': '示例按缓存命中率 75%、读取单价为输入单价的 10% 计算。实际节省以账单为准。',
+        'why.c3Example': '示例按缓存命中率 75%、读取单价为输入单价的 10% 计算，未计缓存写入。实际节省以账单为准。',
         'why.local': '本地原生配置直连',
         'why.gateway': 'OneBridge 智能网关',
         'why.gatewayDetail': '粘性缓存 · 实时透明计费',
@@ -631,7 +631,7 @@
         'why.c1m3Label': '本地后台常驻',
         'why.c2Badge': '按量计费',
         'why.c2Title': '逐笔可查的透明账单',
-        'why.c2Desc': '按 OneBridge 官方价目表计费。每笔账单都能查到输入、缓存读取和输出的用量及费用。',
+        'why.c2Desc': '按 OneBridge 官方价目表计费。每笔账单都能查到输入、缓存读写和输出的用量及费用。',
         'why.c2Row1': '当前可用余额',
         'why.c2Row2': '今日用量',
         'why.c2Row3': '计费模式',
@@ -779,7 +779,7 @@
         'stage.hint': "Desktop app scenarios",
         'why.c1m3Value': '0',
         'why.c2Mode': 'Public rates · Real-time billing',
-        'why.c3Example': 'Example with a 75% hit rate and reads priced at 10% of input. Actual savings vary.',
+        'why.c3Example': 'Example with a 75% hit rate and reads priced at 10% of input, before cache writes. Actual savings vary.',
         'why.local': 'Connect with native settings',
         'why.gateway': 'OneBridge smart gateway',
         'why.gatewayDetail': 'Session caching · Live billing',
@@ -796,7 +796,7 @@
         'why.c1m3Label': 'Background processes',
         'why.c2Badge': 'Pay as you go',
         'why.c2Title': 'Itemized billing for every request',
-        'why.c2Desc': 'See how much you paid for input, cache reads and output at the published OneBridge rates.',
+        'why.c2Desc': 'See how much you paid for input, cache reads, cache writes and output at the published OneBridge rates.',
         'why.c2Row1': 'Available Balance',
         'why.c2Row2': 'Spent today',
         'why.c2Row3': 'Billing',

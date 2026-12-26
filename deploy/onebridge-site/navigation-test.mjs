@@ -510,7 +510,7 @@ try {
         const english = lang === 'en';
         const main = page.locator('main');
         assert.equal(await main.locator('h1').innerText(), path === '/privacy' ? privacy : terms);
-        assert.equal(await main.locator('time').innerText(), english ? 'Updated December 13, 2026' : '更新于 2026 年 12 月 13 日');
+        assert.equal(await main.locator('time').innerText(), english ? 'Updated December 26, 2026' : '更新于 2026 年 12 月 26 日');
         assert.match(await main.innerText(), /superagi\.ai@gmail\.com/);
         assert.ok((await main.innerText()).includes(english ? 'California, United States' : '美国加利福尼亚州'));
         assert.equal(await main.locator('section').evaluate(el => getComputedStyle(el).paddingTop), '32px');
@@ -536,6 +536,36 @@ try {
         assert.equal(await page.locator('[data-filter=Grok]').count(),0);
         assert.equal(await page.locator('#pricing-tbody').getByText('¥0.00',{exact:true}).count(),1);
         assert.deepEqual(await page.locator('#pricing-tbody tr td:nth-child(n+3):nth-child(-n+6)').allInnerTexts(),['¥1.00','¥0.00','¥1.25','¥2.00']);
+        assert.equal(await page.locator('#pricing-tbody .price-note').count(),0);
+        // A model billed after use lists what the four columns cannot hold under its row.
+        publicModels=[{model_id:'claude-example',display_name:'claude-example',family:'Claude',tools:['claude_code'],
+          input_price_cny:'0.33',cache_read_price_cny:'0.033',cache_write_price_cny:'0.4125',output_price_cny:'1.65',
+          cache_write_price_cny_by_ttl:{'5m':'0.4125','1h':'0.66'},
+          price_bands:[{max_context_tokens_inclusive:200000,input_price_cny:'0.33',cache_read_price_cny:'0.033',output_price_cny:'1.65',cache_write_price_cny_by_ttl:{'5m':'0.4125','1h':'0.66'}},
+            {max_context_tokens_inclusive:null,input_price_cny:'0.66',cache_read_price_cny:'0.066',output_price_cny:'2.475',cache_write_price_cny_by_ttl:{'5m':'0.825','1h':'1.32'}}],
+          time_prices:{timezone:'Asia/Shanghai',weekdays_only:true,periods:[{start:'09:00',end:'12:00',price_factor:'2'},{start:'14:00',end:'18:00',price_factor:'1.5'}]}}];
+        await page.reload();
+        await page.locator('[data-filter="Claude"]').waitFor();
+        assert.deepEqual(await page.locator('#pricing-tbody tr:not(.price-note) td:nth-child(n+3):nth-child(-n+6)').allInnerTexts(),['¥0.33','¥0.033','¥0.4125','¥1.65']);
+        assert.deepEqual(await page.locator('#pricing-tbody tr.price-note p').allInnerTexts(),lang==='en'?['Cache writes: 1 hour ¥0.66',
+          'Requests with more than 200K input tokens: input ¥0.66 · cache read ¥0.066 · cache write ¥0.825 (1 hour ¥1.32) · output ¥2.475',
+          'Weekdays 09:00–12:00 at 2× the listed prices, 14:00–18:00 at 1.5× the listed prices (Beijing time)']:['缓存写入：保留 1 小时 ¥0.66',
+          '输入超过 200K Token 的请求：输入 ¥0.66 · 缓存读取 ¥0.066 · 缓存写入 ¥0.825（保留 1 小时 ¥1.32） · 输出 ¥2.475',
+          '工作日 09:00–12:00 按表中价格的 2 倍计费，14:00–18:00 按表中价格的 1.5 倍计费（北京时间）']);
+        assert.equal(await page.locator('#pricing-tbody tr.price-note td').getAttribute('colspan'),'7');
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'price notes overflow');
+        // A Responses model keeps a cache for thirty minutes or twelve hours.
+        publicModels=[{model_id:'gpt-example',display_name:'gpt-example',family:'GPT',tools:['codex_cli'],
+          input_price_cny:'1.00',cache_read_price_cny:'0.10',cache_write_price_cny:'1.25',output_price_cny:'4.00',
+          cache_write_price_cny_by_ttl:{'30m':'1.25','12h':'2.00'},
+          price_bands:[{max_context_tokens_inclusive:272000,input_price_cny:'1.00',cache_read_price_cny:'0.10',output_price_cny:'4.00',cache_write_price_cny_by_ttl:{'30m':'1.25','12h':'2.00'}},
+            {max_context_tokens_inclusive:null,input_price_cny:'2.00',cache_read_price_cny:'0.20',output_price_cny:'6.00',cache_write_price_cny_by_ttl:{'30m':'2.50'}}]}];
+        await page.reload();
+        await page.locator('[data-filter="GPT"]').waitFor();
+        assert.deepEqual(await page.locator('#pricing-tbody tr:not(.price-note) td:nth-child(n+3):nth-child(-n+6)').allInnerTexts(),['¥1.00','¥0.10','¥1.25','¥4.00']);
+        assert.deepEqual(await page.locator('#pricing-tbody tr.price-note p').allInnerTexts(),lang==='en'?['Cache writes: 12 hours ¥2.00',
+          'Requests with more than 272K input tokens: input ¥2.00 · cache read ¥0.20 · cache write ¥2.50 · output ¥6.00']:['缓存写入：保留 12 小时 ¥2.00',
+          '输入超过 272K Token 的请求：输入 ¥2.00 · 缓存读取 ¥0.20 · 缓存写入 ¥2.50 · 输出 ¥6.00']);
         publicModels=[];
       }
       if(path==='/pricing'){assert.equal(await page.locator('#pricing-tbody').count(),1);assert.equal(await page.locator('table.table-fixed th').count(),7);assert.equal(await page.locator('footer a[href*="github.com"]').count(),0);}

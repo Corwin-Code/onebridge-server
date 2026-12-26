@@ -278,7 +278,7 @@ function renderUsage() {
    <tr class="hover:bg-[#FAF9F5]/80">
    <td class="py-3 pr-4 text-xs text-[#6E6D68] whitespace-nowrap" title="${esc(x.request_id)}">${date(x.occurred_at,true)}</td>
    <td class="py-3 px-4"><span class="font-medium text-[#141413]">${esc(x.model)}</span><span class="ml-2 text-xs text-[#8A8882]">${tools[x.tool]||'API'}</span></td>
-   <td class="py-3 px-4 text-right font-mono-num text-xs text-[#5A5954]">${[x.input_tokens,x.cache_read_tokens,x.output_tokens].map(n=>n==null?'—':Number(n).toLocaleString('en-US')).join(' / ')}</td>
+   <td class="py-3 px-4 text-right font-mono-num text-xs text-[#5A5954]">${[x.input_tokens,x.cache_read_tokens,x.cache_creation_tokens,x.output_tokens].map(n=>n==null?'—':Number(n).toLocaleString('en-US')).join(' / ')}</td>
    <td class="py-3 px-4 text-right font-mono-num font-medium text-[#141413]">${units(x.charged_units)}</td>
    <td class="py-3 pl-4 text-right"><span class="text-xs text-[#0F766E]">${x.charged_units!=null?label('已结算','Settled'):label('处理中','Processing')}</span></td></tr>`).join('') || emptyRow(5, label('暂无消费记录', 'No usage yet'));
   labelRows('usage-table-body');
@@ -330,6 +330,10 @@ function pricing() {
   family = window.onebridgeFamilyFilters($('price-filters'), rows, family, 'priceFilter', label('全部', 'All'));
   const visible = rows.filter(m => family === 'all' || m.family === family);
 
+  function notes(model) {
+    const lines = window.onebridgePriceNotes(model, state.lang === 'en');
+    return lines.length ? `<tr class="price-note"><td colspan="7">${lines.map(line => `<p>${esc(line)}</p>`).join('')}</td></tr>` : '';
+  }
   function price(value, accent = false) {
     return `<td class="py-3.5 px-3 text-right font-mono-num whitespace-nowrap ${accent?'text-[#0F766E]':'text-[#141413]'}">${value==null?'—':'¥'+esc(value)}</td>`;
   }
@@ -339,9 +343,9 @@ function pricing() {
     <td class="py-3.5 px-3 text-xs text-[#6E6D68]">${esc(m.family)}</td>
     ${price(m.input_price_cny)}${price(m.cache_read_price_cny,true)}${price(m.cache_write_price_cny)}${price(m.output_price_cny)}
     <td class="py-3.5 pl-3 text-right text-xs text-[#6E6D68]">${(m.tools||[]).map(k=>tools[k]||esc(k)).join(' · ')}</td>
-  </tr>`).join('');
+  </tr>${notes(m)}`).join('');
   const headings=all('#price-table th');
-  for(const td of all('#console-pricing-body td')) td.dataset.label=headings[td.cellIndex].textContent;
+  for(const td of all('#console-pricing-body tr:not(.price-note) td')) td.dataset.label=headings[td.cellIndex].textContent;
 
 }
 
@@ -465,6 +469,11 @@ function renderTab() {
     $(id).dataset.precise = exact;
     $(id).setAttribute('aria-label', label('可用余额 ', 'Available balance ') + exact);
   }
+  // A charge may exceed the balance. The balance then reads zero, so say what is owed.
+  const owed = /^[1-9]\d*$/.test(state.summary?.arrears_units ?? '') ? state.summary.arrears_units : '';
+  $('overview-arrears').hidden = !owed;
+  $('overview-arrears').textContent = owed ? label('欠费 ' + units(owed, 'balance') + '。结清前不能发起新请求，充值会先抵扣欠费。',
+    'You owe ' + units(owed, 'balance') + '. New requests wait until it is cleared, and a top-up covers it first.') : '';
   $('menu-go-user').hidden = !admin;
   $('menu-go-account').hidden = $('menu-go-ledger').hidden = admin;
   $('dropdown-role').className = 'shrink-0 px-1.5 py-0.5 rounded-md text-[10px] font-medium ' +
@@ -602,12 +611,12 @@ const english = {
   "兑换码入账": "Redemption credits",
   "体验码、企业充卡与补偿码实时到账": "Redeem a trial, company or compensation code instantly.",
   "逐笔消费明细": "Usage details",
-  "按实际 Token 用量透明结算，完整展示输入、缓存读取与输出消耗": "Each charge includes input, cache reads and output.",
+  "按实际 Token 用量透明结算，完整展示输入、缓存读写与输出消耗": "Each charge includes input, cache reads, cache writes and output.",
   "全部模型": "All models",
   "导出 CSV": "Export CSV",
   "调用时间": "Request time",
   "工具与模型": "Tool and model",
-  "输入 / 缓存读取 / 输出": "Input / Cache reads / Output",
+  "输入 / 缓存读取 / 缓存写入 / 输出": "Input / Cache reads / Cache writes / Output",
   "实付费用": "Amount paid",
   "结算状态": "Settlement",
   "近 7 日消耗与缓存节省趋势": "Spend and savings over 7 days",
@@ -623,7 +632,7 @@ const english = {
   "最近活跃": "Last used",
   "操作": "Actions",
   "官方公开价目表": "Public prices",
-  "按实际 Token 用量透明计费，单一人民币单价，无月费门槛、余额永久有效。": "Pay for tokens used in CNY. No monthly minimum. Your balance never expires.",
+  "按实际 Token 用量透明计费，人民币标价，无月费门槛、余额永久有效。": "Pay for tokens used in CNY. No monthly minimum. Your balance never expires.",
   "单位：元 / 百万 Token": "CNY per million tokens",
   "模型名称": "Model",
   "所属系列": "Family",

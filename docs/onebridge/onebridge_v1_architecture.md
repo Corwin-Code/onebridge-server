@@ -20,6 +20,8 @@
 
 ## 账户、用量与出站上限
 
+本节的准入、冻结和结算是预付路径的规则。设备 Key 的请求还可以按用量后付：不冻结，请求结束后按实际用量和计费引擎的现行价扣款，费用超过余额时差额记为欠费。两条路径并存，一笔请求走哪条由开关和名单决定，两套规则都写在契约 draft.5 里。[原生网关钱包计费](native-wallet-billing.md) · [契约 draft.5](../../contracts/onebridge/v1/draft.5/openapi.json)
+
 - **记账单位。** 用户侧统一 CNY 服务额度，`10^8` 个账本单位为 ¥1。PostgreSQL 用 `BIGINT`，API 用十进制整数字符串和 `credit_scale = 8`。实付 CNY 订单另以分计。每个不可变 `tariff_version` 锁定来源报价、原币种或采购单位、固定换算、倍率、收费档和舍入方式，冻结、结算及冲正可用原价重算。Vue、桌面、管理员和 CSV 应能逐笔核对同一金额。[原有计价](../../backend/internal/service/billing_service.go) · [Vue 金额格式器](../../frontend/src/utils/format.ts)
 - **准入。** 所有预付请求采用严格冻结，`ε = 0`。同一 PostgreSQL 事务校验账户可用额与并发，持久化预留 `H`。费用上界包括完整输入、工具定义、适用的缓存写价、推理及有效输出上限。低余额或试用账户跨设备、跨两种 CLI 并发为 1。工具模式优先尝试 4096，只有路线和模式验收通过才可降到 2048，同时遵守调用方显式上限。手动思考须满足相应模式的预算约束。
 - **每次实际出站。** 检查转换后的最终请求、每次收费重试和备用路线，确保已批准的总预算覆盖全部尝试。上限可能在 OAuth 转换或兼容重试中被删除，这两处都要验收。余额不足、预算模式不兼容、并发已满、线路上界未经证实分别返回 402、422、429、503。[Codex 转换](../../backend/internal/service/openai_codex_transform.go) · [Responses 重试](../../backend/internal/service/openai_responses_rejected_field_retry.go)
