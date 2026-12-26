@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -13,60 +14,140 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/service"
 )
 
-// publicCatalog is the published catalog with the prices an account pays.
-//
-// A model on the prepaid path costs what the operator set when publishing it.
-// A model listed for the native path costs what the billing engine charges on
-// its retail group, so its hand-set prices are replaced with the engine's: the
-// same resolution a charge goes through, read when the catalog is.
-//
-// A model the engine cannot price keeps its hand-set prices, and the log says
-// why. Admission asks the same price list, so such a model is not served on the
-// native path: what is served there is charged what the catalog states.
+// nativeTool reports whether tool is served by the native gateway alone.
+func nativeTool(tool string) bool {
+	return tool == "claude_code" || tool == "codex_cli"
+}
+
+// nativeOffer is a model the native path serves: its retail group and what it
+// costs there.
+type nativeOffer struct {
+	group *service.Group
+	bands []clientbridge.PriceBand
+	hours *clientbridge.PriceHours
+}
+
+// served returns those of models the native path serves now: listed for the
+// path, on a group in use, at prices the catalog can state. Admission asks the
+// same of a request, so what is listed is what is served. The log says why a
+// listed model is left out.
 //
 // Not reaching a group is not the same as its model having no price. The read
-// fails then, and a client keeps the catalog it has.
-func (h *ClientBridgeHandler) publicCatalog(ctx context.Context) (clientbridge.Catalog[clientbridge.Price], error) {
-	page, err := h.store.PublicCatalog(ctx)
-	if err != nil || h.native == nil || len(page.Items) == 0 {
-		return page, err
+// fails then, and a client keeps what it has.
+func (h *ClientBridgeHandler) served(ctx context.Context, models []string) (map[string]nativeOffer, error) {
+	out := map[string]nativeOffer{}
+	if h.native == nil || len(models) == 0 {
+		return out, nil
 	}
 	routes, err := h.store.NativeRoutes(ctx)
 	if err != nil {
-		return page, err
+		return nil, err
 	}
-	for i := range page.Items {
-		id, listed := routes[page.Items[i].Model]
-		if !listed {
+	// A model offered to both tools is named twice, and models share groups:
+	// each model and each group is looked up once per read.
+	asked := map[string]bool{}
+	groups := map[int64]*service.Group{}
+	for _, model := range models {
+		id, listed := routes[model]
+		if asked[model] || !listed {
 			continue
 		}
-		group, err := h.native.group(ctx, id)
-		if err != nil && !errors.Is(err, service.ErrGroupNotFound) {
-			return page, err
+		asked[model] = true
+		group, known := groups[id]
+		if !known {
+			if group, err = h.native.group(ctx, id); err != nil && !errors.Is(err, service.ErrGroupNotFound) {
+				return nil, err
+			}
+			groups[id] = group
 		}
-		if err := h.native.price(ctx, group, &page.Items[i]); err != nil {
-			slog.Warn("OneBridge native price unavailable", "model", page.Items[i].Model, "error", err.Error())
+		bands, hours, err := h.native.retail(ctx, group, model)
+		if err != nil {
+			slog.Warn("OneBridge native price unavailable", "model", model, "error", err.Error())
+			continue
+		}
+		out[model] = nativeOffer{group: group, bands: bands, hours: hours}
+	}
+	return out, nil
+}
+
+// publicCatalog is the published catalog with the prices an account pays.
+//
+// Claude Code and Codex are charged by the native gateway. A model it serves
+// costs what the billing engine charges on its retail group, so its hand-set
+// prices are replaced with the engine's: the same resolution a charge goes
+// through, read when the catalog is. A model it does not serve is not offered
+// to those two tools, whatever it was published with.
+//
+// WorkBuddy is on the prepaid path and pays the prices the operator set when
+// publishing the model. A model listed for WorkBuddy alone shows those. One
+// that the native path serves as well shows the engine's prices, so the
+// operator keeps the two alike when publishing.
+func (h *ClientBridgeHandler) publicCatalog(ctx context.Context) (clientbridge.Catalog[clientbridge.Price], error) {
+	page, err := h.store.PublicCatalog(ctx)
+	if err != nil || len(page.Items) == 0 {
+		return page, err
+	}
+	var models []string
+	for _, item := range page.Items {
+		if slices.ContainsFunc(item.Tools, nativeTool) {
+			models = append(models, item.Model)
 		}
 	}
+	served, err := h.served(ctx, models)
+	if err != nil {
+		return page, err
+	}
+	kept := page.Items[:0]
+	for _, item := range page.Items {
+		if offer, ok := served[item.Model]; ok {
+			offer.state(&item)
+		} else if item.Tools = slices.DeleteFunc(item.Tools, nativeTool); len(item.Tools) == 0 {
+			continue
+		}
+		kept = append(kept, item)
+	}
+	page.Items = kept
 	return page, nil
 }
 
-// price fills item with the retail prices of its model on its retail group. It
-// leaves item as it was when it returns an error.
-func (n *nativeBilling) price(ctx context.Context, group *service.Group, item *clientbridge.Price) error {
-	bands, hours, err := n.retail(ctx, group, item.Model)
+// offered returns the routes an account can use. Those of Claude Code and
+// Codex are kept for the models the native path serves, without the prepaid
+// prices they were published with: the path charges what the model catalog
+// states.
+func (h *ClientBridgeHandler) offered(ctx context.Context, routes []clientbridge.Route) ([]clientbridge.Route, error) {
+	var models []string
+	for _, route := range routes {
+		if nativeTool(route.Tool) {
+			models = append(models, route.Model)
+		}
+	}
+	served, err := h.served(ctx, models)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	first := bands[0]
+	kept := routes[:0]
+	for _, route := range routes {
+		if nativeTool(route.Tool) {
+			if _, ok := served[route.Model]; !ok {
+				continue
+			}
+			route.Bands = nil
+		}
+		kept = append(kept, route)
+	}
+	return kept, nil
+}
+
+// state writes the offer's prices into item.
+func (o nativeOffer) state(item *clientbridge.Price) {
+	first := o.bands[0]
 	item.Input, item.Read, item.Output = &first.Input, &first.Read, &first.Output
-	item.Write, item.Writes = first.Writes[shortestWrite(group)], first.Writes
+	item.Write, item.Writes = first.Writes[shortestWrite(o.group)], first.Writes
 	item.Bands = nil
-	if len(bands) > 1 {
-		item.Bands = bands
+	if len(o.bands) > 1 {
+		item.Bands = o.bands
 	}
-	item.Hours = hours
-	return nil
+	item.Hours = o.hours
 }
 
 // retail is what a model costs on its retail group, as the public catalog

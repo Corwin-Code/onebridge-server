@@ -1776,14 +1776,10 @@ type OneBridgeConfig struct {
 	Enabled                bool                `mapstructure:"enabled"`
 	GatewayOrigin          string              `mapstructure:"gateway_origin"`
 	BindingReplayKey       string              `mapstructure:"binding_replay_key"`
-	// Prefixes of the anthropic-beta names that catalog routes do not send on
-	// to the supplier, because they select a price the catalog does not carry.
-	BlockedAnthropicBetas []string `mapstructure:"blocked_anthropic_betas"`
-	// NativeBilling lets device keys use the native gateway, which prices a
-	// request from the usage the supplier reports and charges the wallet after
-	// the response. It applies only to accounts in ob_native_accounts and to
-	// models in ob_native_routes; every other request keeps the prepaid path.
-	NativeBilling bool `mapstructure:"native_billing"`
+	// The device keys of Claude Code and Codex use the native gateway, which
+	// prices a request from the usage the supplier reports and charges the
+	// wallet after the response. The settings below are those of that path.
+	//
 	// NativeMinimumBalance is the balance in CNY (paid plus grant) below which
 	// a request on the native path is refused.
 	NativeMinimumBalance float64 `mapstructure:"native_minimum_balance"`
@@ -2274,12 +2270,10 @@ func setDefaults() {
 	viper.SetDefault("onebridge.enabled", false)
 	viper.SetDefault("onebridge.breaker_failures", 3)
 	viper.SetDefault("onebridge.breaker_cooldown_seconds", 60)
-	viper.SetDefault("onebridge.blocked_anthropic_betas", []string{"context-1m-", "fast-mode-"})
 	viper.SetDefault("onebridge.relay_enabled", false)
 	viper.SetDefault("onebridge.relay_keys", []OneBridgeRelayKey{})
 	viper.SetDefault("onebridge.gateway_origin", "")
 	viper.SetDefault("onebridge.binding_replay_key", "")
-	viper.SetDefault("onebridge.native_billing", false)
 	viper.SetDefault("onebridge.native_minimum_balance", 1.0)
 	viper.SetDefault("onebridge.native_concurrency", 10)
 	viper.SetDefault("onebridge.native_unpaid_concurrency", 2)
@@ -3290,22 +3284,25 @@ func (c *Config) Validate() error {
 	if c.Billing.MinimumBalanceReserve < 0 {
 		return fmt.Errorf("billing.minimum_balance_reserve must be non-negative")
 	}
+	// The device keys of Claude Code and Codex are served by the native gateway
+	// wherever OneBridge is on, so what that path needs is checked with it.
+	//
 	// A minimum of zero would admit an account whose wallet is empty, and a
 	// concurrency of zero means no limit to the native gateway.
-	if c.OneBridge.NativeBilling && (!(c.OneBridge.NativeMinimumBalance > 0) || c.OneBridge.NativeMinimumBalance > 1_000_000 || c.OneBridge.NativeConcurrency < 1) {
+	if c.OneBridge.Enabled && (!(c.OneBridge.NativeMinimumBalance > 0) || c.OneBridge.NativeMinimumBalance > 1_000_000 || c.OneBridge.NativeConcurrency < 1) {
 		return fmt.Errorf("onebridge.native_minimum_balance must be positive and onebridge.native_concurrency at least 1")
 	}
 	// Zero means no limit to the native gateway here too, and an account that
 	// has never paid is not to run more at once than one that has.
-	if c.OneBridge.NativeBilling && (c.OneBridge.NativeUnpaidConcurrency < 1 || c.OneBridge.NativeUnpaidConcurrency > c.OneBridge.NativeConcurrency) {
+	if c.OneBridge.Enabled && (c.OneBridge.NativeUnpaidConcurrency < 1 || c.OneBridge.NativeUnpaidConcurrency > c.OneBridge.NativeConcurrency) {
 		return fmt.Errorf("onebridge.native_unpaid_concurrency must be between 1 and onebridge.native_concurrency")
 	}
 	// Zero would leave an account that never paid without a limit, and a limit
 	// of a few tokens ends every reply before it says anything.
-	if c.OneBridge.NativeBilling && c.OneBridge.NativeUnpaidOutputTokens < 1024 {
+	if c.OneBridge.Enabled && c.OneBridge.NativeUnpaidOutputTokens < 1024 {
 		return fmt.Errorf("onebridge.native_unpaid_output_tokens must be at least 1024")
 	}
-	if c.OneBridge.NativeBilling {
+	if c.OneBridge.Enabled {
 		if err := c.OneBridge.NativeGate.validate(); err != nil {
 			return err
 		}
@@ -3313,18 +3310,18 @@ func (c *Config) Validate() error {
 	// The native path charges after the response, from a usage record task.
 	// Any policy but sync discards tasks when the queue is full, and a
 	// discarded task is a request nobody paid for.
-	if c.OneBridge.NativeBilling && !strings.EqualFold(strings.TrimSpace(c.Gateway.UsageRecord.OverflowPolicy), UsageRecordOverflowPolicySync) {
-		return fmt.Errorf("onebridge.native_billing requires gateway.usage_record.overflow_policy to be %s", UsageRecordOverflowPolicySync)
+	if c.OneBridge.Enabled && !strings.EqualFold(strings.TrimSpace(c.Gateway.UsageRecord.OverflowPolicy), UsageRecordOverflowPolicySync) {
+		return fmt.Errorf("onebridge.enabled requires gateway.usage_record.overflow_policy to be %s", UsageRecordOverflowPolicySync)
 	}
 	// Simple mode skips billing altogether, and the native path has no other
 	// way to charge.
-	if c.OneBridge.NativeBilling && NormalizeRunMode(c.RunMode) == RunModeSimple {
-		return fmt.Errorf("onebridge.native_billing requires run_mode to be %s", RunModeStandard)
+	if c.OneBridge.Enabled && NormalizeRunMode(c.RunMode) == RunModeSimple {
+		return fmt.Errorf("onebridge.enabled requires run_mode to be %s", RunModeStandard)
 	}
 	// With several requests in flight, the reservation is all that keeps their
 	// sum within the balance.
-	if c.OneBridge.NativeBilling && !c.Billing.InflightReservation.Enabled {
-		return fmt.Errorf("onebridge.native_billing requires billing.inflight_reservation.enabled")
+	if c.OneBridge.Enabled && !c.Billing.InflightReservation.Enabled {
+		return fmt.Errorf("onebridge.enabled requires billing.inflight_reservation.enabled")
 	}
 	if c.Billing.InflightReservation.TTLSeconds < 0 || c.Billing.InflightReservation.DefaultMaxTokens < 0 ||
 		c.Billing.InflightReservation.MaxOutputTokens < 0 || c.Billing.InflightReservation.MaxInputTokens < 0 ||

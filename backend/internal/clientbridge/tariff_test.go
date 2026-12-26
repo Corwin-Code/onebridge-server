@@ -14,18 +14,18 @@ func TestRetailTariff(t *testing.T) {
 		}
 	}
 	p := OutputPolicy{Maximum: 32000, MinimumToolCap: 2048, Supports2048: true}
-	cap, h, e := rate.Choose(0, 3072, 0, 100000000, p, true, true)
+	cap, h, e := rate.Choose(0, 3072, 100000000, p, true, true)
 	if cap != 3072 || h <= 0 || e != nil {
 		t.Fatal(cap, h, e)
 	}
-	cap, _, e = rate.Choose(0, 0, 0, 7000000, p, true, true)
+	cap, _, e = rate.Choose(0, 0, 7000000, p, true, true)
 	if cap != 2048 || e != nil {
 		t.Fatal(cap, e)
 	}
-	if _, _, e = rate.Choose(0, 256, 1024, 300000000, p, true, true); e == nil {
-		t.Fatal("thinking budget clipped")
+	if _, _, e = rate.Choose(0, 256, 300000000, p, true, true); e == nil {
+		t.Fatal("tool floor clipped")
 	}
-	if _, _, e = rate.Choose(500000, 4096, 0, 300000000, p, true, true); e == nil {
+	if _, _, e = rate.Choose(500000, 4096, 300000000, p, true, true); e == nil {
 		t.Fatal("unfunded input")
 	}
 	c, s, e := rate.Actual(Tokens{Uncached: 4, Read: 3, Output: 2, Writes: map[string]int64{"5m": 1}})

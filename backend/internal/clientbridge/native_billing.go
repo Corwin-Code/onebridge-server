@@ -44,18 +44,20 @@ type NativeLimits struct {
 	Gate *Gate
 }
 
-// AdmitNative decides whether the native gateway serves a device key request.
-// It returns nil when the request stays on the prepaid path: the account is not
-// enrolled, the model has no native route, or the binding has a private route
-// for the model. An account below the minimum is refused.
+// AdmitNative admits a device key request of Claude Code or Codex to the
+// native gateway, which serves every account of those two tools. A model that
+// is not listed for the path is refused: there is no other path to serve it.
+//
+// It returns nil for a request the prepaid path keeps: one of another tool, and
+// one of a binding that has a private route for the model. An account below
+// the minimum is refused.
 //
 // The body is checked by the gate, which refuses what the gateway cannot
-// charge for and lets the rest through. The prepaid path keeps its own rules:
-// it accepts only the fields it can price from the size of the request.
+// charge for and lets the rest through.
 //
-// An account marked ungated is an internal one that tries features before the
-// gateway charges for them. The gate refuses it nothing, and what the gate
-// would have said is kept with the request.
+// An account marked ungated in ob_native_accounts is an internal one that
+// tries features before the gateway charges for them. The gate refuses it
+// nothing, and what the gate would have said is kept with the request.
 //
 // A paying account keeps the output limit its client asked for. On the
 // messages protocol an account that has never paid gets UnpaidOutput at most,
@@ -68,12 +70,6 @@ func (s *Store) AdmitNative(ctx context.Context, d DeviceIdentity, protocol stri
 		return nil, errors.New("clientbridge: the native path has no gate")
 	}
 	out := &NativeAdmission{}
-	if e := s.db.QueryRowContext(ctx, `SELECT ungated FROM ob_native_accounts WHERE user_id=$1`, d.User).Scan(&out.Ungated); e != nil {
-		if errors.Is(e, sql.ErrNoRows) {
-			return nil, nil
-		}
-		return nil, e
-	}
 	obj, e := decodeObject(raw)
 	if e != nil {
 		return nil, e
@@ -86,28 +82,40 @@ func (s *Store) AdmitNative(ctx context.Context, d DeviceIdentity, protocol stri
 		return nil, fault(422, "invalid_request")
 	}
 	var paid, grant int64
-	var key sql.NullInt64
+	var group, key sql.NullInt64
+	var private bool
 	// The catalog says which tools a model is offered to. Its protocol column
 	// is a label for display and names both protocols for a model offered to
 	// both tools, so it decides nothing here.
 	//
 	// A private route belongs to one binding and keeps its own budget, so a
 	// binding that has one for this model is left on the prepaid path.
-	e = s.db.QueryRowContext(ctx, `SELECT n.group_id,w.available_paid,w.available_grant,b.api_key_id,
+	e = s.db.QueryRowContext(ctx, `SELECT
+      EXISTS(SELECT 1 FROM ob_tariff_versions t JOIN ob_effective_routes r ON r.tariff_version=t.version
+        WHERE t.model=$2 AND t.protocol=$3 AND t.tool=$4 AND r.enabled AND t.effective_at<=now() AND t.rules->>'pilot_binding'=b.id::text),
+      (SELECT n.group_id FROM ob_native_routes n JOIN public_pricing_catalog c ON c.model_id=n.model_id AND c.status='published'
+        JOIN groups g ON g.id=n.group_id
+        WHERE n.model_id=$2 AND $4=ANY(c.tools) AND g.status='active' AND g.deleted_at IS NULL AND g.subscription_type='standard'),
+      COALESCE((SELECT a.ungated FROM ob_native_accounts a WHERE a.user_id=$1),false),
+      COALESCE(w.available_paid,0),COALESCE(w.available_grant,0),b.api_key_id,
       (SELECT COALESCE(sum(o.amount_fen),0) FROM ob_topup_orders o WHERE o.user_id=$1 AND o.state IN ('credited','partially_refunded','refunded'))
       > (SELECT COALESCE(sum(f.amount_fen),0) FROM ob_refunds f JOIN ob_topup_orders o ON o.id=f.order_id WHERE o.user_id=$1 AND f.state<>'failed')
-      FROM ob_native_routes n JOIN public_pricing_catalog c ON c.model_id=n.model_id AND c.status='published'
-      JOIN groups g ON g.id=n.group_id JOIN ob_wallets w ON w.user_id=$1 JOIN ob_device_bindings b ON b.id=$5 AND b.user_id=$1
-      WHERE n.model_id=$2 AND $4=ANY(c.tools) AND g.status='active' AND g.deleted_at IS NULL AND g.subscription_type='standard'
-      AND NOT EXISTS(SELECT 1 FROM ob_tariff_versions t JOIN ob_effective_routes r ON r.tariff_version=t.version
-        WHERE t.model=$2 AND t.protocol=$3 AND t.tool=$4 AND r.enabled AND t.effective_at<=now() AND t.rules->>'pilot_binding'=b.id::text)`,
-		d.User, out.Model, protocol, d.Tool, d.ID).Scan(&out.GroupID, &paid, &grant, &key, &out.Paying)
+      FROM ob_device_bindings b LEFT JOIN ob_wallets w ON w.user_id=b.user_id WHERE b.id=$5 AND b.user_id=$1`,
+		d.User, out.Model, protocol, d.Tool, d.ID).Scan(&private, &group, &out.Ungated, &paid, &grant, &key, &out.Paying)
 	if errors.Is(e, sql.ErrNoRows) {
-		return nil, nil
+		return nil, fault(403, "invalid_device_key")
 	}
 	if e != nil {
 		return nil, e
 	}
+	if private {
+		return nil, nil
+	}
+	// A model without a usable route here would have nowhere else to go.
+	if !group.Valid {
+		return nil, fault(503, "route_unavailable")
+	}
+	out.GroupID = group.Int64
 	// From here the request is the native gateway's to serve, and the gate
 	// applies. A request that stays on the prepaid path is judged by the rules
 	// of that path alone.

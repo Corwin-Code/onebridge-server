@@ -180,7 +180,7 @@ type OutputPolicy struct {
 	Supports2048   bool  `json:"supports_2048"`
 }
 
-func (t Tariff) Choose(input, requested, thinking, available int64, permitted OutputPolicy, low, tools bool) (cap, hold int64, err error) {
+func (t Tariff) Choose(input, requested, available int64, permitted OutputPolicy, low, tools bool) (cap, hold int64, err error) {
 	if input < 0 || available < 0 || requested < 0 || permitted.Maximum <= 0 || permitted.MinimumToolCap < 0 {
 		return 0, 0, fault(503, "route_budget_unverified")
 	}
@@ -192,17 +192,11 @@ func (t Tariff) Choose(input, requested, thinking, available int64, permitted Ou
 		ceiling = min(ceiling, int64(4096))
 	}
 	floor := int64(1)
-	if tools || thinking > 0 {
+	if tools {
 		floor = max(permitted.MinimumToolCap, int64(2048))
 		if !permitted.Supports2048 {
 			floor = max(floor, int64(4096))
 		}
-	}
-	if thinking > 0 {
-		if thinking < 1024 || thinking > math.MaxInt64-256 {
-			return 0, 0, fault(422, "unsupported_budget_profile")
-		}
-		floor = max(floor, thinking+256)
 	}
 	if ceiling < floor {
 		return 0, 0, fault(422, "unsupported_budget_profile")

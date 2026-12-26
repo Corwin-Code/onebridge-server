@@ -55,8 +55,11 @@ type PricePeriod struct {
 }
 
 // NativeRoutes maps each model listed for the native path to its retail group.
+// A route to a group that admission would turn down is left out, so a reader
+// sees the routes a request can take.
 func (s *Store) NativeRoutes(ctx context.Context) (map[string]int64, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT model_id,group_id FROM ob_native_routes`)
+	rows, err := s.db.QueryContext(ctx, `SELECT n.model_id,n.group_id FROM ob_native_routes n JOIN groups g ON g.id=n.group_id
+ WHERE g.status='active' AND g.deleted_at IS NULL AND g.subscription_type='standard'`)
 	if err != nil {
 		return nil, err
 	}

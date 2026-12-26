@@ -24,7 +24,9 @@ const (
 )
 
 // nativeFixture lists two models for the native path, one per protocol, each
-// with its own retail group, and enrolls the given accounts.
+// with its own retail group. The given accounts get a row in
+// ob_native_accounts, which says nothing until it marks the account ungated:
+// the path serves every account.
 func nativeFixture(t *testing.T, s *Store, users ...int64) {
 	t.Helper()
 	_, err := s.db.Exec(`INSERT INTO groups(id,platform) VALUES (901,'anthropic'),(902,'openai');
@@ -90,23 +92,44 @@ func TestNativeAdmissionRouting(t *testing.T) {
 		require.EqualValues(t, 901, both.GroupID)
 	}
 
+	// An account needs no row in ob_native_accounts to be served.
+	other, err := s.AdmitNative(ctx, identity(2, outsider), "messages", []byte(nativeClaude), limits)
+	require.NoError(t, err)
+	require.NotNil(t, other)
+	require.EqualValues(t, 901, other.GroupID)
+	require.False(t, other.Ungated)
+	_, err = s.AdmitNative(ctx, identity(2, outsider), "messages", []byte(`{not json`), limits)
+	wantFault(t, err, "invalid_request")
+
+	// The prepaid path keeps what is not a request of the two tools on their
+	// own protocols.
 	stays := func(name string, d DeviceIdentity, protocol, body string) {
 		t.Helper()
 		got, err := s.AdmitNative(ctx, d, protocol, []byte(body), limits)
 		require.NoError(t, err, name)
 		require.Nil(t, got, name)
 	}
-	stays("account not enrolled", identity(2, outsider), "messages", nativeClaude)
-	stays("model without a native route", identity(1, claude), "messages", `{"model":"prepaid-only","messages":[],"max_tokens":8}`)
-	stays("model not listed", identity(1, claude), "messages", `{"model":"unknown","messages":[],"max_tokens":8}`)
-	stays("model of the other protocol", identity(1, claude), "messages", `{"model":"native-gpt","messages":[],"max_tokens":8}`)
 	stays("tool on the wrong protocol", identity(1, claude), "responses", nativeGPT)
 	stays("workbuddy", DeviceIdentity{User: 1, ID: codex.ID, Tool: "workbuddy"}, "responses", nativeGPT)
-	// An account that is not enrolled is not even parsed here.
-	stays("unparsed for others", identity(2, outsider), "messages", `{not json`)
 
-	// Each condition alone takes the request off the native path, and
-	// restoring it brings the request back.
+	// A model the path does not list has nowhere else to go. It is refused,
+	// and the hand-set prices of its catalog entry serve nobody.
+	unlisted := func(name string, d DeviceIdentity, protocol, body string) {
+		t.Helper()
+		got, err := s.AdmitNative(ctx, d, protocol, []byte(body), limits)
+		require.Nil(t, got, name)
+		var f *Fault
+		require.ErrorAs(t, err, &f, name)
+		require.Equal(t, 503, f.Status, name)
+		require.Equal(t, "route_unavailable", f.Reason, name)
+	}
+	unlisted("model without a native route", identity(1, claude), "messages", `{"model":"prepaid-only","messages":[],"max_tokens":8}`)
+	unlisted("model not in the catalog", identity(1, claude), "messages", `{"model":"unknown","messages":[],"max_tokens":8}`)
+	unlisted("model of the other tool", identity(1, claude), "messages", `{"model":"native-gpt","messages":[],"max_tokens":8}`)
+	unlisted("model of the other tool", identity(1, codex), "responses", `{"model":"native-claude","input":"hi"}`)
+
+	// Each condition alone takes the model off the path, and restoring it
+	// brings the model back.
 	for _, tc := range []struct{ name, change, restore string }{
 		{"unpublished", `UPDATE public_pricing_catalog SET is_public=false WHERE model_id='native-claude'`, `UPDATE public_pricing_catalog SET is_public=true WHERE model_id='native-claude'`},
 		{"retired", `UPDATE public_pricing_catalog SET deleted_at=now() WHERE model_id='native-claude'`, `UPDATE public_pricing_catalog SET deleted_at=NULL WHERE model_id='native-claude'`},
@@ -115,11 +138,10 @@ func TestNativeAdmissionRouting(t *testing.T) {
 		{"group deleted", `UPDATE groups SET deleted_at=now() WHERE id=901`, `UPDATE groups SET deleted_at=NULL WHERE id=901`},
 		{"subscription group", `UPDATE groups SET subscription_type='subscription' WHERE id=901`, `UPDATE groups SET subscription_type='standard' WHERE id=901`},
 		{"route removed", `DELETE FROM ob_native_routes WHERE model_id='native-claude'`, `INSERT INTO ob_native_routes(model_id,group_id) VALUES ('native-claude',901)`},
-		{"account removed", `DELETE FROM ob_native_accounts WHERE user_id=1`, `INSERT INTO ob_native_accounts(user_id) VALUES (1)`},
 	} {
 		_, err = s.db.Exec(tc.change)
 		require.NoError(t, err, tc.name)
-		stays(tc.name, identity(1, claude), "messages", nativeClaude)
+		unlisted(tc.name, identity(1, claude), "messages", nativeClaude)
 		_, err = s.db.Exec(tc.restore)
 		require.NoError(t, err, tc.name)
 		back, err := s.AdmitNative(ctx, identity(1, claude), "messages", []byte(nativeClaude), limits)
@@ -127,6 +149,12 @@ func TestNativeAdmissionRouting(t *testing.T) {
 		require.NotNil(t, back, tc.name)
 		require.Equal(t, a.KeyID, back.KeyID, tc.name)
 	}
+
+	// A binding that is gone by now is not served.
+	_, err = s.AdmitNative(ctx, DeviceIdentity{User: 1, ID: uuid.NewString(), Tool: "claude_code"}, "messages", []byte(nativeClaude), limits)
+	wantFault(t, err, "invalid_device_key")
+	_, err = s.AdmitNative(ctx, DeviceIdentity{User: 2, ID: claude.ID, Tool: "claude_code"}, "messages", []byte(nativeClaude), limits)
+	wantFault(t, err, "invalid_device_key")
 }
 
 // The request is held to the rules of the prepaid path, with the same faults.
@@ -316,22 +344,23 @@ func TestNativeAdmissionAppliesItsOwnGate(t *testing.T) {
 		require.Equal(t, "unsupported_feature", f.Reason, tc.body)
 		require.Equal(t, tc.detail, f.Detail, tc.body)
 	}
-	// A request the native gateway would not serve anyway is not judged here.
-	// It stays on the prepaid path, under the rules of that path.
+	// A model the path does not list is refused for its route, whatever the
+	// request asks for besides.
 	for _, body := range []string{
 		`{"model":"prepaid-only","messages":[],"max_tokens":8,"tools":[{"type":"web_search_20250305","name":"web_search"}]}`,
 		`{"model":"prepaid-only","messages":[],"max_tokens":8,"mcp_servers":[]}`,
 	} {
 		got, err := s.AdmitNative(ctx, identity(1, claude), "messages", []byte(body), limits)
-		require.NoError(t, err, body)
 		require.Nil(t, got, body)
+		wantFault(t, err, "route_unavailable")
 	}
 	// Nothing was written for a refused request.
 	var keys int
 	require.NoError(t, s.db.QueryRow(`SELECT count(*) FROM ob_device_bindings WHERE api_key_id IS NOT NULL OR last_used_at IS NOT NULL`).Scan(&keys))
 	require.Zero(t, keys)
 
-	// These are served here and refused on the prepaid path.
+	// These are served here. The prepaid path, which Codex keeps on a private
+	// route, has no rule for them, and never serves Claude Code.
 	for _, tc := range []struct {
 		d              BoundDevice
 		protocol, body string
@@ -350,8 +379,12 @@ func TestNativeAdmissionAppliesItsOwnGate(t *testing.T) {
 		got, err := s.AdmitNative(ctx, identity(1, tc.d), tc.protocol, []byte(tc.body), limits)
 		require.NoError(t, err, tc.body)
 		require.NotNil(t, got, tc.body)
-		_, err = s.PrepareNative(ctx, identity(1, tc.d), tc.protocol, []byte(tc.body))
-		wantFault(t, err, "unsupported_budget_profile")
+		_, err = s.PrepareNative(ctx, identity(1, tc.d), []byte(tc.body))
+		if tc.d.Tool == "codex_cli" {
+			wantFault(t, err, "unsupported_budget_profile")
+		} else {
+			wantFault(t, err, "wrong_device_tool")
+		}
 	}
 
 	// What the two tools send by default is served as it comes, apart from
@@ -406,20 +439,16 @@ func TestNativeAdmissionCountsTokens(t *testing.T) {
 	_, err = s.AdmitNative(ctx, identity(1, claude), "messages", []byte(`{"messages":[]}`), counting)
 	wantFault(t, err, "invalid_model")
 
-	// It stays off the native path where a messages request would.
-	for _, tc := range []struct {
-		user int64
-		d    BoundDevice
-		body string
-	}{
-		{1, claude, `{"model":"prepaid-only","messages":[]}`},
-		{1, codex, `{"model":"native-both","messages":[]}`},
-		{2, testDevice(t, s, 2, "claude_code"), `{"model":"native-claude","messages":[]}`},
-	} {
-		got, err = s.AdmitNative(ctx, identity(tc.user, tc.d), "messages", []byte(tc.body), counting)
-		require.NoError(t, err, tc.body)
-		require.Nil(t, got, tc.body)
-	}
+	// It is admitted where a messages request would be: for any account, on
+	// a model the path lists, and from Claude Code alone.
+	got, err = s.AdmitNative(ctx, identity(2, testDevice(t, s, 2, "claude_code")), "messages", []byte(`{"model":"native-claude","messages":[]}`), counting)
+	require.NoError(t, err)
+	require.NotNil(t, got)
+	_, err = s.AdmitNative(ctx, identity(1, claude), "messages", []byte(`{"model":"prepaid-only","messages":[]}`), counting)
+	wantFault(t, err, "route_unavailable")
+	got, err = s.AdmitNative(ctx, identity(1, codex), "messages", []byte(`{"model":"native-both","messages":[]}`), counting)
+	require.NoError(t, err)
+	require.Nil(t, got)
 
 	// An account that cannot start a request cannot count one.
 	_, err = s.db.Exec(`INSERT INTO ob_wallet_entries(user_id,operation_id,kind,available_grant_delta) VALUES (1,'usage:1:most','usage',$1)`, -4*UnitsPerYuan-1)
@@ -714,7 +743,7 @@ func TestNativeAdmissionLeavesPrivateRoutes(t *testing.T) {
 	require.NoError(t, ArmPilot(ctx, s.db, budget))
 	_, err := s.db.Exec(`INSERT INTO groups(id,platform) VALUES (902,'openai') ON CONFLICT DO NOTHING;
  UPDATE public_pricing_catalog SET tools=array_append(tools,'codex_cli') WHERE model_id='sample-1' AND NOT 'codex_cli'=ANY(tools);
- INSERT INTO ob_native_routes(model_id,group_id) VALUES ('sample-1',902); INSERT INTO ob_native_accounts(user_id) VALUES (1)`)
+ INSERT INTO ob_native_routes(model_id,group_id) VALUES ('sample-1',902)`)
 	require.NoError(t, err)
 	body := []byte(`{"model":"sample-1","input":"hello","max_output_tokens":64}`)
 
@@ -733,6 +762,14 @@ func TestNativeAdmissionLeavesPrivateRoutes(t *testing.T) {
 	require.NotNil(t, native)
 	require.EqualValues(t, 902, native.GroupID)
 	require.False(t, gjson.GetBytes(native.Body, "store").Bool())
+
+	// A private route that has been stopped is no route. Its binding is served
+	// like any other from then on.
+	require.NoError(t, DisablePrivateRoute(ctx, s.db, budget.Lanes[0].Base))
+	stopped, err := s.AdmitNative(ctx, DeviceIdentity{User: codex.User, ID: codex.Binding, Tool: codex.Tool}, "responses", body, limits)
+	require.NoError(t, err)
+	require.NotNil(t, stopped)
+	require.EqualValues(t, 902, stopped.GroupID)
 }
 
 // A prepaid request that settles above its hold takes the rest from what is

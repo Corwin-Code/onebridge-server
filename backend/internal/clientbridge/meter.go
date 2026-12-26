@@ -31,11 +31,9 @@ type wireUsage struct {
 }
 type meterObject struct {
 	Object     string     `json:"object"`
-	Type       string     `json:"type"`
 	ID         string     `json:"id"`
 	Model      string     `json:"model"`
 	Status     string     `json:"status"`
-	Stop       string     `json:"stop_reason"`
 	Usage      *wireUsage `json:"usage"`
 	Incomplete *struct {
 		Reason string `json:"reason"`
@@ -43,19 +41,22 @@ type meterObject struct {
 }
 type wireEvent struct {
 	Type     string          `json:"type"`
-	Message  *meterObject    `json:"message"`
 	Response *meterObject    `json:"response"`
-	Usage    *wireUsage      `json:"usage"`
 	Delta    json.RawMessage `json:"delta"`
 }
+
+// Meter reads the usage of a prepaid request from what the supplier answers:
+// a Responses object or stream, or a Chat Completions one on a direct route.
 type Meter struct {
-	request           NativeRequest
-	start             time.Time
-	ref               string
-	usage             wireUsage
-	terminal, stopped bool
-	queued            bool
-	ttft              *int64
+	request  NativeRequest
+	start    time.Time
+	ref      string
+	usage    wireUsage
+	terminal bool
+	// stopped is set by a Chat Completions answer once its choice has ended.
+	stopped bool
+	queued  bool
+	ttft    *int64
 }
 
 func NewMeter(r NativeRequest, start time.Time) *Meter { return &Meter{request: r, start: start} }
@@ -76,7 +77,7 @@ func (m *Meter) PublicPayload(raw []byte) ([]byte, error) {
 	if m.request.PublicModel == "" || m.request.PublicModel == m.request.Model {
 		return raw, nil
 	}
-	for _, path := range []string{"model", "message.model", "response.model"} {
+	for _, path := range []string{"model", "response.model"} {
 		if gjson.GetBytes(raw, path).String() != m.request.Model {
 			continue
 		}
@@ -117,7 +118,7 @@ func (m *Meter) JSON(data []byte) error {
 	if json.Unmarshal(data, &o) != nil || !m.object(&o) {
 		return errors.New("invalid native response")
 	}
-	m.terminal = (m.request.Protocol == "messages" && o.Type == "message" && o.Stop != "") || (m.request.Protocol == "responses" && o.Object == "response" && (o.Status == "completed" || o.Status == "incomplete"))
+	m.terminal = o.Object == "response" && (o.Status == "completed" || o.Status == "incomplete")
 	return nil
 }
 func (m *Meter) Event(raw []byte) error {
@@ -148,36 +149,14 @@ func (m *Meter) Event(raw []byte) error {
 	switch e.Type {
 	case "error", "response.failed":
 		return errors.New("upstream stream error")
-	case "message_start":
-		if m.request.Protocol != "messages" || !m.object(e.Message) {
-			return errors.New("invalid message start")
-		}
-		m.usage.Output = nil
-	case "content_block_delta":
-		var d struct{ Type, Text string }
-		if json.Unmarshal(e.Delta, &d) == nil && d.Type == "text_delta" {
-			visible = d.Text
-		}
-	case "message_delta":
-		var d struct {
-			Stop string `json:"stop_reason"`
-		}
-		if json.Unmarshal(e.Delta, &d) == nil && d.Stop != "" {
-			m.stopped = true
-		}
-		if e.Usage != nil && e.Usage.Output != nil {
-			m.usage.Output = e.Usage.Output
-		}
-	case "message_stop":
-		m.terminal = m.request.Protocol == "messages" && m.ref != "" && m.stopped
 	case "response.created":
-		if m.request.Protocol != "responses" || !m.object(e.Response) {
+		if !m.object(e.Response) {
 			return errors.New("invalid response start")
 		}
 	case "response.output_text.delta":
 		_ = json.Unmarshal(e.Delta, &visible)
 	case "response.completed", "response.incomplete":
-		if m.request.Protocol != "responses" || e.Response == nil || e.Response.Object != "response" || e.Response.Usage == nil || !m.object(e.Response) || "response."+e.Response.Status != e.Type {
+		if e.Response == nil || e.Response.Object != "response" || e.Response.Usage == nil || !m.object(e.Response) || "response."+e.Response.Status != e.Type {
 			return errors.New("invalid response terminal")
 		}
 		m.terminal = true
@@ -208,20 +187,13 @@ func (m *Meter) Receipt() (*Receipt, error) {
 		if write > 0 {
 			n.Writes["5m"] = write
 		} // Same published write price for both TTLs.
-		if m.request.Protocol == "responses" {
-			if read > n.Uncached || write > n.Uncached-read {
-				return nil, missing
-			}
-			n.Uncached -= read + write
-			observed.Input = u.Input
-		} else {
-			if n.Uncached > math.MaxInt64-read || n.Uncached+read > math.MaxInt64-write {
-				return nil, missing
-			}
-			total := n.Uncached + read + write
-			observed.Input = &total
+		// Responses usage counts cache reads and writes inside the input.
+		if read > n.Uncached || write > n.Uncached-read {
+			return nil, missing
 		}
-	} else if m.request.Protocol == "responses" {
+		n.Uncached -= read + write
+		observed.Input = u.Input
+	} else {
 		// The private Responses contract has no independent cache-write
 		// tariff. Never silently count an explicit write as a zero.
 		nonzero := func(n *int64) bool { return n != nil && *n != 0 }
@@ -244,44 +216,6 @@ func (m *Meter) Receipt() (*Receipt, error) {
 		n.Read = *observed.CacheRead
 		n.Uncached -= n.Read
 		observed.Input = u.Input
-	} else {
-		observed.CacheRead = u.Read
-		observed.CacheCreation = u.Creation
-		if m.request.Rules.NoCache {
-			if observed.CacheRead == nil {
-				observed.CacheRead = &zero
-			}
-			if observed.CacheCreation == nil {
-				observed.CacheCreation = &zero
-			}
-		}
-		if observed.CacheRead == nil || observed.CacheCreation == nil || *observed.CacheRead < 0 || *observed.CacheCreation < 0 {
-			return nil, missing
-		}
-		n.Read = *observed.CacheRead
-		creation := *observed.CacheCreation
-		if creation > 0 {
-			if u.Writes == nil {
-				return nil, missing
-			}
-			short, long := int64(0), int64(0)
-			if u.Writes.Short != nil {
-				short = *u.Writes.Short
-			}
-			if u.Writes.Long != nil {
-				long = *u.Writes.Long
-			}
-			if short < 0 || long < 0 || short > creation || long != creation-short {
-				return nil, missing
-			}
-			n.Writes["5m"] = short
-			n.Writes["1h"] = long
-		}
-		if n.Uncached > math.MaxInt64-n.Read || n.Uncached+n.Read > math.MaxInt64-creation {
-			return nil, missing
-		}
-		total := n.Uncached + n.Read + creation
-		observed.Input = &total
 	}
 	amount, saved, e := m.request.Tariff.Actual(n)
 	if e != nil {

@@ -91,8 +91,13 @@ func managedQueryAllowed(protocol, raw string) bool {
 	return raw == "" || (protocol == "messages" && raw == "beta=true")
 }
 
-// Managed devices take the native API-key path only. Legacy OAuth transforms,
-// protocol conversion and rejected-field retries are never run on a prepaid send.
+// ManagedGateway serves a request that carries a device key. Claude Code and
+// Codex are handed to the native gateway, which charges the wallet after the
+// response. WorkBuddy, and Codex on a private route of its binding, are served
+// here on the prepaid path: a hold before the send, settled from the receipt.
+//
+// Legacy OAuth transforms, protocol conversion and rejected-field retries are
+// never run on a prepaid send.
 func (h *ClientBridgeHandler) ManagedGateway(c *gin.Context) {
 	key, managed := deviceCredential(c)
 	if !managed {
@@ -146,7 +151,9 @@ func (h *ClientBridgeHandler) ManagedGateway(c *gin.Context) {
 			identity.Tool = "codex_cli"
 		}
 	}
-	if chat != (identity.Tool == "workbuddy") {
+	// Each tool speaks one protocol: WorkBuddy the chat one, Claude Code
+	// messages, Codex responses.
+	if chat != (identity.Tool == "workbuddy") || (protocol == "messages") != (identity.Tool == "claude_code") {
 		bridgeNativeError(c, &clientbridge.Fault{Status: 403, Reason: "wrong_device_tool"})
 		return
 	}
@@ -168,7 +175,9 @@ func (h *ClientBridgeHandler) ManagedGateway(c *gin.Context) {
 		}
 		return
 	}
-	if counting || compacting {
+	// What is left is prepaid. That path has no price for counting or for a
+	// compaction, and no longer speaks the messages protocol.
+	if protocol != "responses" || counting || compacting {
 		bridgeNativeError(c, &clientbridge.Fault{Status: 422, Reason: "unsupported_budget_profile"})
 		return
 	}
@@ -181,7 +190,7 @@ func (h *ClientBridgeHandler) ManagedGateway(c *gin.Context) {
 			stream.IncludeUsage = prepared.IncludeUsage
 		}
 	} else {
-		prepared, err = h.store.PrepareNative(ctx, identity, protocol, raw)
+		prepared, err = h.store.PrepareNative(ctx, identity, raw)
 	}
 	if err != nil {
 		bridgeNativeError(c, err)
@@ -223,7 +232,7 @@ func (h *ClientBridgeHandler) ManagedGateway(c *gin.Context) {
 			}}
 		}
 	} else {
-		selection, err = h.selectAccount(ctx, protocol, &prepared.GroupID, session, prepared.Model, identity.User)
+		selection, err = h.selectAccount(ctx, &prepared.GroupID, session, prepared.Model)
 	}
 	if selection != nil && selection.ReleaseFunc != nil {
 		defer selection.ReleaseFunc()
@@ -258,41 +267,7 @@ func (h *ClientBridgeHandler) ManagedGateway(c *gin.Context) {
 	} else {
 		req.Header.Set("Accept", "application/json")
 	}
-	if protocol == "messages" {
-		version := c.GetHeader("anthropic-version")
-		if version != "2023-06-01" {
-			bridgeNativeError(c, &clientbridge.Fault{Status: 422, Reason: "unsupported_version"})
-			return
-		}
-		for _, name := range strings.Split(c.GetHeader("anthropic-beta"), ",") {
-			name = strings.TrimSpace(name)
-			if name == "" {
-				continue
-			}
-			found := false
-			for _, allowed := range prepared.Rules.AllowedBetas {
-				if name == allowed {
-					found = true
-					break
-				}
-			}
-			if !found {
-				bridgeNativeError(c, &clientbridge.Fault{Status: 422, Reason: "unsupported_budget_profile"})
-				return
-			}
-		}
-		req.Header.Set("anthropic-version", version)
-		if beta := c.GetHeader("anthropic-beta"); beta != "" {
-			req.Header.Set("anthropic-beta", beta)
-		}
-		if prepared.Rules.Bearer {
-			req.Header.Set("Authorization", "Bearer "+account.GetCredential("api_key"))
-		} else {
-			req.Header.Set("x-api-key", account.GetCredential("api_key"))
-		}
-	} else {
-		req.Header.Set("Authorization", "Bearer "+account.GetCredential("api_key"))
-	}
+	req.Header.Set("Authorization", "Bearer "+account.GetCredential("api_key"))
 	if sessionSeed != "" {
 		req.Header.Set("session_id", session)
 	}
@@ -304,20 +279,15 @@ func (h *ClientBridgeHandler) ManagedGateway(c *gin.Context) {
 		return
 	}
 	var limits struct {
-		Messages  int64 `json:"max_tokens"`
-		Responses int64 `json:"max_output_tokens"`
+		Output int64 `json:"max_output_tokens"`
 	}
 	if json.Unmarshal(actual, &limits) != nil {
 		bridgeNativeError(c, errors.New("invalid final request"))
 		return
 	}
-	cap := limits.Messages
-	if protocol == "responses" {
-		cap = limits.Responses
-	}
 	finalHash := sha256.Sum256(actual)
 	req.Body = io.NopCloser(bytes.NewReader(actual))
-	if err = h.store.Dispatch(ctx, prepared.ID, finalHash[:], cap); err != nil {
+	if err = h.store.Dispatch(ctx, prepared.ID, finalHash[:], limits.Output); err != nil {
 		bridgeNativeError(c, err)
 		return
 	}

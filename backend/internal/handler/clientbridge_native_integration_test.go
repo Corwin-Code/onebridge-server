@@ -421,8 +421,8 @@ func TestManagedGatewayNativeCountTokens(t *testing.T) {
 	// if it were to be answered.
 	body := `{"model":"native-claude","max_tokens":128000,"tools":[{"type":"web_search_20250305","name":"web_search"}],"messages":[{"role":"user","content":"hi"}]}`
 
-	// No worst case is estimated, so neither the price of the model nor what
-	// the balance covers is asked about.
+	// No worst case is estimated, so what the balance covers is not asked
+	// about.
 	e.priced, e.ceiling = false, 1e9
 	status, _ := e.post(path, claude.Key, body)
 	require.Equal(t, http.StatusTeapot, status)
@@ -444,8 +444,12 @@ func TestManagedGatewayNativeCountTokens(t *testing.T) {
 	require.Equal(t, http.StatusTeapot, w.Code)
 	require.True(t, e.seen.native)
 
-	// Only the native gateway counts. A request it does not take is refused,
-	// in the shape Claude Code reads.
+	// Only the native gateway counts, and for every account. A request it
+	// does not take is refused, in the shape Claude Code reads.
+	status, _ = e.post(path, outsider.Key, body)
+	require.Equal(t, http.StatusTeapot, status)
+	require.True(t, e.seen.native)
+	require.EqualValues(t, 2, e.seen.key.UserID)
 	refused := func(credential, body string, status int, reason string) {
 		t.Helper()
 		got, why := e.post(path, credential, body)
@@ -455,9 +459,16 @@ func TestManagedGatewayNativeCountTokens(t *testing.T) {
 		require.Equal(t, "error", gjson.Get(e.reply, "type").String(), e.reply)
 		require.False(t, gjson.Get(e.reply, "error.code").Exists(), e.reply)
 	}
-	refused(outsider.Key, body, http.StatusUnprocessableEntity, "unsupported_budget_profile")
-	refused(codex.Key, body, http.StatusUnprocessableEntity, "unsupported_budget_profile")
-	refused(claude.Key, `{"model":"prepaid-only","messages":[]}`, http.StatusUnprocessableEntity, "unsupported_budget_profile")
+	refused(codex.Key, body, http.StatusForbidden, "wrong_device_tool")
+	refused(claude.Key, `{"model":"unlisted","messages":[]}`, http.StatusServiceUnavailable, "service_unavailable")
+	// Counting costs nothing, and a model the catalog cannot price is refused
+	// all the same: it is offered to nobody.
+	priced := e.h.native.prices
+	e.h.native.prices = func(context.Context, *service.Group, string) (*service.ContextPricingSchedule, float64, error) {
+		return nil, 0, service.ErrModelPricingUnavailable
+	}
+	refused(claude.Key, body, http.StatusServiceUnavailable, "service_unavailable")
+	e.h.native.prices = priced
 	refused(claude.Key, `{"model":"native-claude","model":"other","messages":[]}`, http.StatusUnprocessableEntity, "ambiguous_request")
 	native := e.h.native
 	e.h.native = nil
@@ -515,8 +526,12 @@ func TestManagedGatewayNativeCompact(t *testing.T) {
 	e.ceiling = 3.01
 	refused("/v1/responses/compact", codex.Key, body, http.StatusPaymentRequired, "insufficient_budget", "insufficient budget")
 	e.ceiling = 2.5
+	// Every account is served it.
+	status, _ := e.post("/v1/responses/compact", outsider.Key, body)
+	require.Equal(t, http.StatusTeapot, status)
+	require.True(t, e.seen.native)
+	require.EqualValues(t, 2, e.seen.key.UserID)
 	// The prepaid path has no price for it.
-	refused("/v1/responses/compact", outsider.Key, body, http.StatusUnprocessableEntity, "unsupported_budget_profile", "unsupported budget profile")
 	native := e.h.native
 	e.h.native = nil
 	refused("/v1/responses/compact", codex.Key, body, http.StatusUnprocessableEntity, "unsupported_budget_profile", "unsupported budget profile")
@@ -525,35 +540,46 @@ func TestManagedGatewayNativeCompact(t *testing.T) {
 	refused("/v1/responses/input_tokens", codex.Key, body, http.StatusUnprocessableEntity, "unsupported_budget_profile", "unsupported budget profile")
 }
 
-// What is not handed over keeps its old course: the prepaid path for device
-// keys, key authentication for everything else.
+// Every account is served. One that was never entered in ob_native_accounts is
+// handed over like any other, and nothing of Claude Code or Codex is left to
+// the prepaid path: a model the native path does not list is refused, with no
+// hold and no send.
+func TestManagedGatewayNativeServesEveryAccount(t *testing.T) {
+	e := newNativeEntry(t)
+	onebridgefixture.PublishFixture(t, e.db, "fixture")
+	var entered int
+	require.NoError(t, e.db.QueryRow(`SELECT count(*) FROM ob_native_accounts WHERE user_id=2`).Scan(&entered))
+	require.Zero(t, entered)
+	for tool, call := range map[string][2]string{
+		"claude_code": {"/v1/messages", nativeMessages},
+		"codex_cli":   {"/v1/responses", `{"model":"native-gpt","input":"hi"}`},
+	} {
+		d := e.device(2, tool)
+		status, _ := e.post(call[0], d.Key, call[1])
+		require.Equal(t, http.StatusTeapot, status, tool)
+		require.True(t, e.seen.reached, tool)
+		require.True(t, e.seen.native, tool)
+		require.EqualValues(t, 2, e.seen.key.UserID, tool)
+
+		// Published with a prepaid tariff of this very tool, and not listed for
+		// the native path: the tariff is a listing and holds no budget.
+		*e.seen = nativeHandOff{}
+		status, reason := e.post(call[0], d.Key, strings.Replace(call[1], `"model":"native-`+map[string]string{"claude_code": "claude", "codex_cli": "gpt"}[tool]+`"`, `"model":"fixture"`, 1))
+		require.Equal(t, http.StatusServiceUnavailable, status, tool)
+		require.Equal(t, "service_unavailable", reason, tool)
+		require.False(t, e.seen.reached, tool)
+	}
+	var held int
+	require.NoError(t, e.db.QueryRow(`SELECT count(*) FROM ob_reservations`).Scan(&held))
+	require.Zero(t, held)
+}
+
+// What is not a device key keeps its old course: key authentication.
 func TestManagedGatewayNativeLeavesOthers(t *testing.T) {
 	e := newNativeEntry(t)
-	enrolled, outsider := e.device(1, "claude_code"), e.device(2, "claude_code")
-
-	// Not enrolled: the prepaid path answers, and it has no route for the model.
-	status, reason := e.post("/v1/messages", outsider.Key, nativeMessages)
-	require.NotEqual(t, http.StatusTeapot, status)
-	require.NotEmpty(t, reason)
-	require.False(t, e.seen.reached)
-	require.Zero(t, e.groups)
-	prepaidStatus, prepaidReason := status, reason
-
-	// Switched off: an enrolled account gets exactly that answer too.
-	native := e.h.native
-	e.h.native = nil
-	status, reason = e.post("/v1/messages", enrolled.Key, nativeMessages)
-	require.Equal(t, prepaidStatus, status)
-	require.Equal(t, prepaidReason, reason)
-	require.False(t, e.seen.reached)
-	require.Zero(t, e.groups)
-	var keys int
-	require.NoError(t, e.db.QueryRow(`SELECT count(*) FROM api_keys`).Scan(&keys))
-	require.Zero(t, keys)
-	e.h.native = native
 
 	// Not a device key: passed on untouched for key authentication.
-	status, _ = e.post("/v1/messages", "sk-not-a-device-key", nativeMessages)
+	status, _ := e.post("/v1/messages", "sk-not-a-device-key", nativeMessages)
 	require.Equal(t, http.StatusTeapot, status)
 	require.True(t, e.seen.reached)
 	require.False(t, e.seen.native)
@@ -561,15 +587,16 @@ func TestManagedGatewayNativeLeavesOthers(t *testing.T) {
 	require.JSONEq(t, nativeMessages, e.seen.body)
 
 	// A bad device key is refused here and never reaches key authentication.
-	status, reason = e.post("/v1/messages", "ob_device_"+strings.Repeat("0", 64), nativeMessages)
+	status, reason := e.post("/v1/messages", "ob_device_"+strings.Repeat("0", 64), nativeMessages)
 	require.Equal(t, http.StatusForbidden, status)
 	require.Equal(t, "invalid_device_key", reason)
 	require.False(t, e.seen.reached)
 }
 
-func TestNewNativeBillingFollowsTheSwitch(t *testing.T) {
-	require.Nil(t, newNativeBilling(config.OneBridgeConfig{NativeMinimumBalance: 1, NativeConcurrency: 10}, nil, nil))
-	on := newNativeBilling(config.OneBridgeConfig{NativeBilling: true, NativeMinimumBalance: 1.5, NativeConcurrency: 7, NativeUnpaidConcurrency: 3, NativeUnpaidOutputTokens: 12000,
+// The path has no switch: it is built whenever the handler is, from the limits
+// of the configuration.
+func TestNewNativeBillingReadsTheConfiguration(t *testing.T) {
+	on := newNativeBilling(config.OneBridgeConfig{NativeMinimumBalance: 1.5, NativeConcurrency: 7, NativeUnpaidConcurrency: 3, NativeUnpaidOutputTokens: 12000,
 		NativeGate: config.DefaultNativeGate()}, nil, nil)
 	require.NotNil(t, on)
 	require.NotNil(t, on.gate)
@@ -577,7 +604,7 @@ func TestNewNativeBillingFollowsTheSwitch(t *testing.T) {
 	require.Equal(t, 7, on.concurrency)
 	require.Equal(t, 3, on.unpaidConcurrency)
 	require.EqualValues(t, 12000, on.unpaidOutput)
-	// A nil receiver is the switched-off state.
+	// A handler put together without the path hands nothing over.
 	var off *nativeBilling
 	handed, after, err := off.admit(nil, nil, clientbridge.DeviceIdentity{}, "messages", nil, false)
 	require.False(t, handed)
@@ -615,7 +642,7 @@ func TestManagedGatewayNativeGateFollowsTheConfiguration(t *testing.T) {
 		}
 	}
 	lists.Messages.Refuse = append(refuse, "output_config.task_budget")
-	e.h.native.gate = newNativeBilling(config.OneBridgeConfig{NativeBilling: true, NativeGate: lists}, nil, nil).gate
+	e.h.native.gate = newNativeBilling(config.OneBridgeConfig{NativeGate: lists}, nil, nil).gate
 	status, _ = e.post("/v1/messages", d.Key, searching)
 	require.Equal(t, http.StatusTeapot, status)
 	require.Equal(t, searching, e.seen.body)
@@ -748,14 +775,28 @@ func TestManagedGatewayNativeUngated(t *testing.T) {
 	require.Len(t, e.ungated(), 4)
 }
 
-// The public catalog lists what an account pays. A model on the native path is
-// charged by the billing engine, so the catalog shows the engine's prices for
-// it in place of the ones set by hand when it was published.
+// The public catalog lists what an account pays. Claude Code and Codex are
+// charged by the billing engine, so the catalog shows the engine's prices for a
+// model in place of the ones set by hand when it was published, and offers the
+// two tools no model the native path does not serve.
 func TestManagedGatewayNativeCatalogPrices(t *testing.T) {
 	e := newNativeEntry(t)
 	onebridgefixture.PublishFixture(t, e.db, "fixture")
 	e.router.GET("/api/v1/public/models", e.h.PublicModels)
 	e.router.GET("/api/public/pricing", e.h.Catalog)
+	e.router.GET("/api/v1/onebridge/prices", e.h.PublicPrices)
+	// The routes a client is told of, by tool, for the fixture model.
+	routes := func() map[string]gjson.Result {
+		t.Helper()
+		w := httptest.NewRecorder()
+		e.router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v1/onebridge/prices", nil))
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		out := map[string]gjson.Result{}
+		for _, r := range gjson.Get(w.Body.String(), `data.routes.#(model=="fixture")#`).Array() {
+			out[r.Get("tool").String()] = r
+		}
+		return out
+	}
 	read := func(path string) (gjson.Result, string) {
 		t.Helper()
 		w := httptest.NewRecorder()
@@ -779,16 +820,34 @@ func TestManagedGatewayNativeCatalogPrices(t *testing.T) {
 		}, 3.3, nil
 	}
 
-	// Published for the prepaid path only: the engine is not asked.
+	// Published with prepaid tariffs of Claude Code and Codex, and not listed
+	// for the native path: neither tool is offered the model, and the engine
+	// is not asked.
 	item, handTag := read("/api/v1/public/models")
+	require.False(t, item.Exists())
+	require.Empty(t, routes())
+	require.Empty(t, asked)
+
+	// WorkBuddy is on the prepaid path. A model published for it is listed
+	// for it alone, at the prices set by hand.
+	_, err := e.db.Exec(`INSERT INTO ob_tariff_versions SELECT n.version,group_id,'workbuddy',protocol,model,purchase_unit,source_quote,exchange_rate,multiplier,retail_bands,rules,effective_at
+   FROM ob_tariff_versions t, (VALUES ('w1'),('test/w1')) n(version) WHERE t.version='test/c1';
+ INSERT INTO ob_routes(tariff_version,enabled,trial_available) VALUES ('test/w1',true,true);
+ INSERT INTO ob_catalog_tariffs VALUES ('test/w1',1,'w1')`)
+	require.NoError(t, err)
+	item, _ = read("/api/v1/public/models")
+	require.JSONEq(t, `["workbuddy"]`, item.Get("tools").Raw)
 	require.Equal(t, "0.01", item.Get("input_price_cny").String())
 	require.Equal(t, "0.02", item.Get("output_price_cny").String())
 	require.False(t, item.Get("cache_write_price_cny_by_ttl").Exists())
 	require.False(t, item.Get("price_bands").Exists())
 	require.False(t, item.Get("time_prices").Exists())
+	listed := routes()
+	require.Len(t, listed, 1)
+	require.True(t, listed["workbuddy"].Get("retail_token_bands").IsArray())
 	require.Empty(t, asked)
 
-	_, err := e.db.Exec(`INSERT INTO ob_native_routes(model_id,group_id) VALUES ('fixture',901)`)
+	_, err = e.db.Exec(`INSERT INTO ob_native_routes(model_id,group_id) VALUES ('fixture',901)`)
 	require.NoError(t, err)
 	for _, path := range []string{"/api/v1/public/models", "/api/public/pricing"} {
 		item, tag := read(path)
@@ -804,7 +863,7 @@ func TestManagedGatewayNativeCatalogPrices(t *testing.T) {
 		require.JSONEq(t, `{"timezone":"Asia/Shanghai","weekdays_only":true,"periods":[{"start":"09:00","end":"12:00","price_factor":"2"}]}`, item.Get("time_prices").Raw, path)
 		// What the catalog says of the model itself is untouched.
 		require.Equal(t, "fixture", item.Get("display_name").String(), path)
-		require.NotEmpty(t, item.Get("tools").Array(), path)
+		require.Len(t, item.Get("tools").Array(), 3, path)
 		if path == "/api/v1/public/models" {
 			// A client that polls with If-None-Match sees the change of price.
 			require.NotEqual(t, handTag, tag)
@@ -816,6 +875,17 @@ func TestManagedGatewayNativeCatalogPrices(t *testing.T) {
 		}
 	}
 	require.Equal(t, []string{"fixture", "fixture", "fixture"}, asked)
+	// The routes of the two tools say where a model can be used. Their prices
+	// are the catalog's, so they carry none of their own; WorkBuddy's are what
+	// it is held and settled at.
+	listed = routes()
+	require.Len(t, listed, 3)
+	for _, tool := range []string{"claude_code", "codex_cli"} {
+		require.True(t, listed[tool].Exists(), tool)
+		require.NotEmpty(t, listed[tool].Get("tariff_version").String(), tool)
+		require.False(t, listed[tool].Get("retail_token_bands").Exists(), tool)
+	}
+	require.True(t, listed["workbuddy"].Get("retail_token_bands").IsArray())
 
 	// A Responses model lists the lifetimes of its own protocol.
 	e.group.Platform = service.PlatformOpenAI
@@ -824,17 +894,36 @@ func TestManagedGatewayNativeCatalogPrices(t *testing.T) {
 	require.JSONEq(t, `{"30m":"0.4125"}`, item.Get("cache_write_price_cny_by_ttl").Raw)
 	e.group.Platform = service.PlatformAnthropic
 
-	// A model the engine cannot price keeps the prices set by hand, and so
-	// does one whose retail group is gone.
+	// A model the engine cannot price is not served, and neither is one whose
+	// retail group is gone. The two tools are no longer offered it, and what
+	// is left is WorkBuddy's, at the prices set by hand.
+	priced := e.h.native.prices
 	e.h.native.prices = func(context.Context, *service.Group, string) (*service.ContextPricingSchedule, float64, error) {
 		return nil, 0, service.ErrModelPricingUnavailable
 	}
-	item, _ = read("/api/v1/public/models")
-	require.Equal(t, "0.01", item.Get("input_price_cny").String())
-	require.False(t, item.Get("price_bands").Exists())
+	unserved := func() {
+		t.Helper()
+		item, _ := read("/api/v1/public/models")
+		require.JSONEq(t, `["workbuddy"]`, item.Get("tools").Raw)
+		require.Equal(t, "0.01", item.Get("input_price_cny").String())
+		require.False(t, item.Get("price_bands").Exists())
+		require.Len(t, routes(), 1)
+	}
+	unserved()
+	e.h.native.prices = priced
 	e.groupOK = service.ErrGroupNotFound
+	unserved()
+	e.groupOK = nil
+	// A route to a group that admission turns down is no route either.
+	for _, change := range []string{`status='disabled'`, `subscription_type='subscription'`, `deleted_at=now()`} {
+		_, err := e.db.Exec(`UPDATE groups SET ` + change + ` WHERE id=901`)
+		require.NoError(t, err)
+		unserved()
+		_, err = e.db.Exec(`UPDATE groups SET status='active',subscription_type='standard',deleted_at=NULL WHERE id=901`)
+		require.NoError(t, err)
+	}
 	item, _ = read("/api/v1/public/models")
-	require.Equal(t, "0.01", item.Get("input_price_cny").String())
+	require.Len(t, item.Get("tools").Array(), 3)
 
 	// Not reaching the groups is not a price. The read fails, and a client
 	// keeps the catalog it has rather than one with other prices.
@@ -843,10 +932,11 @@ func TestManagedGatewayNativeCatalogPrices(t *testing.T) {
 	e.router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v1/public/models", nil))
 	require.GreaterOrEqual(t, w.Code, http.StatusInternalServerError, w.Body.String())
 	e.groupOK = nil
-
-	// With the switch off every model is on the prepaid path again.
-	e.h.native = nil
-	item, tag := read("/api/v1/public/models")
-	require.Equal(t, "0.01", item.Get("input_price_cny").String())
-	require.Equal(t, handTag, tag)
+	for _, path := range []string{"/api/v1/public/models", "/api/v1/onebridge/prices"} {
+		e.groupOK = errors.New("database is down")
+		w = httptest.NewRecorder()
+		e.router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+		require.GreaterOrEqual(t, w.Code, http.StatusInternalServerError, path)
+		e.groupOK = nil
+	}
 }

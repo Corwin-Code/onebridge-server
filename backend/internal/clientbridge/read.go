@@ -7,6 +7,11 @@ import (
 	"time"
 )
 
+// Route is a model as the catalog lists it for one tool. Version and Bands are
+// those of the prepaid tariff it was published with. They are what a request
+// of WorkBuddy is held and settled at. Claude Code and Codex are charged by the
+// native gateway at the prices of the model catalog, so their routes carry no
+// Bands.
 type Route struct {
 	Tool     string          `json:"tool"`
 	Protocol string          `json:"protocol"`
@@ -14,7 +19,7 @@ type Route struct {
 	Version  string          `json:"tariff_version"`
 	Trial    bool            `json:"trial_available"`
 	Test     bool            `json:"active_test_allowed"`
-	Bands    json.RawMessage `json:"retail_token_bands"`
+	Bands    json.RawMessage `json:"retail_token_bands,omitempty"`
 }
 
 func (s *Store) Routes(ctx context.Context, user int64) ([]Route, error) {

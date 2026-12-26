@@ -9,24 +9,24 @@ import (
 
 func TestAuthorizedOutputExactRounding(t *testing.T) {
 	// A rounded gross minus a separately rounded delta would charge one
-	// unit too much. Account for both cache TTLs in the original input band.
+	// unit too much. Account for the cache writes in the original input band.
 	tariff, err := ParseTariff([]byte(`[
 		{"max_context_tokens_inclusive":4,"input_units_per_million":"1000000","output_units_per_million":"1000000"},
 		{"input_units_per_million":"600000","output_units_per_million":"400000","cache_read_units_per_million":"100000","cache_write_units_per_million_by_ttl":{"5m":"700000","1h":"800000"}}
 	]`))
 	require.NoError(t, err)
-	m := NewMeter(NativeRequest{Protocol: "messages", Model: "fixture", Tariff: tariff}, time.Now())
-	require.NoError(t, m.JSON([]byte(`{"type":"message","id":"valid","model":"fixture","stop_reason":"end_turn",
-	"usage":{"input_tokens":2,"output_tokens":2,"cache_read_input_tokens":1,"cache_creation_input_tokens":2,
-	"cache_creation":{"ephemeral_5m_input_tokens":1,"ephemeral_1h_input_tokens":1}}}`)))
+	m := NewMeter(NativeRequest{Protocol: "responses", Model: "fixture", Tariff: tariff, Rules: NativeRules{CatalogVersion: 1}}, time.Now())
+	require.NoError(t, m.JSON([]byte(`{"object":"response","id":"valid","model":"fixture","status":"completed",
+	"usage":{"input_tokens":6,"output_tokens":2,"input_tokens_details":{"cached_tokens":2,"cache_write_tokens":2}}}`)))
 	r, err := m.Receipt()
 	require.NoError(t, err)
-	// (1.2 + .1 + .7 + .8) + .8 = 3.6, vs 2.8 + .4 = 3.2.
+	// (1.2 + .2 + 1.4) + .8 = 3.6, vs 2.8 + .4 = 3.2.
 	require.EqualValues(t, 4, r.RetailUnits)
 	limited, saved, ok := r.authorized(tariff, 1)
 	require.True(t, ok)
 	require.EqualValues(t, 3, limited)
-	require.Zero(t, saved)
+	// Without the cache the limited request costs 3.6 + .4 = 4.
+	require.EqualValues(t, 1, saved)
 	require.EqualValues(t, 2, *r.Metering.Output)
 	require.EqualValues(t, 4, r.RetailUnits)
 	delete(r.writes, "5m")

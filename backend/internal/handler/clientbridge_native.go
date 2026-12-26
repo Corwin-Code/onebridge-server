@@ -24,8 +24,8 @@ func ManagedNative(c *gin.Context) bool {
 	return c.GetBool(managedNativeKey)
 }
 
-// nativeBilling serves device keys through the native gateway. It is nil while
-// onebridge.native_billing is off, and then every request keeps the prepaid path.
+// nativeBilling serves the device keys of Claude Code and Codex through the
+// native gateway.
 type nativeBilling struct {
 	minimum     int64 // wallet units
 	concurrency int
@@ -44,9 +44,6 @@ type nativeBilling struct {
 }
 
 func newNativeBilling(cfg config.OneBridgeConfig, gateway *service.GatewayService, openai *service.OpenAIGatewayService) *nativeBilling {
-	if !cfg.NativeBilling {
-		return nil
-	}
 	return &nativeBilling{
 		minimum:           int64(math.Round(cfg.NativeMinimumBalance * float64(clientbridge.UnitsPerYuan))),
 		concurrency:       cfg.NativeConcurrency,
@@ -69,14 +66,14 @@ func walletYuan(units int64) float64 {
 	return float64(units) / float64(clientbridge.UnitsPerYuan)
 }
 
-// admit hands a device key request to the native gateway when the account and
-// the model are enrolled. It reports false, with the request untouched, when
-// the request stays on the prepaid path.
+// admit hands a device key request of Claude Code or Codex to the native
+// gateway, or refuses it. It reports false with no error, and the request
+// untouched, for a request the prepaid path keeps.
 //
 // The native handlers find the same things in the request that key
 // authentication leaves there: an APIKey with its user and group. The key is
 // built here for one request. Its group is the retail group of the model, so
-// one device reaches every enrolled model, and its user carries only what the
+// one device reaches every listed model, and its user carries only what the
 // gateway reads; the account's money is in the wallet, read through the context.
 //
 // counting marks a count_tokens request. It is admitted by the same rules and
@@ -85,6 +82,7 @@ func walletYuan(units int64) float64 {
 // after is set for a request of an ungated account. It is to run once the
 // native gateway has answered, and keeps what the response said of its usage.
 func (n *nativeBilling) admit(c *gin.Context, store *clientbridge.Store, d clientbridge.DeviceIdentity, protocol string, raw []byte, counting bool) (native bool, after func(), err error) {
+	// A handler built without the path serves prepaid requests only.
 	if n == nil {
 		return false, nil, nil
 	}
@@ -127,6 +125,14 @@ func (n *nativeBilling) admit(c *gin.Context, store *clientbridge.Store, d clien
 		Group:   group,
 		User:    user,
 	}
+	// The public catalog states what this path charges. A model whose prices
+	// it cannot state is not served here, so the two cannot differ. Counting
+	// costs nothing and is refused all the same: a model is offered or it is
+	// not.
+	if _, _, err := n.retail(ctx, group, admission.Model); err != nil {
+		slog.Warn("OneBridge native price unavailable", "model", admission.Model, "error", err.Error())
+		return false, nil, &clientbridge.Fault{Status: 503, Reason: "route_unavailable"}
+	}
 	if !counting {
 		field := "max_tokens"
 		if protocol == "responses" {
@@ -149,12 +155,6 @@ func (n *nativeBilling) admit(c *gin.Context, store *clientbridge.Store, d clien
 		// A model the gateway cannot price would be served and then charged
 		// nothing. That is a fault in the route, whoever is asking.
 		if !priced {
-			return false, nil, &clientbridge.Fault{Status: 503, Reason: "route_unavailable"}
-		}
-		// The public catalog states what this path charges. A model whose
-		// prices it cannot state is not served here, so the two cannot differ.
-		if _, _, err := n.retail(ctx, group, admission.Model); err != nil {
-			slog.Warn("OneBridge native price unavailable", "model", admission.Model, "error", err.Error())
 			return false, nil, &clientbridge.Fault{Status: 503, Reason: "route_unavailable"}
 		}
 		// An account that has never paid can lose nothing by running up a debt,

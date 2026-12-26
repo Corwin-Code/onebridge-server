@@ -46,7 +46,7 @@ func TestLoadOneBridgeNativeGateDefaults(t *testing.T) {
 func TestLoadOneBridgeNativeGateFromFile(t *testing.T) {
 	cfg, err := loadWith(t, `
 onebridge:
-  native_billing: true
+  enabled: true
   native_gate:
     messages:
       refuse: [container, output_config.rendering]
@@ -93,7 +93,7 @@ billing:
   inflight_reservation:
     enabled: true
 onebridge:
-  native_billing: true
+  enabled: true
   native_gate:
 `
 	for name, lists := range map[string]string{
@@ -115,8 +115,8 @@ onebridge:
 			_, err := loadWith(t, on+lists)
 			require.ErrorContains(t, err, "onebridge.native_gate.")
 
-			// The same lists are inert while the path is off.
-			_, err = loadWith(t, "onebridge:\n  native_billing: false\n  native_gate:\n"+lists)
+			// The same lists are inert where OneBridge is off.
+			_, err = loadWith(t, "onebridge:\n  enabled: false\n  native_gate:\n"+lists)
 			require.NoError(t, err)
 		})
 	}

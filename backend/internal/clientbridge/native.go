@@ -24,6 +24,10 @@ type NativeRules struct {
 	CatalogVersion  int64  `json:"catalog_version,omitempty"`
 	PilotBinding    string `json:"pilot_binding,omitempty"`
 	OutputPolicy
+	// AllowedBetas and Bearer belonged to the messages protocol, which the
+	// prepaid path no longer speaks, and nothing reads them. They stay in this
+	// position because the version of a private route is a digest of this
+	// shape: without them every installed route would look uninstalled.
 	AllowedBetas    []string `json:"allowed_anthropic_betas"`
 	Bearer          bool     `json:"messages_bearer"`
 	Origin          string   `json:"verified_origin"`
@@ -34,6 +38,10 @@ type NativeRules struct {
 	OpaqueAllowance int64    `json:"opaque_reasoning_tokens_per_item"`
 	NoCache         bool     `json:"cache_disabled"`
 }
+
+// NativeRequest is a prepaid request with its hold in place. The prepaid path
+// speaks the Responses protocol to the client or converts to it, so Protocol is
+// always "responses".
 type NativeRequest struct {
 	ID, RequestID, Model, PublicModel, Protocol, Version string
 	GroupID                                              int64
@@ -103,13 +111,13 @@ func decodeObject(raw []byte) (map[string]json.RawMessage, error) {
 // Codex sends a string map of client diagnostics. Consume it locally so
 // client identifiers never become supplier input or affect the token budget.
 // decodeObject has already checked all keys (including nested duplicates).
-func consumeClientMetadata(protocol string, obj map[string]json.RawMessage, raw []byte) ([]byte, error) {
+func consumeClientMetadata(obj map[string]json.RawMessage, raw []byte) ([]byte, error) {
 	v, ok := obj["client_metadata"]
 	if !ok {
 		return raw, nil
 	}
 	var fields map[string]any
-	if protocol != "responses" || json.Unmarshal(v, &fields) != nil || fields == nil {
+	if json.Unmarshal(v, &fields) != nil || fields == nil {
 		return nil, fault(422, "unsupported_budget_profile")
 	}
 	for _, value := range fields {
@@ -176,16 +184,11 @@ func inlineHistory(items []any) bool {
 	}
 	return true
 }
-func validateInputs(protocol string, obj map[string]json.RawMessage) (tools bool, thinking, opaque int64, err error) {
-	allowed := " model stream tools tool_choice temperature top_p metadata "
-	if protocol == "messages" {
-		allowed += " messages system max_tokens thinking stop_sequences top_k stream_options output_config cache_control prompt_cache_key prompt_cache_retention "
-	} else {
-		allowed += " input instructions max_output_tokens reasoning include store parallel_tool_calls text truncation prompt_cache_key prompt_cache_retention cache_control stream_options "
-	}
+func validateInputs(obj map[string]json.RawMessage) (tools bool, opaque int64, err error) {
+	allowed := strings.Fields("model stream tools tool_choice temperature top_p metadata input instructions max_output_tokens reasoning include store parallel_tool_calls text truncation prompt_cache_key prompt_cache_retention cache_control stream_options")
 	for k, v := range obj {
-		if !slices.Contains(strings.Fields(allowed), k) {
-			return false, 0, 0, fault(422, "unsupported_budget_profile")
+		if !slices.Contains(allowed, k) {
+			return false, 0, fault(422, "unsupported_budget_profile")
 		}
 		if k == "tools" {
 			var defs []struct {
@@ -193,56 +196,34 @@ func validateInputs(protocol string, obj map[string]json.RawMessage) (tools bool
 				Name string `json:"name"`
 			}
 			if json.Unmarshal(v, &defs) != nil {
-				return false, 0, 0, fault(422, "invalid_tools")
+				return false, 0, fault(422, "invalid_tools")
 			}
 			for _, d := range defs {
-				if d.Name == "" || (protocol == "responses" && d.Type != "function") || (protocol == "messages" && d.Type != "" && d.Type != "custom") {
-					return false, 0, 0, fault(422, "unsupported_budget_profile")
+				if d.Name == "" || d.Type != "function" {
+					return false, 0, fault(422, "unsupported_budget_profile")
 				}
 			}
 			tools = len(defs) > 0
 		}
 		var val any
 		if json.Unmarshal(v, &val) != nil {
-			return false, 0, 0, fault(422, "invalid_request")
+			return false, 0, fault(422, "invalid_request")
 		}
 		if e := inspectValue(val, &opaque); e != nil {
-			return false, 0, 0, e
+			return false, 0, e
 		}
-		if items, ok := val.([]any); ok && k == "input" && protocol == "responses" && !inlineHistory(items) {
-			return false, 0, 0, fault(422, "unsupported_budget_profile")
-		}
-	}
-	if v := obj["thinking"]; v != nil {
-		var m struct {
-			Type   string `json:"type"`
-			Budget *int64 `json:"budget_tokens"`
-		}
-		if json.Unmarshal(v, &m) != nil {
-			return false, 0, 0, fault(422, "invalid_thinking")
-		}
-		switch m.Type {
-		case "enabled":
-			if m.Budget == nil || *m.Budget < 1024 {
-				return false, 0, 0, fault(422, "unsupported_budget_profile")
-			}
-			thinking = *m.Budget
-		case "disabled":
-		case "adaptive":
-			// The model decides how far to think. Thinking is output and stays
-			// under max_tokens, so the hold covers it without a budget. A
-			// budget beside this mode asks for two modes at once.
-			if m.Budget != nil {
-				return false, 0, 0, fault(422, "unsupported_budget_profile")
-			}
-		default:
-			return false, 0, 0, fault(422, "unsupported_budget_profile")
+		if items, ok := val.([]any); ok && k == "input" && !inlineHistory(items) {
+			return false, 0, fault(422, "unsupported_budget_profile")
 		}
 	}
 	return
 }
-func (s *Store) PrepareNative(ctx context.Context, d DeviceIdentity, protocol string, raw []byte) (NativeRequest, error) {
-	return s.prepareNative(ctx, d, protocol, raw, nil)
+
+// PrepareNative holds the budget of a Responses request on a private route.
+// Every other request of Claude Code and Codex is the native gateway's, which
+// AdmitNative decides before this is reached.
+func (s *Store) PrepareNative(ctx context.Context, d DeviceIdentity, raw []byte) (NativeRequest, error) {
+	return s.prepareNative(ctx, d, raw, nil)
 }
 
 // GPT continues to use the Responses adapter. For direct Chat routes keep the
@@ -256,13 +237,17 @@ func (s *Store) PrepareWorkBuddy(ctx context.Context, d DeviceIdentity, raw []by
 	if err != nil {
 		return NativeRequest{}, err
 	}
-	n, err := s.prepareNative(ctx, d, "responses", converted, raw)
+	n, err := s.prepareNative(ctx, d, converted, raw)
 	n.IncludeUsage = include
 	return n, err
 }
 
-func (s *Store) prepareNative(ctx context.Context, d DeviceIdentity, protocol string, raw, chat []byte) (out NativeRequest, err error) {
-	if !validTool(d.Tool) || (d.Tool == "claude_code" && protocol != "messages") || (d.Tool != "claude_code" && protocol != "responses") {
+// prepareNative serves WorkBuddy and private routes. A catalog tariff of
+// another tool is a listing and holds no budget: Codex is admitted here only on
+// the private route of its binding.
+func (s *Store) prepareNative(ctx context.Context, d DeviceIdentity, raw, chat []byte) (out NativeRequest, err error) {
+	const protocol = "responses"
+	if d.Tool != "codex_cli" && d.Tool != "workbuddy" {
 		return out, fault(403, "wrong_device_tool")
 	}
 	obj, e := decodeObject(raw)
@@ -275,11 +260,11 @@ func (s *Store) prepareNative(ctx context.Context, d DeviceIdentity, protocol st
 	if v := obj["stream"]; v != nil && json.Unmarshal(v, &out.Stream) != nil {
 		return out, fault(422, "invalid_request")
 	}
-	raw, e = consumeClientMetadata(protocol, obj, raw)
+	raw, e = consumeClientMetadata(obj, raw)
 	if e != nil {
 		return out, e
 	}
-	hasTools, thinking, opaque, e := validateInputs(protocol, obj)
+	hasTools, opaque, e := validateInputs(obj)
 	if e != nil {
 		return out, e
 	}
@@ -293,6 +278,7 @@ func (s *Store) prepareNative(ctx context.Context, d DeviceIdentity, protocol st
       AND t.purchase_unit IN ('USD','CNY') AND g.status='active' AND g.deleted_at IS NULL AND g.subscription_type='standard'
       AND (NOT g.is_exclusive OR EXISTS(SELECT 1 FROM user_allowed_groups a WHERE a.user_id=$1 AND a.group_id=g.id))
       AND (NOT (t.rules ? 'pilot_binding') OR t.rules->>'pilot_binding'=$5)
+      AND (t.tool='workbuddy' OR t.rules ? 'pilot_binding')
       ORDER BY (t.rules ? 'pilot_binding') DESC, (SELECT priority FROM ob_model_routes m WHERE m.model_id=t.model
         AND m.pricing_version::text=t.rules->>'catalog_version' AND m.group_id=t.group_id), t.effective_at DESC,t.version LIMIT 1`, d.User, protocol, out.Model, d.Tool, d.ID).Scan(&out.Version, &out.GroupID, &rules, &bands, &trialRoute, &available, &paid, &low)
 	if errors.Is(e, sql.ErrNoRows) {
@@ -320,7 +306,7 @@ func (s *Store) prepareNative(ctx context.Context, d DeviceIdentity, protocol st
 		}
 	}
 	if r.PilotBinding != "" {
-		if r.PilotBinding != d.ID || protocol != "responses" || obj["prompt_cache_retention"] != nil {
+		if r.PilotBinding != d.ID || obj["prompt_cache_retention"] != nil {
 			return out, fault(422, "unsupported_budget_profile")
 		}
 	}
@@ -352,27 +338,14 @@ func (s *Store) prepareNative(ctx context.Context, d DeviceIdentity, protocol st
 			if band.read < 0 {
 				return out, fault(503, "route_budget_unverified")
 			}
-			if protocol == "messages" {
-				for _, ttl := range []string{"5m", "1h"} {
-					if _, ok := band.writes[ttl]; !ok {
-						return out, fault(503, "route_budget_unverified")
-					}
-				}
-			}
 		}
 	}
-	field := "max_tokens"
-	if protocol == "responses" {
-		field = "max_output_tokens"
-	}
+	field := "max_output_tokens"
 	var requested int64
 	if v := obj[field]; v != nil {
 		if json.Unmarshal(v, &requested) != nil || requested <= 0 {
 			return out, fault(422, "unsupported_budget_profile")
 		}
-	}
-	if protocol == "messages" && requested == 0 {
-		return out, fault(422, "unsupported_budget_profile")
 	}
 
 	if !trialRoute {
@@ -388,7 +361,7 @@ func (s *Store) prepareNative(ctx context.Context, d DeviceIdentity, protocol st
 	// The native gateway can leave the paid balance in debt. A debt buys
 	// nothing here; it is a balance to top up, not a route that cannot be priced.
 	available = max(available, 0)
-	cap, hold, e := out.Tariff.Choose(input, requested, thinking, available, r.OutputPolicy, low, hasTools)
+	cap, hold, e := out.Tariff.Choose(input, requested, available, r.OutputPolicy, low, hasTools)
 	if e != nil {
 		return out, e
 	}
@@ -403,7 +376,7 @@ func (s *Store) prepareNative(ctx context.Context, d DeviceIdentity, protocol st
 	}
 	// Responses are stored unless the request says otherwise. Stored output
 	// keeps customer content at the supplier and can be referenced as input.
-	if protocol == "responses" && !r.ChatCompletions {
+	if !r.ChatCompletions {
 		if out.Body, e = sjson.SetBytes(out.Body, "store", false); e != nil {
 			return out, e
 		}
