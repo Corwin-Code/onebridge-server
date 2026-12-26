@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"log/slog"
 	"math"
 	"strings"
 
@@ -37,6 +38,9 @@ type nativeBilling struct {
 	group func(context.Context, int64) (*service.Group, error)
 	// ceiling estimates the most a request can cost on the given key.
 	ceiling func(context.Context, *service.APIKey, service.InflightEstimateRequest) (float64, bool)
+	// prices is what the billing engine charges for a model on a retail group,
+	// at list prices, with the multiplier that makes them retail prices.
+	prices func(context.Context, *service.Group, string) (*service.ContextPricingSchedule, float64, error)
 }
 
 func newNativeBilling(cfg config.OneBridgeConfig, gateway *service.GatewayService, openai *service.OpenAIGatewayService) *nativeBilling {
@@ -50,6 +54,7 @@ func newNativeBilling(cfg config.OneBridgeConfig, gateway *service.GatewayServic
 		unpaidOutput:      int64(cfg.NativeUnpaidOutputTokens),
 		gate:              clientbridge.NewGate(clientbridge.GateRules(cfg.NativeGate.Messages), clientbridge.GateRules(cfg.NativeGate.Responses)),
 		group:             gateway.ResolveGroupByID,
+		prices:            gateway.OneBridgeRetailPrices,
 		ceiling: func(ctx context.Context, key *service.APIKey, req service.InflightEstimateRequest) (float64, bool) {
 			// The same split the routes make when they pick a handler.
 			if domain.UsesOpenAIGateway(key.Group.Platform) {
@@ -144,6 +149,12 @@ func (n *nativeBilling) admit(c *gin.Context, store *clientbridge.Store, d clien
 		// A model the gateway cannot price would be served and then charged
 		// nothing. That is a fault in the route, whoever is asking.
 		if !priced {
+			return false, nil, &clientbridge.Fault{Status: 503, Reason: "route_unavailable"}
+		}
+		// The public catalog states what this path charges. A model whose
+		// prices it cannot state is not served here, so the two cannot differ.
+		if _, _, err := n.retail(ctx, group, admission.Model); err != nil {
+			slog.Warn("OneBridge native price unavailable", "model", admission.Model, "error", err.Error())
 			return false, nil, &clientbridge.Fault{Status: 503, Reason: "route_unavailable"}
 		}
 		// An account that has never paid can lose nothing by running up a debt,

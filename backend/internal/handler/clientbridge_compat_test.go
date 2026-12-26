@@ -19,7 +19,7 @@ func TestManagedQueryAllowed(t *testing.T) {
 }
 
 func TestNegotiatedDeviceContract(t *testing.T) {
-	for header, want := range map[string]string{"0.1.0-draft.4": "0.1.0-draft.4", "": "0.1.0-draft.2", "0.1.0-draft.2": "0.1.0-draft.2", "0.1.0-draft.3": "0.1.0-draft.2"} {
+	for header, want := range map[string]string{"0.1.0-draft.5": "0.1.0-draft.5", "0.1.0-draft.4": "0.1.0-draft.4", "0.1.0-draft.6": "0.1.0-draft.2", "": "0.1.0-draft.2", "0.1.0-draft.2": "0.1.0-draft.2", "0.1.0-draft.3": "0.1.0-draft.2"} {
 		c, _ := gin.CreateTestContext(httptest.NewRecorder())
 		c.Request = httptest.NewRequest("GET", "/api/v1/client/profile", nil)
 		c.Request.Header.Set("OneBridge-Contract", header)

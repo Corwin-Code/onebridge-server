@@ -13,7 +13,9 @@ func (s *Store) ConsoleActivity(ctx context.Context, user int64) (json.RawMessag
 	err := s.db.QueryRowContext(ctx, `WITH clock AS (SELECT (now() AT TIME ZONE 'Asia/Shanghai')::date AS today),
     days AS (SELECT generate_series(today-6,today,'1 day')::date AS day FROM clock),
     usage AS (SELECT (settled_at AT TIME ZONE 'Asia/Shanghai')::date AS day,captured_units,cache_difference_units,input_tokens,cache_read_tokens
-      FROM ob_reservations,clock WHERE user_id=$1 AND state='settled' AND settled_at >= (least(date_trunc('month',today)::date,today-6)::timestamp AT TIME ZONE 'Asia/Shanghai')),
+      FROM ob_reservations,clock WHERE user_id=$1 AND state='settled' AND settled_at >= (least(date_trunc('month',today)::date,today-6)::timestamp AT TIME ZONE 'Asia/Shanghai')
+      UNION ALL SELECT (occurred_at AT TIME ZONE 'Asia/Shanghai')::date,charged_units,cache_difference_units,input_tokens,cache_read_tokens
+      FROM ob_native_usage,clock WHERE user_id=$1 AND occurred_at >= (least(date_trunc('month',today)::date,today-6)::timestamp AT TIME ZONE 'Asia/Shanghai')),
     month AS (SELECT * FROM usage,clock WHERE day>=date_trunc('month',today)::date),
     series AS (SELECT d.day,coalesce(sum(u.captured_units),0)::text spend,
       CASE WHEN count(u.day)=count(u.cache_difference_units) THEN coalesce(sum(u.cache_difference_units),0)::text END savings

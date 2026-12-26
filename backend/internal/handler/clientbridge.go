@@ -115,14 +115,18 @@ func decodeBridge(c *gin.Context, to any, optional bool) bool {
 }
 
 const (
-	deviceContract       = "0.1.0-draft.4"
-	legacyDeviceContract = "0.1.0-draft.2"
+	deviceContract = "0.1.0-draft.5"
+	// A released desktop asks for the previous version and checks that the
+	// profile echoes it. Both versions read the same answers.
+	previousDeviceContract = "0.1.0-draft.4"
+	legacyDeviceContract   = "0.1.0-draft.2"
 )
 
 // Profile and device listings must agree on the negotiated tool set.
 func negotiatedDeviceContract(c *gin.Context) string {
-	if c.GetHeader("OneBridge-Contract") == deviceContract {
-		return deviceContract
+	switch asked := c.GetHeader("OneBridge-Contract"); asked {
+	case deviceContract, previousDeviceContract:
+		return asked
 	}
 	return legacyDeviceContract
 }
@@ -137,7 +141,7 @@ func (h *ClientBridgeHandler) List(c *gin.Context) {
 		bridgeFailure(c, &clientbridge.Fault{Status: 400, Reason: "invalid_pagination"})
 		return
 	}
-	page, err := h.store.Devices(c.Request.Context(), user, c.Query("cursor"), limit, negotiatedDeviceContract(c) == deviceContract)
+	page, err := h.store.Devices(c.Request.Context(), user, c.Query("cursor"), limit, negotiatedDeviceContract(c) != legacyDeviceContract)
 	if err != nil {
 		bridgeFailure(c, err)
 		return
