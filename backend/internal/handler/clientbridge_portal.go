@@ -99,7 +99,7 @@ func (h *ClientBridgeHandler) SupportReopen(c *gin.Context) {
 }
 
 func (h *ClientBridgeHandler) Catalog(c *gin.Context) {
-	page, e := h.store.PublicCatalog(c.Request.Context())
+	page, e := h.publicCatalog(c.Request.Context())
 	portalReply(c, page, e)
 }
 func decodePricePublication(c *gin.Context, out any) bool {

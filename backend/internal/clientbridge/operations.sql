@@ -1,5 +1,8 @@
 -- Revenue is the paid portion of a settled request, excluding credits and
--- deposits. Compute model costs using the immutable quote used at admission.
+-- deposits. A prepaid request is costed with the immutable quote used at
+-- admission. A request billed by the native gateway is costed with the supplier
+-- cost recorded with it; the part of its charge that left the account in debt
+-- counts as revenue when it is charged, and the debt is listed per account.
 WITH clock AS (
     SELECT (now() AT TIME ZONE 'Asia/Shanghai')::date AS today
 ), bounds AS (
@@ -36,6 +39,10 @@ WITH clock AS (
              THEN outputs*(q->>'output_per_million')::numeric END
     )) END AS cost
     FROM usage
+    UNION ALL
+    SELECT (n.occurred_at AT TIME ZONE 'Asia/Shanghai')::date,n.user_id,coalesce(n.model,'unknown'),n.paid_units,n.cost_units
+    FROM ob_native_usage n CROSS JOIN bounds
+    WHERE n.occurred_at >= ((first_day-interval '1 month') AT TIME ZONE 'Asia/Shanghai')
 ), recent AS (
     SELECT p.* FROM priced p, bounds WHERE day BETWEEN today-6 AND today
 ), series AS (
@@ -60,6 +67,12 @@ SELECT jsonb_build_object(
     'daily',(SELECT jsonb_agg(to_jsonb(d) ORDER BY day) FROM series d),
     'models',coalesce((SELECT jsonb_agg(jsonb_build_object('model',model,'calls',calls,
         'revenue_units',revenue::text,'cost_units',cost::text) ORDER BY revenue DESC,model) FROM models),'[]'),
+    'arrears_units',(SELECT coalesce(sum(-(available_paid::numeric+available_grant)),0)::text FROM ob_wallets WHERE available_paid::numeric+available_grant<0),
+    'arrears',coalesce((SELECT jsonb_agg(to_jsonb(a)) FROM (
+        SELECT w.user_id,u.email,(-(available_paid::numeric+available_grant))::text arrears_units,
+            (SELECT max(e.occurred_at) FROM ob_wallet_entries e WHERE e.user_id=w.user_id AND e.kind='usage') last_charged_at
+        FROM ob_wallets w JOIN users u ON u.id=w.user_id WHERE available_paid::numeric+available_grant<0
+        ORDER BY available_paid::numeric+available_grant,w.user_id LIMIT 100) a),'[]'),
     'default_grant_units',(SELECT column_default FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='ob_trial_campaigns' AND column_name='grant_units'),
     'wallets',coalesce((SELECT jsonb_agg(to_jsonb(a)) FROM (
         SELECT w.user_id,u.email,(available_grant+held_grant>0 OR available_paid+held_paid<=500000000) low_balance,

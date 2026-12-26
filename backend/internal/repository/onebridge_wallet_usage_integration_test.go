@@ -422,3 +422,101 @@ func TestOneBridgeWalletUsage_LeavesOtherAccountsAlone(t *testing.T) {
 	require.Zero(t, entries)
 	require.ErrorIs(t, walletUsageDB(t).QueryRow(`SELECT 1 FROM ob_wallets WHERE user_id = $1`, user.ID).Scan(&entries), sql.ErrNoRows)
 }
+
+// The account and operator reports read native usage through ob_native_usage,
+// which pairs a charge with the usage record the gateway writes for the same
+// request. Both rows come from the real writers here.
+func TestOneBridgeWalletUsage_ReportView(t *testing.T) {
+	ctx := context.Background()
+	client := walletUsageClient(t)
+	billing := NewUsageBillingRepository(client, walletUsageDB(t))
+	logs := NewUsageLogRepository(client, walletUsageDB(t))
+	f := newWalletUsageFixture(t, 100_000_000, 1_000_000) // ¥1.00 paid, ¥0.01 grant
+
+	// The gateway prefixes the request ID with where it came from.
+	const requestID = "client:0c5e1f6a-view"
+	result, err := billing.Apply(ctx, f.command(requestID, 0.0408))
+	require.NoError(t, err)
+	require.True(t, result.Applied)
+	endpoint, multiplier, firstToken := "/v1/messages", 1.5, 420
+	created, err := logs.Create(ctx, &service.UsageLog{
+		UserID: f.userID, APIKeyID: f.keyID, AccountID: f.accountID, RequestID: requestID,
+		Model: "mapped-model", RequestedModel: "listed-model", InboundEndpoint: &endpoint,
+		InputTokens: 1000, OutputTokens: 500, CacheReadTokens: 8000, CacheCreationTokens: 2000,
+		InputCost: 0.003, OutputCost: 0.0075, CacheReadCost: 0.0024, CacheCreationCost: 0.0075,
+		TotalCost: 0.0204, ActualCost: 0.0408, RateMultiplier: 2, AccountRateMultiplier: &multiplier,
+		FirstTokenMs: &firstToken, CreatedAt: time.Now(),
+	})
+	require.NoError(t, err)
+	require.True(t, created)
+	// A charge with no usage record is listed with what the ledger alone knows.
+	_, err = billing.Apply(ctx, f.command("generated:lost", 2))
+	require.NoError(t, err)
+	// A prompt served from the cache whole has no uncached input, and so no
+	// price to say what the cache saved.
+	_, err = billing.Apply(ctx, f.command("client:whole", 0.0048))
+	require.NoError(t, err)
+	created, err = logs.Create(ctx, &service.UsageLog{
+		UserID: f.userID, APIKeyID: f.keyID, AccountID: f.accountID, RequestID: "client:whole",
+		Model: "mapped-model", RequestedModel: "listed-model", InboundEndpoint: &endpoint,
+		CacheReadTokens: 8000, CacheReadCost: 0.0024, TotalCost: 0.0024, ActualCost: 0.0048,
+		RateMultiplier: 2, AccountRateMultiplier: &multiplier, CreatedAt: time.Now(),
+	})
+	require.NoError(t, err)
+	require.True(t, created)
+
+	type row struct {
+		request                           string
+		tool, model                       sql.NullString
+		charged, paid                     int64
+		input, output, read, write, first sql.NullInt64
+		saved, cost                       sql.NullInt64
+	}
+	rows, err := walletUsageDB(t).Query(`SELECT request_id, tool, model, charged_units, paid_units, input_tokens, output_tokens,
+		cache_read_tokens, cache_creation_tokens, ttft_ms, cache_difference_units, cost_units
+		FROM ob_native_usage WHERE user_id = $1 ORDER BY entry_id`, f.userID)
+	require.NoError(t, err)
+	defer func() { _ = rows.Close() }()
+	var got []row
+	for rows.Next() {
+		var r row
+		require.NoError(t, rows.Scan(&r.request, &r.tool, &r.model, &r.charged, &r.paid, &r.input, &r.output, &r.read, &r.write, &r.first, &r.saved, &r.cost))
+		got = append(got, r)
+	}
+	require.NoError(t, rows.Err())
+	require.Len(t, got, 3)
+
+	first := got[0]
+	require.Equal(t, requestID, first.request)
+	require.Equal(t, "claude_code", first.tool.String) // no binding: the protocol tells
+	require.Equal(t, "listed-model", first.model.String)
+	require.EqualValues(t, 4_080_000, first.charged)
+	require.EqualValues(t, 3_080_000, first.paid) // the grant paid the first ¥0.01
+	require.EqualValues(t, 11000, first.input.Int64)
+	require.EqualValues(t, 500, first.output.Int64)
+	require.EqualValues(t, 8000, first.read.Int64)
+	require.EqualValues(t, 2000, first.write.Int64)
+	require.EqualValues(t, 420, first.first.Int64)
+	require.EqualValues(t, 4_020_000, first.saved.Int64)
+	require.EqualValues(t, 3_060_000, first.cost.Int64)
+
+	lost := got[1]
+	require.Equal(t, "generated:lost", lost.request)
+	require.EqualValues(t, 200_000_000, lost.charged)
+	require.EqualValues(t, 200_000_000, lost.paid)
+	require.False(t, lost.tool.Valid)
+	require.False(t, lost.model.Valid)
+	require.False(t, lost.input.Valid)
+	require.False(t, lost.saved.Valid)
+	require.False(t, lost.cost.Valid)
+
+	// Nothing saved is a figure; only the lost record leaves savings unknown.
+	whole := got[2]
+	require.Equal(t, "client:whole", whole.request)
+	require.EqualValues(t, 480_000, whole.charged)
+	require.EqualValues(t, 8000, whole.input.Int64)
+	require.EqualValues(t, 8000, whole.read.Int64)
+	require.True(t, whole.saved.Valid)
+	require.Zero(t, whole.saved.Int64)
+	require.EqualValues(t, 360_000, whole.cost.Int64)
+}

@@ -2,8 +2,8 @@
   "openapi": "3.1.1",
   "info": {
     "title": "OneBridge model catalog",
-    "version": "1.2.0",
-    "description": "Published CNY prices per million tokens. Operator operations require an active administrator with catalog privileges."
+    "version": "2.0.0",
+    "description": "Published CNY prices per million tokens. A model billed after use is listed at the prices the billing engine charges when the catalog is read: its four flat prices are those of the first band outside the listed hours, and its bands, cache-write durations and hours are listed beside them. A model on the prepaid path keeps the prices set when it was published. Operator operations require an active administrator with catalog privileges."
   },
   "security": [
     {
@@ -655,23 +655,34 @@
             "minItems": 1
           },
           "input_price_cny": {
-            "type": "string",
-            "pattern": "^(0|[1-9][0-9]{0,9})(\\.[0-9]{1,2})?$"
+            "$ref": "#/components/schemas/RetailPrice"
           },
           "cache_read_price_cny": {
-            "type": "string",
-            "pattern": "^(0|[1-9][0-9]{0,9})(\\.[0-9]{1,2})?$"
+            "$ref": "#/components/schemas/RetailPrice"
           },
           "output_price_cny": {
-            "type": "string",
-            "pattern": "^(0|[1-9][0-9]{0,9})(\\.[0-9]{1,2})?$"
+            "$ref": "#/components/schemas/RetailPrice"
           },
           "cache_write_price_cny": {
-            "type": "string",
-            "pattern": "^(0|[1-9][0-9]{0,9})(\\.[0-9]{1,2})?$"
+            "$ref": "#/components/schemas/RetailPrice",
+            "description": "The cache write price for the shortest lifetime: five minutes on a Messages model, thirty minutes on a Responses model."
           },
           "protocol": {
             "type": "string"
+          },
+          "cache_write_price_cny_by_ttl": {
+            "$ref": "#/components/schemas/CacheWritePrices"
+          },
+          "price_bands": {
+            "type": "array",
+            "minItems": 2,
+            "items": {
+              "$ref": "#/components/schemas/PriceBand"
+            },
+            "description": "Listed when the price depends on the length of the prompt, shortest band first. The whole request is charged at the prices of the band its input falls in; the flat prices are those of the first band."
+          },
+          "time_prices": {
+            "$ref": "#/components/schemas/TimePrices"
           }
         }
       },
@@ -1074,6 +1085,127 @@
             }
           }
         ]
+      },
+      "RetailPrice": {
+        "type": "string",
+        "pattern": "^(0|[1-9][0-9]{0,9})(\\.[0-9]{1,6})?$",
+        "description": "CNY per million tokens, with at most six decimals."
+      },
+      "CacheWritePrices": {
+        "description": "Cache write prices by how long the entry is kept, listed for a model billed after use. A Messages model keeps an entry five minutes or an hour, a Responses model thirty minutes or twelve hours. The shortest lifetime is always listed and is the flat cache_write_price_cny; the longer one is listed when it has a price of its own.",
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "5m"
+            ],
+            "properties": {
+              "5m": {
+                "$ref": "#/components/schemas/RetailPrice"
+              },
+              "1h": {
+                "$ref": "#/components/schemas/RetailPrice"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "30m"
+            ],
+            "properties": {
+              "30m": {
+                "$ref": "#/components/schemas/RetailPrice"
+              },
+              "12h": {
+                "$ref": "#/components/schemas/RetailPrice"
+              }
+            }
+          }
+        ]
+      },
+      "PriceBand": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "max_context_tokens_inclusive",
+          "input_price_cny",
+          "cache_read_price_cny",
+          "output_price_cny",
+          "cache_write_price_cny_by_ttl"
+        ],
+        "properties": {
+          "max_context_tokens_inclusive": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "description": "The longest input of the band: uncached input, cache reads and cache writes together. Null on the last band."
+          },
+          "input_price_cny": {
+            "$ref": "#/components/schemas/RetailPrice"
+          },
+          "cache_read_price_cny": {
+            "$ref": "#/components/schemas/RetailPrice"
+          },
+          "output_price_cny": {
+            "$ref": "#/components/schemas/RetailPrice"
+          },
+          "cache_write_price_cny_by_ttl": {
+            "$ref": "#/components/schemas/CacheWritePrices"
+          }
+        }
+      },
+      "TimePrices": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "timezone",
+          "weekdays_only",
+          "periods"
+        ],
+        "description": "Hours of the day in which a request costs price_factor times its listed price, by the time the request is charged.",
+        "properties": {
+          "timezone": {
+            "type": "string",
+            "description": "IANA time zone of the periods."
+          },
+          "weekdays_only": {
+            "type": "boolean",
+            "description": "True when the periods apply Monday to Friday only."
+          },
+          "periods": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "start",
+                "end",
+                "price_factor"
+              ],
+              "properties": {
+                "start": {
+                  "type": "string",
+                  "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9](:[0-5][0-9])?$"
+                },
+                "end": {
+                  "type": "string",
+                  "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9](:[0-5][0-9])?$",
+                  "description": "Exclusive. 00:00 is the end of the day."
+                },
+                "price_factor": {
+                  "type": "string",
+                  "pattern": "^(0|[1-9][0-9]{0,3})(\\.[0-9]{1,6})?$"
+                }
+              }
+            }
+          }
+        }
       }
     }
   }

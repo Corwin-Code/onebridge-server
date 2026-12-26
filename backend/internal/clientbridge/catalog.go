@@ -21,7 +21,58 @@ type Price struct {
 	Input    *string  `json:"input_price_cny"`
 	Read     *string  `json:"cache_read_price_cny"`
 	Output   *string  `json:"output_price_cny"`
+	// The rest is set for a model billed on the native path, whose prices the
+	// billing engine works out. The four prices above are then those of the
+	// first band outside the listed hours, and Write is the price of the
+	// shortest cache lifetime.
+	Writes map[string]string `json:"cache_write_price_cny_by_ttl,omitempty"`
+	Bands  []PriceBand       `json:"price_bands,omitempty"`
+	Hours  *PriceHours       `json:"time_prices,omitempty"`
 }
+
+// PriceBand is the price of a request whose whole input, cache reads and
+// writes included, is no longer than Limit. The whole request is charged at
+// the prices of its band. Bands are listed only when there is more than one.
+type PriceBand struct {
+	Limit  *int64            `json:"max_context_tokens_inclusive"`
+	Input  string            `json:"input_price_cny"`
+	Read   string            `json:"cache_read_price_cny"`
+	Output string            `json:"output_price_cny"`
+	Writes map[string]string `json:"cache_write_price_cny_by_ttl"`
+}
+
+// PriceHours lists the hours of the day, in Timezone, in which a request costs
+// Factor times its listed price.
+type PriceHours struct {
+	Timezone string        `json:"timezone"`
+	Weekdays bool          `json:"weekdays_only"`
+	Periods  []PricePeriod `json:"periods"`
+}
+type PricePeriod struct {
+	Start  string `json:"start"`
+	End    string `json:"end"`
+	Factor string `json:"price_factor"`
+}
+
+// NativeRoutes maps each model listed for the native path to its retail group.
+func (s *Store) NativeRoutes(ctx context.Context) (map[string]int64, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT model_id,group_id FROM ob_native_routes`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[string]int64{}
+	for rows.Next() {
+		var model string
+		var group int64
+		if err = rows.Scan(&model, &group); err != nil {
+			return nil, err
+		}
+		out[model] = group
+	}
+	return out, rows.Err()
+}
+
 type AdminPrice struct {
 	Price
 	Public          bool    `json:"is_public"`

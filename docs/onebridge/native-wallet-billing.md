@@ -196,7 +196,7 @@ Claude Code 2.1.358 对现行模型每次都带 `max_tokens: 128000`。按这个
 
 - 扣款写成一条钱包流水，`kind` 为 `usage`，`operation_id` 为 `usage:<api_keys 行号>:<请求号>`。先扣赠额，赠额不够的部分扣实付。
 - 实付可以被用量流水扣成负数，这就是欠费。只有用量流水可以做到，其他流水让实付低于 0 时数据库会拒绝。欠费记在钱包里，下一次充值先补上。
-- 欠费期间：新请求在准入第 1 步被拒绝；预付路径也冻结不了额度；退款因为可退额不足被拒绝；账户页的可用额显示为 0。
+- 欠费期间：新请求在准入第 1 步被拒绝；预付路径也冻结不了额度；退款因为可退额不足被拒绝；账户页的可用额显示为 0，欠费额单独列出。
 - 同一个请求号只扣一次。请求号由服务端生成，客户端带不进来。
 - 金额是用量记录里的 `actual_cost`，按 1 元等于 10⁸ 钱包单位换算。计费引擎把金额舍入到 8 位小数，换算没有余数。
 - `users.balance` 不参与。没有钱包的账号（原生 API Key 用户）仍然扣 `users.balance`，行为不变。
@@ -266,6 +266,8 @@ INSERT INTO ob_native_routes(model_id, group_id) VALUES ('example-model', 12);
 | `backend/internal/server/routes/gateway.go` | 已交给原生网关的设备 Key 跳过 Key 鉴权 | 鉴权之后的中间件链有没有新增依赖鉴权结果的环节 |
 | `backend/internal/server/middleware/onebridge_identity.go` | 对照 `api_key_auth.go` 写入请求上下文 | 上游鉴权新写入上下文的内容要在这里补上 |
 | `backend/internal/service/gateway_websearch_emulation.go` | 钱包付费的请求不走搜索代答 | 代答的判断是否仍然只经过 `shouldEmulateWebSearchFor`；有没有新增别的由网关代答、不计用量的功能 |
+| `backend/migrations/274_onebridge_native_usage.sql` | 视图 `ob_native_usage` 读上游的 `usage_logs` 表 | 上游迁移有没有改名或删除视图用到的列（`api_key_id`、`request_id`、`model`、`requested_model`、`inbound_endpoint`、四个 Token 数、四个分项成本、`total_cost`、`actual_cost`、`account_stats_cost`、`account_rate_multiplier`、`first_token_ms`）。有的话那条迁移会在启动时失败，要先加一条迁移重建视图 |
+| `backend/internal/service/onebridge_prices.go` | 公开价目从计费引擎取价 | 计费有没有新增公开价目写不出来的收费方式（像推理强度系数那样按请求内容改价的）。有的话在这里一并拒绝，或者给目录加字段 |
 
 功能门建立在原生网关的两处行为上，同步后一并核对：
 
@@ -274,6 +276,66 @@ INSERT INTO ob_native_routes(model_id, group_id) VALUES ('example-model', 12);
 - 放行账号的记录靠原生网关把上游的 `usage` 和内容块原样带给客户端。整链路测试里有一个场景核对这一点；它失败时说明网关开始改写这些内容，读取的位置要跟着改。
 
 上游的测试改了五处断言：`usage_billing_repo_unit_test.go` 里三处多了一次查钱包的预期，`gateway_record_usage_test.go` 和 `openai_gateway_record_usage_test.go` 里扣款失败的调用次数从 1 改为重试次数。
+
+## 账户页、导出和运营报表
+
+预付请求的账记在 `ob_reservations`。这条路径的一笔请求留下两行：钱包里一条 `usage` 流水记金额，`usage_logs` 里一行记模型和 Token。视图 `ob_native_usage`（迁移 274）按流水编号里的 Key 行号和请求号把两行配起来，下面几处读它，与预付请求合在一起展示：
+
+| 位置 | 这条路径的请求怎样出现 |
+| --- | --- |
+| 账户汇总 `GET /api/v1/client/billing/summary` | 计入 `today_spent_units` 和 `cache_savings_units`，列入 `recent_usage`，状态为 `settled`，没有 `tariff_version`。新增 `arrears_units`：欠费额，没有欠费时为 `"0"`。三个契约版本的应答都带这个字段 |
+| 活动统计 `GET /api/v1/client/billing/activity` | 计入本月请求数、消费、缓存节省、缓存命中率和近 7 日的每日消费 |
+| 用量导出（CSV） | 每笔一行，`tariff_version` 一栏为空 |
+| 运营报表 `GET /api/v1/admin/onebridge/operations` | 收入、成本、毛利、活跃和付费用户、模型分布都计入。新增 `arrears_units`（欠费合计）和 `arrears`（欠费账号清单，欠得多的在前，最多 100 个，带邮箱、金额和最近一次扣款时间） |
+
+口径：
+
+- **消费日期**取扣款时间。预付请求取结算时间，两者都在请求结束时。
+- **收入**是扣到实付的部分，含扣成欠费的部分；扣赠额的部分不算收入。欠费在扣款当时就计入收入，账号不再充值时这笔钱收不回来，清单用来跟进。
+- **成本**是用量记录里的成本原价乘当时的账号倍率，即 `COALESCE(account_stats_cost, total_cost) × COALESCE(account_rate_multiplier, 1)`，与[渠道定价校验](native-pricing-vectors.md)里的 `cost` 同一口径。报表把这个数当人民币读，所以账号倍率要填成“牌价 1 美元实际花多少人民币”，把供应商折扣和汇率都算进去；只填折扣时，成本和毛利会按美元数显示成人民币。
+- **缓存节省**逐笔计算：缓存读取和写入的 Token 若按本笔未缓存输入的实际单价收费要花多少，减去它们实际花的，再按本笔的零售倍数折算。本笔没有未缓存输入（例如提示词整段命中缓存）时取不到对照单价，这一笔按没有节省计，不影响其余各笔。
+- **输入 Token** 按设备契约是总输入，含缓存读取和写入。`usage_logs` 把三者分开记，视图里加回去。
+- **工具**取设备绑定的工具。不绑定单个工具的 Key 按请求的协议归到 Claude Code 或 Codex，与它的预付请求一致。
+- **模型**取客户端请求的模型名。
+
+扣款成功而用量记录没写进去时（网关先扣款后写记录，写记录失败时有一次同步重试），这笔扣款照常计入消费和收入，在明细里的模型名是 `unknown`，不带 Token；它的成本和缓存节省未知，所在统计范围的成本、毛利和缓存节省随之显示为未知。
+
+用量记录过期被清理后也是这样。`usage_logs` 默认保留 90 天（`dashboard_aggregation.retention.usage_logs_days`），钱包流水不清理。早于保留期的扣款在明细和导出里只剩金额和时间；统计范围跨过保留期时，成本、毛利和缓存节省显示为未知。账户页和运营报表的统计范围都在近一个月之内，受影响的是导出更早的用量。
+
+## 公开价目
+
+`GET /api/v1/public/models` 列出账号实际支付的价格，官网、控制台和桌面端都读它；旧地址 `/api/public/pricing` 返回同一份数据。预付路径的模型沿用发布时手填的四个单价。列入 `ob_native_routes` 的模型在总开关打开后按计费引擎扣款，目录里它的价格也改由引擎给出，手填的四个单价不再展示：
+
+- 取价与扣款走同一套解析：模型的零售分组、渠道定价、渠道的模型映射，得到牌价，再乘分组倍率。每次读目录时现算，改渠道价或分组倍率后不必重新发布。
+- 四个平铺的单价是第一档、不在加价时段的价格，`cache_write_price_cny` 是保留时长最短一档的写入价。旧客户端只读这四项，照常工作。
+- `cache_write_price_cny_by_ttl` 按保留时长列出写入价。两种协议的时长不同：Messages 的模型是 `5m` 和 `1h`，Responses 的模型是 `30m` 和 `12h`。最短的一档总会列出，较长的一档在引擎给它单独定价时列出。
+- `price_bands` 在价格随提示词长度变化时列出各档，`max_context_tokens_inclusive` 是本档的输入上限（未缓存输入、缓存读取、缓存写入三项相加），末档为 `null`。整笔请求按所在档的单价计。
+- `time_prices` 列出加价时段：时区、是否只在工作日、各时段的起止和系数。落在时段内的请求整笔乘这个系数，时段按扣款时刻判断。
+- 金额是十进制字符串，至少两位、至多六位小数。
+
+准入和目录问的是同一个函数（`nativeBilling.retail`）。目录写不出价格的模型，这条路径上的请求一律返回 503，不会出现“放行了却按目录之外的价格扣款”：
+
+- 引擎取不到价，或者取到的价不完整（某一档缺输入价或输出价，价格或系数越界）。
+- 零售分组不存在或不可用。
+- 渠道给模型配了推理强度系数。同一个模型会按请求里的强度收不同的钱，目录的一个价格写不出来，这样的模型不上这条路径。
+
+这几种情况下目录保留手填的价格，并写一条警告日志 `OneBridge native price unavailable`，日志里带原因。读不到分组（例如数据库暂时不可用）不算取不到价：这时整个目录读取失败，客户端继续用手上的那一份。字段定义见[模型目录契约](../../contracts/onebridge/model-catalog.openapi.json)，版本 2.0.0。
+
+要留意的几点：
+
+- 目录只有一份。总开关打开而账号不在名单里时，它仍按预付价目表付费，看到的却是引擎价。全量切换前，对外开放的账号都应在名单里，或者让手填价与引擎价保持一致。
+- 同一个模型若还开给 WorkBuddy，WorkBuddy 的请求不走这条路径，仍按发布时的预付价目扣款。
+- 价格变化不推进目录版本号，SSE 不会通知。客户端按 ETag 轮询（官网和控制台每 10 分钟一次）时能看到。
+- 只看分组倍率。给单个账号设的专属倍率会让它的扣款与公开价不同，OneBridge 的零售分组不应设专属倍率。
+- 长上下文分档以分组的开关为准。分组关闭而组内某个 OpenAI 账号单独打开（`openai_long_context_billing_enabled`）时，经这个账号的长请求按高档扣款，目录只列一档。零售分组里的账号不要单独打开它，要分档就在分组上打开。
+- 渠道的计费模型来源用默认的“渠道映射后的模型”或“请求的模型”。选“上游模型”时，扣款按实际服务的账号把模型映射成什么来取价，同一个上架模型经不同账号可能是不同的价，目录只能列其中一个。
+- 上架的模型要有渠道定价。没有渠道价时引擎退回内置价格表，取到的价不受运营控制；DeepSeek 的内置价还带自己的高峰规则，读目录的时刻会影响读到的价。
+
+## 契约
+
+设备契约 [draft.5](../../contracts/onebridge/v1/draft.5/openapi.json) 在 draft.4 上写入这条路径的规则：`x-usage-policy`（准入、欠费、从未付过费账号的限制）、`arrears_units`、明细里没有 `tariff_version` 的记录、`/v1/messages/count_tokens` 和 `/v1/responses/compact` 两个地址，以及 403、`unsupported_feature`、`ambiguous_request` 这几种拒绝。预付请求的规则原样保留在 `x-prepaid-policy`。
+
+服务端同时接受 `OneBridge-Contract: 0.1.0-draft.5` 和 `0.1.0-draft.4`，profile 回显请求的版本；其他取值按 draft.2 处理。两个版本读到的应答相同，已发布的桌面端不用改。桌面端更新锁定版本是它自己的一次发版。
 
 ## 测试
 
@@ -290,6 +352,8 @@ cd backend && go test -count=1 -tags=integration ./cmd/server/ -run TestOneBridg
 ```bash
 cd backend && go test -count=1 -tags=integration ./internal/repository/ -run 'TestOneBridgeWalletUsage|TestUsageBillingRepository'
 ```
+
+其中 `TestOneBridgeWalletUsage_ReportView` 用真实的扣款和真实的用量记录核对视图。账户汇总、活动统计、导出和运营报表的数字在 `TestNativeUsageInReports`（`internal/clientbridge`），目录价格在 `TestManagedGatewayNativeCatalogPrices`（`internal/handler`）；取价函数用仓内的定价样例和真实计费引擎核对，是单元测试 `TestOneBridgeRetailPrices`。契约由 `tools/onebridge/test_native_billing_contract.py` 校验。
 
 入口的判断和交接用一个现成的 PostgreSQL，通过 `ONEBRIDGE_TEST_DATABASE_URL` 指给测试，每个测试在自己的 schema 里建表。没有这个变量时测试会跳过。CI 里的连接串见 [OneBridge 专项 CI](../../.github/workflows/onebridge-contract.yml)。
 
@@ -322,6 +386,8 @@ cd backend && go test -count=1 ./internal/config/ ./internal/handler/ -run 'OneB
 - 输出上限靠上游执行。上游不执行时，从未付费账号的实际花费可以超过估算，网关目前不会自己截断输出。
 - 从未付费账号的 Codex 请求靠并发上限约束，不靠预留：没带输出上限的请求预留只按 `default_max_tokens` 算，同时进行的两笔合计可以超过余额。逐笔的检查仍按最大输出估算。
 - 回复停在输出上限处之后两个工具的表现，只用本地桩模拟过，还没有对真实上游跑过。
-- 用量流水还没有进入运营收入报表，账户页也还不展示欠费金额。
-- 扣款最终失败后的补扣工具和每日欠费清单。
+- 扣款最终失败后的补扣工具。欠费清单在运营报表里，随看随取，没有每日推送。
+- 官网、控制台和桌面端还没有展示欠费额、写入价的两档、分档价和时段价，接口已经提供。
+- 这条路径的模型名和 Token 数只记在 `usage_logs` 里，过了保留期（默认 90 天）就只剩扣款金额。要长期保留明细，得在扣款时把它们另存一份。
+- WorkBuddy 和私有线路的请求仍走预付路径，全量切换时要么把它们一起迁过来，要么保留预付路径给它们用。
 - 真实工具的验证只做了一部分。Claude Code 2.1.358 和 Codex 0.180.0 已经对真实上游跑通流式回复、5 分钟缓存的写入与读取和多轮工具调用，每笔扣款与按上游用量手算的金额一致，那是在功能门之前按预付路径的规则跑的。功能门之后两个工具只对本地桩跑过：默认请求第一次就通过，带着 `context_management` 和全部 beta 到达上游。还没有覆盖 1 小时缓存写入、非流式回复、长回复和长 thinking。

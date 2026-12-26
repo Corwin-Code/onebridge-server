@@ -6,7 +6,7 @@
 
 OneBridge 的网关、Web 控制台和共享契约在此仓库维护。桌面端独立构建、测试和发版。服务端使用 Go、Gin、Ent、PostgreSQL、Redis 和 Vue 3。[V1 架构决策](onebridge_v1_architecture.md) · [桌面端交接](https://github.com/Corwin-Code/onebridge-desktop/blob/main/docs/onebridge/README.md)
 
-当前官网与 API 网关部署在加州。官网、用户和管理员控制台的最新原型、双域名部署和回归入口见[官网发布手册](public-site.md)。WorkBuddy 使用专属设备绑定。GPT 沿用 Responses 适配，Gemini 与 DeepSeek 使用原生 Chat Completions。见[模型发布与撤回手册](workbuddy-models.md)。[三工具契约](../../contracts/onebridge/v1/draft.4/openapi.json)
+当前官网与 API 网关部署在加州。官网、用户和管理员控制台的最新原型、双域名部署和回归入口见[官网发布手册](public-site.md)。WorkBuddy 使用专属设备绑定。GPT 沿用 Responses 适配，Gemini 与 DeepSeek 使用原生 Chat Completions。见[模型发布与撤回手册](workbuddy-models.md)。[三工具契约 draft.5](../../contracts/onebridge/v1/draft.5/openapi.json)在 draft.4 上增补按用量后付的规则，发送 draft.4 的桌面端照旧得到 draft.4。[模型目录契约 2.0](../../contracts/onebridge/model-catalog.openapi.json)
 
 官网与网页控制台的登录期限、在线咨询、模型价目发布和验收入口见[官网与控制台运行手册](portal-support-pricing.md)。
 

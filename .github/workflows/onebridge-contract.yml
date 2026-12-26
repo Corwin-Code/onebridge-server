@@ -31,6 +31,7 @@ jobs:
           python -B tools/onebridge/test_contract.py -v
           python -B tools/onebridge/test_desktop_auth_contract.py -v
           python -B tools/onebridge/test_workbuddy_contract.py -v
+          python -B tools/onebridge/test_native_billing_contract.py -v
       - name: Run the dry-run matrix, offline routes and local TLS tests
         run: |
           python -B tools/onebridge/test_probe_routes.py -v

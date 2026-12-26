@@ -50,9 +50,11 @@ type nativeEntry struct {
 	groupOK error
 	ceiling float64
 	priced  bool
-	asked   []service.InflightEstimateRequest
-	groups  int
-	reply   string // the body of the last answer
+	// unlisted, when set, is why the public catalog cannot state a price.
+	unlisted error
+	asked    []service.InflightEstimateRequest
+	groups   int
+	reply    string // the body of the last answer
 	// answer, when set, writes the answer of the handler after the entry.
 	answer func(*gin.Context)
 }
@@ -97,6 +99,13 @@ func newNativeEntry(t *testing.T) *nativeEntry {
 			require.NotNil(t, key.Group)
 			e.asked = append(e.asked, req)
 			return e.ceiling, e.priced
+		},
+		prices: func(_ context.Context, group *service.Group, _ string) (*service.ContextPricingSchedule, float64, error) {
+			if e.unlisted != nil {
+				return nil, 0, e.unlisted
+			}
+			in, out := 1e-6, 2e-6
+			return &service.ContextPricingSchedule{Tiers: []service.ContextPricingTier{{Input: &in, Output: &out}}}, group.RateMultiplier, nil
 		},
 	}
 	gin.SetMode(gin.TestMode)
@@ -341,6 +350,13 @@ func TestManagedGatewayNativeRefusals(t *testing.T) {
 	e.priced = false
 	refused(http.StatusServiceUnavailable, "service_unavailable")
 	e.priced = true
+
+	// Nor is one the public catalog cannot state the price of: what is served
+	// on this path is charged what the catalog says.
+	e.unlisted = service.ErrOneBridgePriceUnlisted
+	refused(http.StatusServiceUnavailable, "service_unavailable")
+	e.unlisted = nil
+	admitted()
 
 	// An account that never paid is held to what its balance covers.
 	e.ceiling = 3.0
@@ -730,4 +746,107 @@ func TestManagedGatewayNativeUngated(t *testing.T) {
 	status, _ = e.post("/v1/messages", gated.Key, nativeMessages)
 	require.Equal(t, http.StatusTeapot, status)
 	require.Len(t, e.ungated(), 4)
+}
+
+// The public catalog lists what an account pays. A model on the native path is
+// charged by the billing engine, so the catalog shows the engine's prices for
+// it in place of the ones set by hand when it was published.
+func TestManagedGatewayNativeCatalogPrices(t *testing.T) {
+	e := newNativeEntry(t)
+	onebridgefixture.PublishFixture(t, e.db, "fixture")
+	e.router.GET("/api/v1/public/models", e.h.PublicModels)
+	e.router.GET("/api/public/pricing", e.h.Catalog)
+	read := func(path string) (gjson.Result, string) {
+		t.Helper()
+		w := httptest.NewRecorder()
+		e.router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		return gjson.Get(w.Body.String(), `data.items.#(model_id=="fixture")`), w.Header().Get("ETag")
+	}
+	limit := 100000
+	price := func(v float64) *float64 { v /= 1e6; return &v }
+	var asked []string
+	e.h.native.prices = func(_ context.Context, group *service.Group, model string) (*service.ContextPricingSchedule, float64, error) {
+		asked = append(asked, model)
+		require.EqualValues(t, 901, group.ID)
+		return &service.ContextPricingSchedule{
+			Tiers: []service.ContextPricingTier{
+				{MaxTokens: &limit, Input: price(0.1), Output: price(0.5), CacheWrite: price(0.125), CacheWrite1h: price(0.2), CacheRead: price(0.01)},
+				{MinTokens: limit, Input: price(0.5), Output: price(2.5), CacheWrite: price(0.625), CacheWrite1h: price(1), CacheRead: price(0.05)},
+			},
+			TimePricing: &service.TimePricingSchedule{Timezone: "Asia/Shanghai", WeekdaysOnly: true,
+				Periods: []service.TimePricingPeriod{{StartTime: "09:00", EndTime: "12:00", Multiplier: 2}}},
+		}, 3.3, nil
+	}
+
+	// Published for the prepaid path only: the engine is not asked.
+	item, handTag := read("/api/v1/public/models")
+	require.Equal(t, "0.01", item.Get("input_price_cny").String())
+	require.Equal(t, "0.02", item.Get("output_price_cny").String())
+	require.False(t, item.Get("cache_write_price_cny_by_ttl").Exists())
+	require.False(t, item.Get("price_bands").Exists())
+	require.False(t, item.Get("time_prices").Exists())
+	require.Empty(t, asked)
+
+	_, err := e.db.Exec(`INSERT INTO ob_native_routes(model_id,group_id) VALUES ('fixture',901)`)
+	require.NoError(t, err)
+	for _, path := range []string{"/api/v1/public/models", "/api/public/pricing"} {
+		item, tag := read(path)
+		require.Equal(t, "0.33", item.Get("input_price_cny").String(), path)
+		require.Equal(t, "0.033", item.Get("cache_read_price_cny").String(), path)
+		require.Equal(t, "1.65", item.Get("output_price_cny").String(), path)
+		require.Equal(t, "0.4125", item.Get("cache_write_price_cny").String(), path)
+		require.JSONEq(t, `{"5m":"0.4125","1h":"0.66"}`, item.Get("cache_write_price_cny_by_ttl").Raw, path)
+		require.JSONEq(t, `[
+          {"max_context_tokens_inclusive":100000,"input_price_cny":"0.33","cache_read_price_cny":"0.033","output_price_cny":"1.65","cache_write_price_cny_by_ttl":{"5m":"0.4125","1h":"0.66"}},
+          {"max_context_tokens_inclusive":null,"input_price_cny":"1.65","cache_read_price_cny":"0.165","output_price_cny":"8.25","cache_write_price_cny_by_ttl":{"5m":"2.0625","1h":"3.30"}}]`,
+			item.Get("price_bands").Raw, path)
+		require.JSONEq(t, `{"timezone":"Asia/Shanghai","weekdays_only":true,"periods":[{"start":"09:00","end":"12:00","price_factor":"2"}]}`, item.Get("time_prices").Raw, path)
+		// What the catalog says of the model itself is untouched.
+		require.Equal(t, "fixture", item.Get("display_name").String(), path)
+		require.NotEmpty(t, item.Get("tools").Array(), path)
+		if path == "/api/v1/public/models" {
+			// A client that polls with If-None-Match sees the change of price.
+			require.NotEqual(t, handTag, tag)
+			w := httptest.NewRecorder()
+			req := httptest.NewRequest(http.MethodGet, path, nil)
+			req.Header.Set("If-None-Match", tag)
+			e.router.ServeHTTP(w, req)
+			require.Equal(t, http.StatusNotModified, w.Code)
+		}
+	}
+	require.Equal(t, []string{"fixture", "fixture", "fixture"}, asked)
+
+	// A Responses model lists the lifetimes of its own protocol.
+	e.group.Platform = service.PlatformOpenAI
+	item, _ = read("/api/v1/public/models")
+	require.Equal(t, "0.4125", item.Get("cache_write_price_cny").String())
+	require.JSONEq(t, `{"30m":"0.4125"}`, item.Get("cache_write_price_cny_by_ttl").Raw)
+	e.group.Platform = service.PlatformAnthropic
+
+	// A model the engine cannot price keeps the prices set by hand, and so
+	// does one whose retail group is gone.
+	e.h.native.prices = func(context.Context, *service.Group, string) (*service.ContextPricingSchedule, float64, error) {
+		return nil, 0, service.ErrModelPricingUnavailable
+	}
+	item, _ = read("/api/v1/public/models")
+	require.Equal(t, "0.01", item.Get("input_price_cny").String())
+	require.False(t, item.Get("price_bands").Exists())
+	e.groupOK = service.ErrGroupNotFound
+	item, _ = read("/api/v1/public/models")
+	require.Equal(t, "0.01", item.Get("input_price_cny").String())
+
+	// Not reaching the groups is not a price. The read fails, and a client
+	// keeps the catalog it has rather than one with other prices.
+	e.groupOK = errors.New("database is down")
+	w := httptest.NewRecorder()
+	e.router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v1/public/models", nil))
+	require.GreaterOrEqual(t, w.Code, http.StatusInternalServerError, w.Body.String())
+	e.groupOK = nil
+
+	// With the switch off every model is on the prepaid path again.
+	e.h.native = nil
+	item, tag := read("/api/v1/public/models")
+	require.Equal(t, "0.01", item.Get("input_price_cny").String())
+	require.Equal(t, handTag, tag)
 }

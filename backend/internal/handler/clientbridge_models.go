@@ -15,9 +15,11 @@ import (
 )
 
 // ETag covers availability as well as price updates. A suspended account may
-// change the representation without a new operator publication.
+// change the representation without a new operator publication, and so may a
+// price the billing engine works out: a client that polls with If-None-Match
+// sees either.
 func (h *ClientBridgeHandler) PublicModels(c *gin.Context) {
-	page, err := h.store.PublicCatalog(c.Request.Context())
+	page, err := h.publicCatalog(c.Request.Context())
 	if err != nil {
 		bridgeFailure(c, err)
 		return

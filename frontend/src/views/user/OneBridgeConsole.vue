@@ -36,7 +36,7 @@ async function watchNotices(user: number) {
 let account = 0, admin = false, revision = 0, paying = false
 type Product = { product_id: string; amount_cny_fen: string; methods: string[] }
 let products: Product[] = []
-const get = async (url:string) => (await api.get(url,{headers:{'OneBridge-Contract':'0.1.0-draft.4'}})).data
+const get = async (url:string) => (await api.get(url,{headers:{'OneBridge-Contract':'0.1.0-draft.5'}})).data
 const portalGet = async (url:string) => (await api.get(url,{baseURL:'/api'})).data
 const portalPost = async (url:string,body:unknown) => (await api.post(url,body,{baseURL:'/api'})).data
 const notice = (message:string) => channel?.postMessage({notice:message})
