@@ -80,9 +80,12 @@ const estimator = (() => {
     id('res-detail').textContent = text('按当前用量 ', 'At this usage ') + money(total) + text(' / 月', ' / month');
     id('res-official').textContent = difference(delta) + ' · ' + (Math.abs(delta) / (plan * rate) * 100).toFixed(1) + '%';
     id('res-saved').textContent = saved < 0 ? difference(saved) : money(saved);
+    const more = price.price_bands || price.time_prices;
     id('estimate-note').textContent = text(
-      '用量按 ±20% 浮动。按示例汇率 $1 ≈ ' + money(rate) + ' 对比月费，不比较权益。缓存节省以相同输入全部未命中为基准。缓存写入另计。',
-      'Range assumes ±20% usage. At $1 ≈ ' + money(rate) + ', compare spend only, not plan benefits. Cache savings assume the same input without hits. Cache writes are extra.');
+      '用量按 ±20% 浮动。按示例汇率 $1 ≈ ' + money(rate) + ' 对比月费，不比较权益。缓存节省以相同输入全部未命中为基准。缓存写入另计。' +
+        (more ? '按价目表所列单价估算，长提示词和加价时段的价格另计。' : ''),
+      'Range assumes ±20% usage. At $1 ≈ ' + money(rate) + ', compare spend only, not plan benefits. Cache savings assume the same input without hits. Cache writes are extra.' +
+        (more ? ' Uses the rates in the price table; long prompts and peak hours are priced separately.' : ''));
   }
 
   root.addEventListener('click', event => {

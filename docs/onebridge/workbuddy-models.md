@@ -17,7 +17,7 @@
 
 管理员发布须有 JWT、管理权限和控制台操作权限。`POST /api/admin/models/workbuddy` 锁定当前目录版本，用一次事务发布四项。版本过期、已有冲突草稿、不可用分组会整体失败。冻结、重试、结算仍使用原有账本。GPT 继续走原适配器。新模型直接转发标准 Chat 消息和工具调用，流式请求内部要求 usage，按客户端选择决定是否对外显示统计块。输入减去缓存命中后按输入价收费，命中及输出各计一次。冲突或残缺的回执不能作为成功结算依据。
 
-公开目录使用 `protocol=chat/completions`。设备请求带 `OneBridge-Contract: 0.1.0-draft.4`，兼容既有计费协议枚举。十个模型对应十二条工具路由，Claude Code 四条、Codex 两条、WorkBuddy 六条。同一模型的通知已读状态跨撤回和恢复保留。
+公开目录使用 `protocol=chat/completions`。设备请求带 `OneBridge-Contract: 0.1.0-draft.4` 或 `0.1.0-draft.5`，兼容既有计费协议枚举。十个模型对应十二条工具路由，Claude Code 四条、Codex 两条、WorkBuddy 六条。同一模型的通知已读状态跨撤回和恢复保留。
 
 ## WorkBuddy 的 DeepSeek Pro 思考开关
 

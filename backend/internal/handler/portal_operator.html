@@ -383,5 +383,24 @@
             </table>
           </div>
         </div>
+        <div class="bg-white rounded-2xl border border-[#E8E6DF] p-6">
+          <div class="flex flex-wrap items-baseline justify-between gap-3 mb-1">
+            <h3 class="text-base font-semibold text-[#141413]" data-en="Accounts in arrears">欠费账号</h3>
+            <p id="arrears-total" class="font-mono-num text-xs text-[#6E6D68]"></p>
+          </div>
+          <p class="text-xs text-[#6E6D68] mb-4" data-en="Usage charged beyond the balance. It already counts as revenue and is cleared by the next top-up.">扣款超过余额的部分，已计入营收，账号下次充值时先行抵扣。</p>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse min-w-[480px]">
+              <thead>
+                <tr class="border-b border-[#ECEAE3] text-xs text-[#6E6D68]">
+                  <th class="py-2.5 pr-4 font-medium" data-en="Account">账号</th>
+                  <th class="py-2.5 px-4 font-medium text-right" data-en="Owed (¥)">欠费 (¥)</th>
+                  <th class="py-2.5 pl-4 font-medium text-right" data-en="Last charge">最近扣款</th>
+                </tr>
+              </thead>
+              <tbody id="arrears-body" class="divide-y divide-[#F4F3EE] text-sm"></tbody>
+            </table>
+          </div>
+        </div>
       </section>
 </template>

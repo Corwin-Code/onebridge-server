@@ -268,6 +268,14 @@ const operatorUI = (() => {
         <td class="py-3 px-4 text-right font-mono-num text-[#6E6D68]">${money(row.cost_units)}</td>
         <td class="py-3 pl-4 text-right font-mono-num font-semibold text-[#0F766E]">${margin(row)}</td>
       </tr>`).join('') || `<tr><td colspan="5" class="py-8 text-center text-xs text-[#8A8882]">${t('近 7 日暂无模型调用营收数据','No model revenue for the last seven days')}</td></tr>`;
+    const owing = ops.arrears || [];
+    q('#arrears-total').textContent = owing.length ? t('合计 ','Total ') + money(ops.arrears_units) : '';
+    q('#arrears-body').innerHTML = owing.map(row => `
+      <tr class="hover:bg-[#FAF9F5]/80">
+        <td class="py-3 pr-4 text-[#141413] break-all">${esc(row.email || '#' + row.user_id)}</td>
+        <td class="py-3 px-4 text-right font-mono-num font-medium text-[#B4532A]">${money(row.arrears_units)}</td>
+        <td class="py-3 pl-4 text-right text-xs text-[#6E6D68] whitespace-nowrap">${row.last_charged_at ? date(row.last_charged_at, true) : '—'}</td>
+      </tr>`).join('') || `<tr><td colspan="3" class="py-8 text-center text-xs text-[#8A8882]">${t('没有欠费账号','No account owes anything')}</td></tr>`;
     const days = ops.daily || [];
     const income = days.map(x => Number(x.spent_units)/1e8);
     const cost = days.map(x => x.cost_units == null ? null : Number(x.cost_units)/1e8);

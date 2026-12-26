@@ -151,7 +151,7 @@
           },
           {
             id: 'billing', title: '3. 透明账单与粘性缓存',
-            body: '打开网页控制台的「透明账单」，选择一笔请求，核对输入、缓存读取和输出的 Token 数及实际费用。每笔费用按请求发起时的官方单价计算。',
+            body: '打开网页控制台的「透明账单」，选择一笔请求，核对输入、缓存读写和输出的 Token 数及实际费用。每笔费用在请求结束后按实际用量和官方价目计算。',
             steps: ['多轮对话中，如果重复输入命中缓存，可以在账单中查看缓存读取量和节省的费用。', '微信或支付宝 ¥25 起充，余额永久有效。邀请好友享 10% 算力返佣。', '单笔实付满 ¥200，可在网页控制台申请电子发票。']
           },
           {
@@ -197,7 +197,7 @@
           },
           {
             id: 'billing', title: '3. Transparent Billing & Prompt Cache',
-            body: 'Open Billing in the web console. Select a request to review input, cache reads, output tokens and the actual charge. The prices in effect when the request started apply.',
+            body: 'Open Billing in the web console. Select a request to review input, cache reads, cache writes, output tokens and the actual charge. Each request is charged when it ends, for the tokens it used at the published prices.',
             steps: ['When repeated input is read from cache, check your bill for the number of cached tokens and the amount saved.', 'Top up from ¥25. Balances never expire. Earn 10% in referral credits.', 'Request an e-invoice in the web console for a single net payment of ¥200 or more.']
           },
           {

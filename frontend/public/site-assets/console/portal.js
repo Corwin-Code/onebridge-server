@@ -103,6 +103,37 @@
     document.addEventListener('visibilitychange',()=>{clearTimeout(timer);if(!document.hidden)void poll();});
   }
   document.addEventListener('keydown',e=>{if(e.key==='Escape'){menuOpen(false);if(open)toggleChat(false);}});
+  // The four price columns hold the first band, outside the listed hours, with
+  // the cache write of the shortest lifetime: five minutes on a Messages model,
+  // thirty on a Responses model. Everything else a model charges is a line here.
+  window.onebridgePriceNotes = (model, english) => {
+    const say = (zh, en) => english ? en : zh;
+    const size = n => n % 1e6 === 0 ? n / 1e6 + 'M' : n % 1e3 === 0 ? n / 1e3 + 'K' : String(n);
+    const kept = {'1h':say('1 小时', '1 hour'), '12h':say('12 小时', '12 hours')};
+    const longer = writes => Object.keys(kept).filter(key => writes?.[key] != null)
+      .map(key => say('保留 ' + kept[key] + ' ¥', kept[key] + ' ¥') + writes[key]);
+    const notes = [];
+    const flat = longer(model.cache_write_price_cny_by_ttl);
+    if (flat.length) notes.push(say('缓存写入：', 'Cache writes: ') + flat.join(say('，', ', ')));
+    const bands = model.price_bands || [];
+    bands.slice(1).forEach((band, i) => {
+      const writes = band.cache_write_price_cny_by_ttl, extra = longer(writes);
+      notes.push(say('输入超过 ' + size(bands[i].max_context_tokens_inclusive) + ' Token 的请求：',
+        'Requests with more than ' + size(bands[i].max_context_tokens_inclusive) + ' input tokens: ') + [
+        say('输入 ¥', 'input ¥') + band.input_price_cny,
+        say('缓存读取 ¥', 'cache read ¥') + band.cache_read_price_cny,
+        say('缓存写入 ¥', 'cache write ¥') + (writes['5m'] ?? writes['30m']) + (extra.length ? say('（', ' (') + extra.join(say('，', ', ')) + say('）', ')') : ''),
+        say('输出 ¥', 'output ¥') + band.output_price_cny].join(' · '));
+    });
+    const hours = model.time_prices;
+    if (hours?.periods?.length) {
+      const zone = hours.timezone === 'Asia/Shanghai' ? say('北京时间', 'Beijing time') : hours.timezone;
+      notes.push((hours.weekdays_only ? say('工作日 ', 'Weekdays ') : say('每天 ', 'Every day ')) + hours.periods.map(period =>
+        period.start + '–' + period.end + say(' 按表中价格的 ' + period.price_factor + ' 倍计费', ' at ' + period.price_factor + '× the listed prices'))
+        .join(say('，', ', ')) + say('（' + zone + '）', ' (' + zone + ')'));
+    }
+    return notes;
+  };
   // Both the site and the console derive every pill from the same live rows.
   // Keep catalog order on ties and reset a retired selection on the next read.
   window.onebridgeFamilyFilters = (container, rows, current, key, allLabel) => {
@@ -162,6 +193,11 @@
       cell('¥'+p.output_price_cny,'py-4 px-3 text-right font-mono text-charcoal-700 tabular-nums whitespace-nowrap');
       const label=p.tools.map(x=>toolNames[x]||x).join(' · ');
       cell(label,'py-4 pl-4 pr-7 text-right text-xs text-charcoal-500');
+      const notes=window.onebridgePriceNotes(p,en());
+      if(!notes.length)continue;
+      const more=body.insertRow(),note=more.insertCell();
+      more.className='price-note';note.colSpan=7;
+      for(const text of notes){const line=document.createElement('p');line.textContent=text;note.append(line);}
     }
   }
   // The site and the console iframe share one public reader. Changes are

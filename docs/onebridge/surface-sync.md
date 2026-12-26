@@ -14,7 +14,7 @@
 | `PATCH /api/v1/user/profile`、`PATCH /api/v1/client/account/profile` | 按字段保存，沿用原有 `PUT /api/v1/client/account/profile`。昵称 1–32 个 UTF-16 码元。头像提交 256×256 居中裁切的 PNG、JPEG 或 WebP data URI。校验声明、文件头、解码和尺寸，拒绝 SVG、远程 URL、超过 100 KiB 或边长超过 512 的图片。请求上限 150 KiB。传 `null` 或空串恢复默认。 |
 | `GET /api/v1/client/notifications` | `items[]` 合并定向公告、可调用新模型、可用余额低于 ¥10 的提醒及版本更新。可选 `desktop_version` 不带 v 前缀，低于最新版本才展示更新。 |
 | `POST /api/v1/client/notifications/{id}/read`、`POST /api/v1/client/notifications/read-all`、`DELETE /api/v1/client/notifications` | 对同一用户当前可见集合操作，沿用列表的版本参数。清空仅隐藏，不删除原公告，不影响其他用户和未来事件。 |
-| `GET /api/v1/client/profile` | 保持 `OneBridge-Contract: 0.1.0-draft.4`、ETag 和 304。`topup_products[].amount_cny_fen` 为字符串，启用有效支付方式时依次为 2500、5000、10000、20000、50000、100000。迁移不自动启用支付渠道。 |
+| `GET /api/v1/client/profile` | 回显请求的 `OneBridge-Contract`（`0.1.0-draft.5` 或 `0.1.0-draft.4`），保持 ETag 和 304。`topup_products[].amount_cny_fen` 为字符串，启用有效支付方式时依次为 2500、5000、10000、20000、50000、100000。迁移不自动启用支付渠道。 |
 | `POST /api/v1/client/topups/quote`、`POST /api/v1/client/topups` | 商品和实付均须满足 ¥25 下限。优惠后不足时返回 422 与 `minimum_payment_required`。历史订单和支付回调沿用原始金额。 |
 | `GET /api/v1/client/billing/orders`、`POST /api/v1/client/topups/{order_id}/invoice` | 单笔实付满 ¥200，可在网页控制台申请电子发票。扣除成功退款，存在未决退款时暂缓，提交时重新校验。 |
 | `GET /api/v1/client/referrals/invite` | 沿用 `https://onebridge.site/?ref=…`，按好友实付金额计算 10% 算力返佣，退款按原规则冲减。 |

@@ -525,6 +525,7 @@
               <div>
                 <p class="text-xs text-white/65 font-medium">可用余额（人民币）</p>
                 <p id="overview-balance" tabindex="0" class="font-mono-num text-4xl font-semibold tracking-tight mt-2"></p>
+                <p id="overview-arrears" hidden role="status" class="text-xs text-[#F4B6A1] mt-2"></p>
               </div>
               <span class="px-2.5 py-1 rounded-full bg-[#D97757]/20 border border-[#D97757]/35 text-[#F4B6A1] text-[11px] font-medium">余额永久有效</span>
               <button hidden id="u-trial" class="text-xs text-white" data-action="trial">领取体验金</button>
@@ -626,7 +627,7 @@
           <div class="flex flex-wrap items-center justify-between gap-4 mb-5">
             <div>
               <h2 class="text-base font-semibold text-[#141413]">逐笔消费明细</h2>
-              <p class="text-xs text-[#6E6D68] mt-0.5">按实际 Token 用量透明结算，完整展示输入、缓存读取与输出消耗</p>
+              <p class="text-xs text-[#6E6D68] mt-0.5">按实际 Token 用量透明结算，完整展示输入、缓存读写与输出消耗</p>
             </div>
             <div class="flex items-center gap-2.5">
               <select id="billing-model-filter" class="max-w-[200px] h-9 rounded-xl border border-[#E5E3DC] bg-[#FAF9F5] px-3 text-xs font-medium text-[#141413] focus:outline-none focus:border-[#0F766E]">
@@ -645,7 +646,7 @@
                 <tr class="border-b border-[#ECEAE3] text-xs text-[#6E6D68]">
                   <th class="py-2.5 pr-4 font-medium">调用时间</th>
                   <th class="py-2.5 px-4 font-medium">工具与模型</th>
-                  <th class="py-2.5 px-4 font-medium text-right">输入 / 缓存读取 / 输出</th>
+                  <th class="py-2.5 px-4 font-medium text-right">输入 / 缓存读取 / 缓存写入 / 输出</th>
                   <th class="py-2.5 px-4 font-medium text-right">实付费用</th>
                   <th class="py-2.5 pl-4 font-medium text-right">结算状态</th>
                 </tr>
@@ -713,7 +714,7 @@
           <div class="flex flex-wrap items-start justify-between gap-4 pb-5 border-b border-[#F0EFE9]">
             <div>
               <h2 class="text-lg font-semibold text-[#141413]">官方公开价目表</h2>
-              <p class="text-xs text-[#6E6D68] mt-1">按实际 Token 用量透明计费，单一人民币单价，无月费门槛、余额永久有效。</p>
+              <p class="text-xs text-[#6E6D68] mt-1">按实际 Token 用量透明计费，人民币标价，无月费门槛、余额永久有效。</p>
             </div>
             <div class="flex flex-wrap items-center gap-3">
               <span class="px-3 py-1 rounded-full bg-[#F0FDFA] border border-[#CCFBF1] text-[#0F766E] text-xs font-medium">单位：元 / 百万 Token</span>

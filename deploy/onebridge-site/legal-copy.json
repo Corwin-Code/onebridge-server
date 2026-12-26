@@ -32,8 +32,8 @@
     "These Terms of Service apply to the OneBridge website, desktop client, web console, and gateway services."
   ],
   "updated": [
-    "更新于 2026 年 12 月 13 日",
-    "Updated December 13, 2026"
+    "更新于 2026 年 12 月 26 日",
+    "Updated December 26, 2026"
   ],
   "support": [
     "联系 OneBridge 支持团队",
@@ -112,8 +112,8 @@
     "Prices, payments and refunds"
   ],
   "tm3b": [
-    "控制台展示可用模型、支付方式与公开单价。人民币用量费用按请求发起时的公开价目实时结算。提交付费请求前请核对价格。如需查询订单或申请退回实付金额，请通过控制台或下方邮箱联系 OneBridge 支持团队。",
-    "The console shows available models, payment methods and published rates. We bill usage in real time in CNY at the published rates in effect when you submit your request. Check the price before sending a paid request. For order inquiries or a refund of the amount you paid, contact OneBridge support through the console or by email at the address below."
+    "控制台展示可用模型、支付方式与公开单价。用量费用以人民币计，每次请求结束后按实际用量和公开价目扣除。单次请求的费用超过可用余额时，差额记为欠费：欠费结清前不能发起新请求，充值金额优先抵扣欠费。提交付费请求前请核对价格。如需查询订单或申请退回实付金额，请通过控制台或下方邮箱联系 OneBridge 支持团队。",
+    "The console shows available models, payment methods and published rates. We bill usage in CNY when each request ends, for the tokens it used at the published rates. If a request costs more than your available balance, the difference is recorded as an amount owed: you cannot send new requests until it is cleared, and your next top-up is applied to it first. Check the price before sending a paid request. For order inquiries or a refund of the amount you paid, contact OneBridge support through the console or by email at the address below."
   ],
   "tm4": [
     "合理使用与服务变动",
@@ -300,8 +300,8 @@
     "OneBridge official pricing"
   ],
   "pricingDesc": [
-    "查看已开放模型的输入、缓存读取与输出单价，单位为人民币元 / 百万 Token。",
-    "View input, cache read and output rates in CNY per million tokens for available models."
+    "查看已开放模型的输入、缓存读取、缓存写入与输出单价，单位为人民币元 / 百万 Token。",
+    "View input, cache read, cache write and output rates in CNY per million tokens for available models."
   ],
   "contents": [
     "章节目录",

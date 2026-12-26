@@ -24,7 +24,9 @@ export async function consoleRegression(browser,configure,origin) {
       window.setCatalog=items=>ch.port1.postMessage({catalog:{items}});
       window.operatorSnapshot=(managementView,role='admin')=>ch.port1.postMessage({snapshot:{
         role,isAdmin:true,managementView,person:{email:'operator@example.invalid'},
-        ops:{revenue_units:'0',cost_units:'0',gross_profit_units:'0',models:[],active_users:0,
+        summary:{available_units:'0',arrears_units:'54080000'},
+        ops:{revenue_units:'0',cost_units:'0',gross_profit_units:'0',models:[],active_users:0,arrears_units:'54080000',
+          arrears:[{user_id:7,email:'owing@example.invalid',arrears_units:'54080000',last_charged_at:'2026-12-16T10:00:00Z'}],
           daily:Array.from({length:7},(_,i)=>({day:'2026-12-0'+(i+1),spent_units:'0',cost_units:'0'}))}
       }});
       ch.port1.onmessage=({data})=>{
@@ -95,7 +97,7 @@ export async function consoleRegression(browser,configure,origin) {
       await f.locator('#btn-account-menu').click();
       assert.equal(await f.locator('#dropdown-email').evaluate(n=>getComputedStyle(n).whiteSpace),'nowrap');
       await f.locator('#menu-go-ledger').click();
-      assert.deepEqual(await f.locator('#view-billing th').allInnerTexts(),['调用时间','工具与模型','输入 / 缓存读取 / 输出','实付费用','结算状态']);
+      assert.deepEqual(await f.locator('#view-billing th').allInnerTexts(),['调用时间','工具与模型','输入 / 缓存读取 / 缓存写入 / 输出','实付费用','结算状态']);
       await f.locator('[data-user-tab=pricing]').click();
       await f.getByText('精选模型接入中',{exact:true}).waitFor();
       assert.equal(await f.locator('#console-pricing-body tr,[data-price-filter]').count(),0);
@@ -108,6 +110,19 @@ export async function consoleRegression(browser,configure,origin) {
       assert.equal(await f.locator('#view-pricing>div').evaluate(el=>el.getBoundingClientRect().bottom),height-24);
       assert.deepEqual(await f.locator('#view-pricing th').allInnerTexts(),['模型名称','所属系列','输入 (¥/1M)','缓存读取 (¥/1M)','缓存写入 (¥/1M)','输出 (¥/1M)','适用工具']);
       assert.deepEqual(await f.locator('#console-pricing-body tr td:nth-child(n+3):nth-child(-n+6)').allInnerTexts(),['¥1.00','¥0.10','¥1.25','¥2.00']);
+      assert.equal(await f.locator('#console-pricing-body .price-note').count(),0);
+      await pg.evaluate(()=>window.setCatalog([{model_id:'claude-example',display_name:'claude-example',family:'Claude',tools:['claude_code'],
+          input_price_cny:'0.33',cache_read_price_cny:'0.033',cache_write_price_cny:'0.4125',output_price_cny:'1.65',
+          cache_write_price_cny_by_ttl:{'5m':'0.4125','1h':'0.66'},
+          price_bands:[{max_context_tokens_inclusive:200000,input_price_cny:'0.33',cache_read_price_cny:'0.033',output_price_cny:'1.65',cache_write_price_cny_by_ttl:{'5m':'0.4125','1h':'0.66'}},
+            {max_context_tokens_inclusive:null,input_price_cny:'0.66',cache_read_price_cny:'0.066',output_price_cny:'2.475',cache_write_price_cny_by_ttl:{'5m':'0.825','1h':'1.32'}}],
+          time_prices:{timezone:'Asia/Shanghai',weekdays_only:true,periods:[{start:'09:00',end:'12:00',price_factor:'2'},{start:'14:00',end:'18:00',price_factor:'1.5'}]}}]));
+      await f.locator('[data-price-filter="Claude"]').waitFor();
+      assert.deepEqual(await f.locator('#console-pricing-body tr:not(.price-note) td:nth-child(n+3):nth-child(-n+6)').allInnerTexts(),['¥0.33','¥0.033','¥0.4125','¥1.65']);
+      assert.deepEqual(await f.locator('#console-pricing-body tr.price-note p').allInnerTexts(),['缓存写入：保留 1 小时 ¥0.66',
+          '输入超过 200K Token 的请求：输入 ¥0.66 · 缓存读取 ¥0.066 · 缓存写入 ¥0.825（保留 1 小时 ¥1.32） · 输出 ¥2.475',
+          '工作日 09:00–12:00 按表中价格的 2 倍计费，14:00–18:00 按表中价格的 1.5 倍计费（北京时间）']);
+      assert.equal(await f.locator('#console-pricing-body tr.price-note td').getAttribute('data-label'),null);
       await pg.evaluate(()=>window.setCatalog([]));
       await f.getByText('精选模型接入中',{exact:true}).waitFor();
       await f.locator('[data-user-tab=referral]').click();
@@ -131,6 +146,7 @@ export async function consoleRegression(browser,configure,origin) {
         assert.equal(await value.innerText(),'¥86.53');
         assert.equal(await value.getAttribute('data-precise'),'¥86.528800');
       }
+      assert.equal(await f.locator('#overview-arrears').isVisible(),false);
       const labels=await f.locator('#billingTrendChart').evaluate(c=>{
         const chart=c.ownerDocument.defaultView.Chart.getChart(c);
         const label=chart.options.plugins.tooltip.callbacks.label;
@@ -169,6 +185,12 @@ export async function consoleRegression(browser,configure,origin) {
         await f.locator('#role-'+role).click();
         await f.locator('#role-'+role+'[aria-selected=true]').waitFor();
         assert.equal((await roleSwitch.boundingBox()).x,initial.x);
+        // An account that owes sees zero available and the amount owed.
+        if(role==='user'){
+          await f.locator('[data-user-tab=overview]').click();
+          assert.equal(await f.locator('#overview-balance').innerText(),'¥0.00');
+          assert.equal(await f.locator('#overview-arrears').innerText(),'欠费 ¥0.54。结清前不能发起新请求，充值会先抵扣欠费。');
+        }
       }
       await f.locator('[data-a-tab=chats]').click();
       await f.locator('#chat-closed-banner').waitFor();
@@ -218,6 +240,8 @@ export async function consoleRegression(browser,configure,origin) {
       assert.equal(await f.locator('#kpi-cost').innerText(),'¥0.00');
       assert.equal(await f.locator('#kpi-profit').innerText(),'¥0.00');
       assert.match(await f.locator('#kpi-margin').innerText(),/0\.0%/);
+      assert.equal(await f.locator('#arrears-total').innerText(),'合计 ¥0.54');
+      assert.deepEqual(await f.locator('#arrears-body td:nth-child(-n+2)').allInnerTexts(),['owing@example.invalid','¥0.54']);
     }
     await checkConsoleLayout(pg,f);
     assert.equal(errors.length,0);
