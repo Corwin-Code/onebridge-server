@@ -145,7 +145,7 @@ func initializeApplication(buildInfo handler.BuildInfo) (*Application, error) {
 	paymentConfigService := service.ProvidePaymentConfigService(client, settingRepository, encryptionKey)
 	paymentService := service.ProvidePaymentService(client, registry, defaultLoadBalancer, redeemService, subscriptionService, paymentConfigService, userRepository, groupRepository, affiliateService, notificationEmailService)
 	modelCatalogCache := repository.NewModelCatalogCache(redisClient)
-	clientBridgeHandler, err := handler.ProvideClientBridge(db, configConfig, gatewayService, openAIGatewayService, httpUpstream, paymentService, modelCatalogCache, concurrencyService)
+	clientBridgeHandler, err := handler.ProvideClientBridge(db, configConfig, gatewayService, openAIGatewayService, paymentService, modelCatalogCache)
 	if err != nil {
 		return nil, err
 	}

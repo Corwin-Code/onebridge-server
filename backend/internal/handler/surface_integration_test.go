@@ -113,7 +113,11 @@ func TestSurfaceInboxAndProducts(t *testing.T) {
 	}
 	f.request("DELETE", inbox+old, "", 204)
 	require.Empty(t, list(old).Array())
+	// A model is news once it can be used: published, and listed for the
+	// native path.
 	f.publish()
+	require.Empty(t, list(old).Array())
+	f.serve("demo")
 	notices := list(old).Array()
 	require.Len(t, notices, 1)
 	require.Equal(t, "model", notices[0].Get("category").String())

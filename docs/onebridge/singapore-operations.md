@@ -14,7 +14,7 @@
    ```
 
 3. 按物理请求关联探测记录、最终出站字段、供应商终态和实扣账单。Messages 核对 `max_tokens`，Responses 核对 `max_output_tokens` 及含推理的输出总量。触顶样本应观察到原生长度终态，实际总输出不得越限。分别复算输入、输出、缓存读写数量和采购金额。即使 `protocol_result=PASS`，脚本仍以退出码 3 提示人工核账。保留原始报告，以独立签收记录给出逐路结论。[探测器](../../tools/onebridge/probe_routes.py) · [原生协议与场景](../../tools/onebridge/native_protocol.py)
-4. 在获准的真实 CLI 场景补缓存样本。按模型的缓存条件准备合成前缀，首次请求后，在有效期内用同一分组、模型和前缀续轮。将 Messages 的 `usage.cache_read_input_tokens` 或 Responses 的 `usage.input_tokens_details.cached_tokens` 对到同一请求的供应商明细和桌面的 `cache_read_tokens`。每个首发分组留一组冷、热样本，至少一笔读取大于零。缺字段记未知，供应商实报零才记零。对不齐的分组继续关闭，修正后复验。[用量映射](../../backend/internal/clientbridge/meter.go)
+4. 在获准的真实 CLI 场景补缓存样本。按模型的缓存条件准备合成前缀，首次请求后，在有效期内用同一分组、模型和前缀续轮。将 Messages 的 `usage.cache_read_input_tokens` 或 Responses 的 `usage.input_tokens_details.cached_tokens` 对到同一请求的供应商明细和桌面的 `cache_read_tokens`。每个首发分组留一组冷、热样本，至少一笔读取大于零。缺字段记未知，供应商实报零才记零。对不齐的分组继续关闭，修正后复验。[用量怎样进账户页和报表](native-wallet-billing.md#账户页导出和运营报表)
 5. 四路实测签收后向供应商**申请提并发**。取得书面获批值、作用范围和生效时间，再配置 OneBridge 上游账户的并发。多个 Key、模型或两个 CLI 共用配额时，各入口合计的在途请求须低于获批值，并为其他调用留余量。例如共享上限 20、本方独占时可先合计配 18。用桩在多实例上验证占槽、超限请求的物理出站次数及 SSE 结束／取消后的释放，随后用获准的小流量核对供应商侧峰值和 429。无有效余量时延后开放。钱包的低余额并发 1 继续独立生效。[账户并发配置](../../backend/ent/schema/account.go) · [设备请求转发](../../backend/internal/handler/clientbridge_gateway.go)
 
 ## 上游余额低水位告警脚本
@@ -33,5 +33,5 @@
 ## 备用上游与人工切流
 
 - 上线前至少预留一条能独立供货的冷备，按已售协议列出覆盖关系、独立预付余额、获批并发和适用主体。核对主备的号池或故障域，来自同一号池的第二把 Key 仍有共同中断风险。备用分组与主分组执行同样的 token、硬上限、缓存和实扣验收。
-- 冷备在正常流量下的权重为 0。当前 `ob_routes` 只有启用开关，网关还核对价目锁定的供应商账户与 origin。为备用账户使用独立组和不可变 `tariff_version`，核对受邀用户的分组权限及模型白名单，演练后设 `ob_routes.enabled=false`。检查正常请求在备用侧的出站数为零。[线路开关](../../backend/migrations/254_onebridge_devices.sql) · [选路与价目](../../backend/internal/clientbridge/native.go)
+- 冷备在正常流量下不接请求。一个模型在 `ob_native_routes` 里只指一个零售分组，主备自动切换还没有做：备用账号放在独立的分组里，渠道给它写好同样的模型价格，演练时把模型的路由改指备用分组，演练后改回。检查正常请求在备用侧的出站数为零。[线路与上架](native-wallet-billing.md#让一个模型上这条路径)
 - 主线路停供、连续异常或维护时，值班人核实影响范围，确认冷备余额、限额和价目，在同一次配置事务中停用受影响主路、启用对应备路。用新的小额请求验证受影响的已售协议、封顶和账单，再放量。已发出的请求按原预留和原价目待核，禁止跨线路重放。主路恢复后以同样步骤小流量验证、人工切回并关闭备路。留存切换耗时、各一次主备账单与回切后备用零流量的记录。

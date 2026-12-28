@@ -3,21 +3,10 @@
   "info": {
     "title": "OneBridge V1 桌面控制面与原生模型网关",
     "version": "0.1.0-draft.5",
-    "description": "PR 1 修订草案。existing 为当前服务投影，PR2/PR3 为计划实现。控制面使用用户会话。V1 诊断只访问 OneBridge 边缘，服务端脱敏诊断码上报安排在 V1.5。客户钱包统一用 CNY 元面值，每元 10^8 单位。预付路线的零售价按不可变 tariff_version 发布，按用量后付的价格见模型目录。 draft.3 增补桌面无密码登录及系统浏览器 OAuth。登录能力在部署启用后由匿名 discovery 公布。UI 外观及批量接管属于客户端。 登录按 methods.auth_contract_version 独立协商。设备与钱包使用 OneBridge-Contract 请求头协商 draft.5，发送 draft.4 的客户端照旧得到 draft.4，未选择这两个版本的旧客户端仍使用 draft.2。 draft.5 增补按用量后付：这类请求不冻结，结束后按实际用量和模型目录的现行价扣款，规则见 x-usage-policy。仍走预付的请求沿用 x-prepaid-policy。",
-    "x-prepaid-policy": {
-      "mode": "strict",
-      "epsilon_units": "0",
-      "hold_basis": "verified_full_request_retail_upper_bound",
-      "trial_or_low_balance": {
-        "account_concurrency": 1,
-        "preferred_cli_output_tokens": 4096,
-        "fallback_cli_output_tokens": 2048,
-        "description": "工具和思考模式按已验证的模型下限、调用方上限和余额取可用档。显式小额纯文本请求可以使用更小的原生上限。"
-      }
-    },
+    "description": "PR 1 修订草案。existing 为当前服务投影，PR2/PR3 为计划实现。控制面使用用户会话。V1 诊断只访问 OneBridge 边缘，服务端脱敏诊断码上报安排在 V1.5。客户钱包统一用 CNY 元面值，每元 10^8 单位。所有模型请求都按用量后付，价格见模型目录。 draft.3 增补桌面无密码登录及系统浏览器 OAuth。登录能力在部署启用后由匿名 discovery 公布。UI 外观及批量接管属于客户端。 登录按 methods.auth_contract_version 独立协商。设备与钱包使用 OneBridge-Contract 请求头协商 draft.5，发送 draft.4 的客户端照旧得到 draft.4，未选择这两个版本的旧客户端仍使用 draft.2。 draft.5 改为按用量后付：请求不冻结，结束后按实际用量和模型目录的现行价扣款，规则见 x-usage-policy。draft.4 及更早版本的 x-prepaid-policy 不再适用，预付的历史记录仍可在账户摘要和用量导出里读到。",
     "x-usage-policy": {
       "mode": "pay_after_use",
-      "scope": "Claude Code、Codex 和 WorkBuddy 的设备 Key 在 /v1/messages、/v1/messages/count_tokens、/v1/responses、/v1/responses/compact 和 /v1/chat/completions 上的请求。所有账户都适用，不需要另行开通；模型须在 profile 的 routes 中对该工具列出。WorkBuddy 的线路按模型分：routes 里不带 retail_token_bands 的按本节后付，带 retail_token_bands 的仍按 x-prepaid-policy 预付。绑定了专属线路的设备也按 x-prepaid-policy 预付。",
+      "scope": "Claude Code、Codex 和 WorkBuddy 的设备 Key 在 /v1/messages、/v1/messages/count_tokens、/v1/responses、/v1/responses/compact 和 /v1/chat/completions 上的请求。所有账户都适用，不需要另行开通；模型须在 profile 的 routes 中对该工具列出，没有列出的模型返回 503，没有别的计费方式。",
       "charge": "请求结束后按上游回报的实际用量扣款，单价取扣款时模型目录的现行价，含长提示词分档、缓存写入时长档和时段价。运营方为账户单独开通了某个模型的专属分组时，该模型按专属分组的现行价扣款，可以与目录不同，以逐笔扣款金额为准。不冻结，不按 tariff_version 锁价。先扣赠额，再扣实付。",
       "minimum_available_units": "100000000",
       "arrears": "一笔请求的费用超过余额时照实扣除，差额记为欠费：available_units 为 0，arrears_units 为欠费额。欠费期间新请求返回 402，充值先抵欠费。",
@@ -992,7 +981,7 @@
         ],
         "x-onebridge-stage": "existing-route / PR2 budget",
         "summary": "Messages 原生文本 / SSE",
-        "description": "原生协议，按用量后付：不冻结，准入、并发和扣款见 x-usage-policy，服务端不放行的请求项在转发前拒绝。模型没有对该工具列出时返回 503，不转为预付。",
+        "description": "原生协议，按用量后付：不冻结，准入、并发和扣款见 x-usage-policy，服务端不放行的请求项在转发前拒绝。模型没有对该工具列出时返回 503。",
         "security": [
           {
             "DeviceXApiKey": []
@@ -1052,7 +1041,7 @@
             "$ref": "#/components/responses/Busy"
           },
           "503": {
-            "description": "service_unavailable。模型没有对该工具列出，线路不可用，暂时取不到价格，或专属线路无法证实有效出站上界。尚未转发。",
+            "description": "service_unavailable。模型没有对该工具列出，线路不可用，或暂时取不到价格。尚未转发。",
             "content": {
               "application/json": {
                 "schema": {
@@ -1166,7 +1155,7 @@
         ],
         "x-onebridge-stage": "existing-route / PR2 budget",
         "summary": "Responses 原生文本 / SSE",
-        "description": "原生协议，按用量后付：不冻结，准入、并发和扣款见 x-usage-policy，服务端不放行的请求项在转发前拒绝。模型没有对该工具列出时返回 503，不转为预付。绑定了专属线路的设备在这个地址上仍按 x-prepaid-policy 预付：按固定 tariff_version 冻结，拦截不能证明整笔零售上界的请求。",
+        "description": "原生协议，按用量后付：不冻结，准入、并发和扣款见 x-usage-policy，服务端不放行的请求项在转发前拒绝。模型没有对该工具列出时返回 503。",
         "security": [
           {
             "DeviceBearer": []
@@ -1210,7 +1199,7 @@
             "$ref": "#/components/responses/Reserved"
           },
           "422": {
-            "description": "unsupported_feature：请求里有服务端不放行的项，message 写明是哪一项，未转发，不扣费。ambiguous_request：请求里有只差大小写的键名或重复的键，未转发。unsupported_budget_profile：地址带了查询参数；在专属线路的预付请求上，也表示调用方上限或工具最低可用档与线路不兼容。",
+            "description": "unsupported_feature：请求里有服务端不放行的项，message 写明是哪一项，未转发，不扣费。ambiguous_request：请求里有只差大小写的键名或重复的键，未转发。unsupported_budget_profile：地址带了查询参数。",
             "content": {
               "application/json": {
                 "schema": {
@@ -1223,7 +1212,7 @@
             "$ref": "#/components/responses/Busy"
           },
           "503": {
-            "description": "service_unavailable。模型没有对该工具列出，线路不可用，暂时取不到价格，或专属线路无法证实有效出站上界。尚未转发。",
+            "description": "service_unavailable。模型没有对该工具列出，线路不可用，或暂时取不到价格。尚未转发。",
             "content": {
               "application/json": {
                 "schema": {
@@ -1246,7 +1235,7 @@
         ],
         "x-onebridge-stage": "existing-route",
         "summary": "Responses 对话压缩",
-        "description": "按一笔普通的 Responses 请求准入和计费。/responses/compact 和 /backend-api/codex/responses/compact 是同一个接口。绑定了专属线路的设备不提供。",
+        "description": "按一笔普通的 Responses 请求准入和计费。/responses/compact 和 /backend-api/codex/responses/compact 是同一个接口。",
         "security": [
           {
             "DeviceBearer": []
@@ -1280,7 +1269,7 @@
             "$ref": "#/components/responses/Reserved"
           },
           "422": {
-            "description": "unsupported_budget_profile。设备绑定了专属线路，这个地址不提供预付请求。也用于 unsupported_feature 和 ambiguous_request。",
+            "description": "unsupported_feature：请求里有服务端不放行的项，message 写明是哪一项，未转发，不扣费。ambiguous_request：请求里有只差大小写的键名或重复的键，未转发。unsupported_budget_profile：地址带了查询参数。",
             "content": {
               "application/json": {
                 "schema": {
@@ -1891,7 +1880,7 @@
         ],
         "x-onebridge-stage": "existing-route / PR2 budget",
         "summary": "WorkBuddy native Chat Completions",
-        "description": "WorkBuddy device keys only. The client sends and receives Chat Completions JSON or SSE. A model whose workbuddy route carries no retail_token_bands is billed after use under x-usage-policy: the request is passed to the gateway as it came, except that store is set to false where the client sent it, and the wallet is charged from the usage the supplier reports. A streamed reply then ends with a chunk that carries usage, whether or not the request asked for one. A model whose route carries retail_token_bands is prepaid under x-prepaid-policy: the input is converted to Responses before tariff selection, reservation, cap verification and single physical dispatch, and native supplier receipts settle the wallet.",
+        "description": "WorkBuddy device keys only. The client sends and receives Chat Completions JSON or SSE. Requests are billed after use under x-usage-policy: the request is passed to the gateway as it came, except that store is set to false where the client sent it, and the wallet is charged from the usage the supplier reports. A streamed reply ends with a chunk that carries usage, whether or not the request asked for one. A model that is not listed for workbuddy in the profile routes is answered with 503.",
         "security": [
           {
             "DeviceBearer": []
@@ -1965,7 +1954,7 @@
             "$ref": "#/components/responses/Reserved"
           },
           "422": {
-            "description": "按用量后付的线路：unsupported_feature，请求里有服务端不放行的项，message 写明是哪一项，未转发，不扣费；ambiguous_request，请求里有只差大小写的键名或重复的键，未转发。预付的线路：unsupported_budget_profile，调用方上限、思考配置或工具最低可用档与线路不兼容。",
+            "description": "unsupported_feature：请求里有服务端不放行的项，message 写明是哪一项，未转发，不扣费。ambiguous_request：请求里有只差大小写的键名或重复的键，未转发。unsupported_budget_profile：地址带了查询参数。",
             "content": {
               "application/json": {
                 "schema": {
@@ -1978,7 +1967,7 @@
             "$ref": "#/components/responses/Busy"
           },
           "503": {
-            "description": "按用量后付的线路：service_unavailable，线路不可用或暂时取不到价格。预付的线路：route_budget_unverified，无法证实有效出站上界。都尚未转发。",
+            "description": "service_unavailable。模型没有对该工具列出，线路不可用，或暂时取不到价格。尚未转发。",
             "content": {
               "application/json": {
                 "schema": {
@@ -2069,7 +2058,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Administrator-only CNY ledger statistics, wallets and routes. Revenue is the paid part of settled prepaid requests and of pay-after-use charges; cost is null while a request in the period has no recorded cost.",
+            "description": "Administrator-only CNY ledger statistics, wallets and routes. Revenue is the paid part of pay-after-use charges and of the requests the retired prepaid path settled; cost is null while a request in the period has no recorded cost.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2332,7 +2321,7 @@
         }
       },
       "Budget": {
-        "description": "insufficient_budget。预付：可用额度不能覆盖最小可用请求的整笔冻结 H（输入、缓存、跨档和输出上限）。按用量后付：可用额度低于最低余额，或从未付过费的账户这笔请求的最高花费超过余额。可在调整上下文或充值后重新入场。",
+        "description": "insufficient_budget。可用额度低于最低余额，或从未付过费的账户这笔请求的最高花费超过余额。可在调整上下文或充值后重新入场。",
         "content": {
           "application/json": {
             "schema": {
@@ -2707,21 +2696,13 @@
           "tariff_version": {
             "type": "string",
             "minLength": 1,
-            "description": "上架记录的版本标识。预付的路线按它计费：请求入场时锁定的不可变零售价版本，上游来源与报价单位、固定换算、加价、长上下文和缓存 TTL 档位在服务端发布时固化。按用量后付的路线（claude_code、codex_cli，以及不带 retail_token_bands 的 workbuddy 路线）这一项不是计费依据，价格以模型目录为准。"
+            "description": "上架记录的版本标识，模型在目录里每改一次价就换一个。它不是计费依据：请求按扣款时模型目录的现行价计费，不按这个版本锁价。"
           },
           "trial_available": {
             "type": "boolean"
           },
           "active_test_allowed": {
             "type": "boolean"
-          },
-          "retail_token_bands": {
-            "type": "array",
-            "minItems": 1,
-            "items": {
-              "$ref": "#/components/schemas/RetailTokenBand"
-            },
-            "description": "同一 tariff_version 内按上下文上界升序公布的零售价格，末档为 null。只在预付的 workbuddy 路线上提供，其他计量与未确认的价格可缺省。按用量后付的路线不带这一项，价格以模型目录为准：claude_code 和 codex_cli 的路线都是这样，workbuddy 的路线在模型改为后付之后也是这样，客户端据此判断一条 workbuddy 路线按哪种方式计费。"
           }
         },
         "examples": [
@@ -2729,7 +2710,7 @@
             "tool": "codex_cli",
             "protocol": "responses",
             "model": "fixture-text",
-            "tariff_version": "fixture-tariff-1",
+            "tariff_version": "catalog/1",
             "trial_available": true,
             "active_test_allowed": false
           },
@@ -2737,19 +2718,12 @@
             "tool": "workbuddy",
             "protocol": "responses",
             "model": "fixture-text",
-            "tariff_version": "fixture-tariff-1",
+            "tariff_version": "catalog/1",
             "trial_available": true,
-            "active_test_allowed": false,
-            "retail_token_bands": [
-              {
-                "max_context_tokens_inclusive": null,
-                "input_units_per_million": "1080000000",
-                "output_units_per_million": "3240000000",
-                "cache_read_units_per_million": "108000000"
-              }
-            ]
+            "active_test_allowed": false
           }
-        ]
+        ],
+        "description": "账户可以用某个工具请求的一个模型。价格不在这里，见模型目录。"
       },
       "Profile": {
         "type": "object",
@@ -2826,7 +2800,7 @@
           },
           "state": {
             "type": "string",
-            "description": "settled、pending 或 released，未知状态保守显示。按用量后付的记录在扣款后出现，状态为 settled。"
+            "description": "settled、pending 或 released，未知状态保守显示。按用量后付的记录在扣款后出现，状态为 settled。pending 和 released 只见于预付的历史记录。"
           },
           "occurred_at": {
             "$ref": "#/components/schemas/DateTime"
@@ -2834,7 +2808,7 @@
           "tariff_version": {
             "type": "string",
             "minLength": 1,
-            "description": "预付请求冻结时的零售价目版本。按用量后付的记录和无法追溯的历史记录省略。"
+            "description": "只在预付的历史记录上有：那笔请求冻结时的零售价目版本。按用量后付的记录省略。"
           },
           "input_tokens": {
             "type": [
@@ -2898,7 +2872,7 @@
           },
           "held_units": {
             "$ref": "#/components/schemas/Units",
-            "description": "预付请求冻结中的额度。按用量后付不冻结。"
+            "description": "冻结中的额度。按用量后付不冻结，这一项为 0。字段保留，供已发布的客户端读取。"
           },
           "credit_scale": {
             "type": "integer",
@@ -2918,7 +2892,7 @@
             "default": "CNY"
           },
           "today_spent_units": {
-            "description": "当日已结算模型消费（含赠额消费），关联冲正归回原消费日。按用量后付的消费计入扣款当日。排除充值、赠额发放、冻结和待核流水。",
+            "description": "当日已结算模型消费（含赠额消费），关联冲正归回原消费日。按用量后付的消费计入扣款当日。排除充值和赠额发放。",
             "anyOf": [
               {
                 "$ref": "#/components/schemas/Units"
@@ -2929,7 +2903,7 @@
             ]
           },
           "cache_savings_units": {
-            "description": "同一自然日逐笔以原 tariff_version、原价格档比较全部未缓存的输入费用与真实缓存读写的零售输入费用。先合计再取 max(0,净差)。缺乏有效对照或完整用量时整个指标未知。按用量后付的请求以本笔未缓存输入的实际单价为对照；本笔没有未缓存输入时没有对照，按没有节省计。",
+            "description": "同一自然日逐笔比较全部未缓存的输入费用与真实缓存读写的零售输入费用，以本笔未缓存输入的实际单价为对照；本笔没有未缓存输入时没有对照，按没有节省计。先合计再取 max(0,净差)。缺乏有效对照或完整用量时整个指标未知。预付的历史记录按原 tariff_version、原价格档比较。",
             "anyOf": [
               {
                 "$ref": "#/components/schemas/Units"
@@ -3470,7 +3444,7 @@
       },
       "ResponsesRequest": {
         "type": "object",
-        "description": "V1 文本与客户端工具的原生子集。客户端可省略上限，PR 2 严格预付路由下发可验证的有效上限。",
+        "description": "V1 文本与客户端工具的原生子集。客户端可省略上限。",
         "required": [
           "model",
           "input"
@@ -3786,41 +3760,6 @@
         "type": "string",
         "const": "CNY",
         "description": "客户服务额度的人民币元面值，客户端标注 ¥（服务额度）。实际支付金额单独使用 amount_cny_fen。"
-      },
-      "RetailTokenBand": {
-        "type": "object",
-        "description": "该版本、服务等级和时段适用的客户零售档。每百万 token 的价格以 10^-8 元面值整数表示。",
-        "required": [
-          "max_context_tokens_inclusive",
-          "input_units_per_million",
-          "output_units_per_million"
-        ],
-        "properties": {
-          "max_context_tokens_inclusive": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "minimum": 1,
-            "description": "含上界，null 为无上界的末档。"
-          },
-          "input_units_per_million": {
-            "$ref": "#/components/schemas/Units"
-          },
-          "output_units_per_million": {
-            "$ref": "#/components/schemas/Units"
-          },
-          "cache_read_units_per_million": {
-            "$ref": "#/components/schemas/Units"
-          },
-          "cache_write_units_per_million_by_ttl": {
-            "type": "object",
-            "additionalProperties": {
-              "$ref": "#/components/schemas/Units"
-            },
-            "description": "按生效的 TTL 名称或 default 列出写入零售价。缺项不推断为免费。"
-          }
-        }
       },
       "DesktopAuthMethods": {
         "type": "object",

@@ -186,11 +186,6 @@ export async function openSurfaces(browser,origin,width,height,output){
           assert.ok(client.hits,client.name+' missing 304');
         }));
       }
-      if(v){
-        const reply=await pricing.request.post(origin+'/v1/responses',{data:{model:'example-pro',input:'hello',max_output_tokens:2,prompt_cache_key:'catalog-e2e'}});
-        assert.equal(reply.status(),prices.length?200:503);
-        if(prices.length)assert.equal((await reply.json()).model,'example-pro');
-      }
       assert.deepEqual(errors,[]);
     }catch(e){
       for(const {page,name,reads,hits,events} of clients){

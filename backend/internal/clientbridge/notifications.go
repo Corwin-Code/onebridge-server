@@ -22,7 +22,7 @@ type Notification struct {
 // events. A reprice does not create a second "new model" for the same ID.
 func (s *Store) Notifications(ctx context.Context, user int64, news []Notification) ([]Notification, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT p.model_id, coalesce(nullif(p.display_name,''),p.model_id),p.updated_at
- FROM public_pricing_catalog p WHERE p.status='published' AND `+callablePriceSQL)
+ FROM public_pricing_catalog p WHERE p.status='published' AND `+listedSQL)
 	if err != nil {
 		return nil, err
 	}

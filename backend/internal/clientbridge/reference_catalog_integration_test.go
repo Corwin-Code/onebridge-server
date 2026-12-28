@@ -7,64 +7,12 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/testutil/onebridgefixture"
 	"github.com/Wei-Shaw/sub2api/migrations"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 )
-
-func TestUnifiedPublishedPrices(t *testing.T) {
-	s := integrationStore(t)
-	ctx := context.Background()
-	// Replay the data step with a retired snapshot, a later price list and an
-	// unrelated private draft. No billing route may result from this upgrade.
-	_, err := s.db.Exec(`INSERT INTO public_pricing_catalog VALUES ('private','responses','{}',9,9,9,false,0,now()),
-   ('m1','responses','{}',9,0,9,false,0,now());
- INSERT INTO ob_reference_price_publications(version,published_by,items)
- VALUES(1,1,'[{"model_id":"old","input_price_cny":"1","cache_read_price_cny":"1","output_price_cny":"1"}]');
- INSERT INTO ob_reference_price_publications(version,published_by,items)
- SELECT 2,1,jsonb_agg(jsonb_build_object('model_id','m'||n,'input_price_cny','2.10','cache_read_price_cny','0.00',
- 'output_price_cny','8.50')) FROM generate_series(1,50) n`)
-	require.NoError(t, err)
-	raw, err := migrations.FS.ReadFile("266_onebridge_admin_v3.sql")
-	require.NoError(t, err)
-	_, step, ok := strings.Cut(string(raw), "WITH latest")
-	require.True(t, ok)
-	_, err = s.db.Exec("WITH latest" + step)
-	require.NoError(t, err)
-	page, err := s.PublicCatalog(ctx)
-	require.NoError(t, err)
-	require.Empty(t, page.Items)
-	var snapshots int
-	require.NoError(t, s.db.QueryRow("SELECT count(*) FROM ob_catalog_tariffs").Scan(&snapshots))
-	require.Zero(t, snapshots)
-	change := PricePublication{Expected: page.Version, Changes: []PriceChange{{"m1", true, "3.25", "0.15", "9.00"}, {"m2", false, "2.10", "0.00", "8.50"}}}
-	v, err := s.PublishCatalog(ctx, 1, change)
-	require.NoError(t, err)
-	_, err = s.PublishCatalog(ctx, 1, change)
-	wantFault(t, err, "price_version_changed")
-	page, err = s.PublicCatalog(ctx)
-	require.NoError(t, err)
-	require.Empty(t, page.Items)
-	seedPublicAccounts(t, s)
-	_, err = s.db.Exec(`INSERT INTO ob_tariff_versions SELECT 'ref-route', group_id, 'codex_cli', 'responses', 'm1', 'CNY',
-        '{"input_per_million":1,"cache_read_per_million":0.1,"output_per_million":4}',
-        1,2,retail_bands,'{"verified_account_id":90,"verified_origin":"https://public.invalid"}',now() FROM ob_tariff_versions WHERE version='c1';
-        INSERT INTO ob_routes(tariff_version,enabled) VALUES ('ref-route',true)`)
-	require.NoError(t, err)
-	live, err := s.PublicCatalog(ctx)
-	require.NoError(t, err)
-	require.Empty(t, live.Items)
-	change.Expected = v
-	_, err = s.PublishCatalog(ctx, 1, change)
-	require.NoError(t, err)
-	page, err = s.PublicCatalog(ctx)
-	require.NoError(t, err)
-	require.Len(t, page.Items, 1)
-	require.Equal(t, "m1", page.Items[0].Model)
-}
 
 func TestOperatorInteractions(t *testing.T) {
 	s := integrationStore(t)
@@ -137,29 +85,23 @@ func TestOperatorRevenue(t *testing.T) {
 	require.Equal(t, "0", zero["gross_profit_units"])
 	require.Len(t, zero["daily"], 7)
 	require.Empty(t, zero["models"])
+	// A request from before every tool was billed after use was held against
+	// a frozen price. It is still counted, and costed with the quote frozen
+	// with that price.
 	_, err := s.db.Exec(`INSERT INTO ob_tariff_versions SELECT 'rev', group_id, 'codex_cli', 'responses', 'model-a','USD',
         '{"input_per_million":1,"cache_read_per_million":0.1,"output_per_million":4}',
-        2,2,retail_bands,rules,now() FROM ob_tariff_versions WHERE version='c1';
-        INSERT INTO ob_routes(tariff_version,enabled,trial_available) VALUES ('rev',true,true)`)
+        2,2,retail_bands,rules,now() FROM ob_tariff_versions WHERE version='c1'`)
 	require.NoError(t, err)
-	onebridgefixture.PublishFixture(t, s.db, "model-a")
 	seedFunds(t, s, 1, 10*UnitsPerYuan, UnitsPerYuan)
 	device := testDevice(t, s, 1, "codex_cli")
-	payload := digest("model-report")
-	settle := func(m Metering) {
-		id, e := s.Reserve(ctx, Admission{UserID: 1, BindingID: device.ID, RequestID: uuid.NewString(), TariffVersion: "rev", Hold: 5 * UnitsPerYuan, OutputCap: 4096, BodyHash: payload, EvidenceDeadline: time.Now().Add(time.Hour)})
-		require.NoError(t, e)
-		require.NoError(t, s.Dispatch(ctx, id, payload, 4096))
-		require.NoError(t, s.Settle(ctx, id, &Receipt{Reference: id, RetailUnits: 4 * UnitsPerYuan, Metering: m}))
-	}
-	input, read, output := int64(1000000), int64(500000), int64(1000)
-	settle(Metering{Input: &input, CacheRead: &read, Output: &output})
+	onebridgefixture.SettledHold(t, s.db, 1, device.ID, "rev", 5*UnitsPerYuan, 3*UnitsPerYuan, 1000000, 500000, 1000)
 	res := report()
 	require.Equal(t, "300000000", res["revenue_units"])
 	require.Equal(t, "110800000", res["cost_units"])
 	require.Equal(t, "189200000", res["gross_profit_units"])
 	require.Len(t, res["models"], 1)
-	settle(Metering{})
+	// One whose usage was never observed has no cost, and neither has the sum.
+	onebridgefixture.SettledHold(t, s.db, 1, device.ID, "rev", 5*UnitsPerYuan, 3*UnitsPerYuan, nil, nil, nil)
 	res = report()
 	require.Nil(t, res["cost_units"])
 	require.Nil(t, res["gross_profit_units"])

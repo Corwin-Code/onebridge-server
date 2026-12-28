@@ -26,7 +26,7 @@ func ManagedNative(c *gin.Context) bool {
 }
 
 // nativeBilling serves device keys through the native gateway: those of Claude
-// Code and Codex, and those of WorkBuddy for the models listed for the path.
+// Code, Codex and WorkBuddy, for the models listed for the path.
 type nativeBilling struct {
 	minimum     int64 // wallet units
 	concurrency int
@@ -91,9 +91,8 @@ func outputLimit(protocol string, body []byte) int {
 	return int(gjson.GetBytes(body, "max_tokens").Int())
 }
 
-// admit hands a device key request to the native gateway, or refuses it. It
-// reports false with no error, and the request untouched, for a request the
-// prepaid path keeps.
+// admit hands a device key request to the native gateway, or refuses it with
+// an error and leaves the request untouched.
 //
 // The native handlers find the same things in the request that key
 // authentication leaves there: an APIKey with its user and group. The key is
@@ -109,22 +108,22 @@ func outputLimit(protocol string, body []byte) int {
 //
 // after is set for a request of an ungated account. It is to run once the
 // native gateway has answered, and keeps what the response said of its usage.
-func (n *nativeBilling) admit(c *gin.Context, store *clientbridge.Store, d clientbridge.DeviceIdentity, protocol string, raw []byte, counting bool) (native bool, after func(), err error) {
-	// A handler built without the path serves prepaid requests only.
+func (n *nativeBilling) admit(c *gin.Context, store *clientbridge.Store, d clientbridge.DeviceIdentity, protocol string, raw []byte, counting bool) (after func(), err error) {
+	// A handler built without the path has nowhere to send a request.
 	if n == nil {
-		return false, nil, nil
+		return nil, &clientbridge.Fault{Status: 503, Reason: "route_unavailable"}
 	}
 	ctx := c.Request.Context()
 	admission, err := store.AdmitNative(ctx, d, protocol, raw, clientbridge.NativeLimits{Minimum: n.minimum, UnpaidOutput: n.unpaidOutput, Counting: counting, Gate: n.gate})
-	if err != nil || admission == nil {
-		return false, nil, err
+	if err != nil {
+		return nil, err
 	}
 	group, err := n.group(ctx, admission.GroupID)
 	if err != nil {
-		return false, nil, err
+		return nil, err
 	}
 	if !service.IsGroupContextValid(group) {
-		return false, nil, &clientbridge.Fault{Status: 503, Reason: "route_unavailable"}
+		return nil, &clientbridge.Fault{Status: 503, Reason: "route_unavailable"}
 	}
 	// The estimate below is per request, and what is set aside for a request
 	// in flight follows the output limit it names. A request that names none,
@@ -160,7 +159,7 @@ func (n *nativeBilling) admit(c *gin.Context, store *clientbridge.Store, d clien
 	// model is offered or it is not.
 	if _, _, err := n.retail(ctx, group, admission.Model); err != nil {
 		slog.Warn("OneBridge native price unavailable", "model", admission.Model, "error", err.Error())
-		return false, nil, &clientbridge.Fault{Status: 503, Reason: "route_unavailable"}
+		return nil, &clientbridge.Fault{Status: 503, Reason: "route_unavailable"}
 	}
 	if !counting {
 		limit := outputLimit(protocol, admission.Body)
@@ -181,14 +180,14 @@ func (n *nativeBilling) admit(c *gin.Context, store *clientbridge.Store, d clien
 		// A model the gateway cannot price would be served and then charged
 		// nothing. That is a fault in the route, whoever is asking.
 		if !priced {
-			return false, nil, &clientbridge.Fault{Status: 503, Reason: "route_unavailable"}
+			return nil, &clientbridge.Fault{Status: 503, Reason: "route_unavailable"}
 		}
 		// An account that has never paid can lose nothing by running up a debt,
 		// so it may only start a request whose worst case its balance covers. A
 		// messages body carries the lowered output limit by now, which keeps
 		// that worst case small enough for a trial grant to cover.
 		if !admission.Paying && ceiling > user.Balance {
-			return false, nil, &clientbridge.Fault{Status: 402, Reason: "insufficient_budget"}
+			return nil, &clientbridge.Fault{Status: 402, Reason: "insufficient_budget"}
 		}
 	}
 	c.Request = c.Request.WithContext(service.WithOneBridgeWallet(ctx, d.User, func(ctx context.Context) (float64, error) {
@@ -213,5 +212,5 @@ func (n *nativeBilling) admit(c *gin.Context, store *clientbridge.Store, d clien
 		}
 		after = func() { tap.finish(ctx, store, extras, ungated) }
 	}
-	return true, after, nil
+	return after, nil
 }

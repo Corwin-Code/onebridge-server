@@ -67,19 +67,15 @@ const (
 // every account of the three tools, each on its protocol: Claude Code on
 // messages, Codex on responses, and WorkBuddy on chat, its chat completions.
 //
-// A model of Claude Code or Codex that is not listed for the path is refused:
-// there is no other path to serve it. A model of WorkBuddy that is not listed
-// yet is left to the prepaid path, which served the tool before, so its models
-// move here one by one as they are listed.
+// A model that is not listed for the path is refused: there is no other path
+// to serve it.
 //
 // A model is served from its retail group. An account that was granted an
 // exclusive group that is listed for the model is served from that group
 // instead, at its prices, and is served a model that has no retail group at
 // all.
 //
-// It returns nil for a request the prepaid path keeps: such a model of
-// WorkBuddy, and one of a binding that has a private route for the model. An
-// account below the minimum is refused.
+// An account below the minimum is refused.
 //
 // The body is checked by the gate, which refuses what the gateway cannot
 // charge for and lets the rest through.
@@ -92,15 +88,10 @@ const (
 // messages protocol an account that has never paid gets UnpaidOutput at most,
 // written into the body.
 func (s *Store) AdmitNative(ctx context.Context, d DeviceIdentity, protocol string, raw []byte, limits NativeLimits) (*NativeAdmission, error) {
-	// The catalog lists the routes of WorkBuddy under the responses protocol,
-	// which its prepaid requests are converted to.
-	listed := protocol
 	switch {
-	case d.Tool == "claude_code" && protocol == "messages", d.Tool == "codex_cli" && protocol == "responses":
-	case d.Tool == "workbuddy" && protocol == "chat":
-		listed = "responses"
+	case d.Tool == "claude_code" && protocol == "messages", d.Tool == "codex_cli" && protocol == "responses", d.Tool == "workbuddy" && protocol == "chat":
 	default:
-		return nil, nil
+		return nil, fault(403, "wrong_device_tool")
 	}
 	if limits.Gate == nil {
 		return nil, errors.New("clientbridge: the native path has no gate")
@@ -119,47 +110,30 @@ func (s *Store) AdmitNative(ctx context.Context, d DeviceIdentity, protocol stri
 	}
 	var paid, grant int64
 	var group, key sql.NullInt64
-	var private bool
 	// The catalog says which tools a model is offered to. Its protocol column
 	// is a label for display and names both protocols for a model offered to
 	// both tools, so it decides nothing here.
-	//
-	// A private route belongs to one binding and keeps its own budget, so a
-	// binding that has one for this model is left on the prepaid path.
 	e = s.db.QueryRowContext(ctx, `SELECT
-      EXISTS(SELECT 1 FROM ob_tariff_versions t JOIN ob_effective_routes r ON r.tariff_version=t.version
-        WHERE t.model=$2 AND t.protocol=$3 AND t.tool=$4 AND r.enabled AND t.effective_at<=now() AND t.rules->>'pilot_binding'=b.id::text),
       (SELECT r.group_id FROM (`+nativeGroups+`) r JOIN public_pricing_catalog c ON c.model_id=r.model_id AND c.status='published'
         JOIN groups g ON g.id=r.group_id
-        WHERE r.model_id=$2 AND $4=ANY(c.tools) AND `+nativeGroupUsable+`
+        WHERE r.model_id=$2 AND $3=ANY(c.tools) AND `+nativeGroupUsable+`
         ORDER BY r.own DESC,r.group_id LIMIT 1),
       COALESCE((SELECT a.ungated FROM ob_native_accounts a WHERE a.user_id=$1),false),
       COALESCE(w.available_paid,0),COALESCE(w.available_grant,0),b.api_key_id,
       (SELECT COALESCE(sum(o.amount_fen),0) FROM ob_topup_orders o WHERE o.user_id=$1 AND o.state IN ('credited','partially_refunded','refunded'))
       > (SELECT COALESCE(sum(f.amount_fen),0) FROM ob_refunds f JOIN ob_topup_orders o ON o.id=f.order_id WHERE o.user_id=$1 AND f.state<>'failed')
-      FROM ob_device_bindings b LEFT JOIN ob_wallets w ON w.user_id=b.user_id WHERE b.id=$5 AND b.user_id=$1`,
-		d.User, out.Model, listed, d.Tool, d.ID).Scan(&private, &group, &out.Ungated, &paid, &grant, &key, &out.Paying)
+      FROM ob_device_bindings b LEFT JOIN ob_wallets w ON w.user_id=b.user_id WHERE b.id=$4 AND b.user_id=$1`,
+		d.User, out.Model, d.Tool, d.ID).Scan(&group, &out.Ungated, &paid, &grant, &key, &out.Paying)
 	if errors.Is(e, sql.ErrNoRows) {
 		return nil, fault(403, "invalid_device_key")
 	}
 	if e != nil {
 		return nil, e
 	}
-	if private {
-		return nil, nil
-	}
 	if !group.Valid {
-		// The prepaid path serves a model of WorkBuddy until it is listed here.
-		if d.Tool == "workbuddy" {
-			return nil, nil
-		}
-		// A model of the other two tools would have nowhere else to go.
 		return nil, fault(503, "route_unavailable")
 	}
 	out.GroupID = group.Int64
-	// From here the request is the native gateway's to serve, and the gate
-	// applies. A request that stays on the prepaid path is judged by the rules
-	// of that path alone.
 	out.Body = raw
 	var thinking int64
 	if !limits.Counting {
@@ -222,8 +196,7 @@ func (s *Store) AdmitNative(ctx context.Context, d DeviceIdentity, protocol stri
 			return nil, e
 		}
 	}
-	// The device list shows when a binding was last used. The prepaid path
-	// reads that from its holds, and this path has none. Losing the update
+	// The device list shows when a binding was last used. Losing the update
 	// costs a stale timestamp, so it does not fail the request.
 	_, _ = s.db.ExecContext(ctx, `UPDATE ob_device_bindings SET last_used_at=now() WHERE id=$1 AND (last_used_at IS NULL OR last_used_at<now()-interval '1 minute')`, d.ID)
 	return out, nil

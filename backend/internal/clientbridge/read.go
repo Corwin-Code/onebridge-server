@@ -3,43 +3,51 @@ package clientbridge
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"time"
 )
 
-// Route is a model as the catalog lists it for one tool. Version and Bands are
-// those of the prepaid tariff it was published with. They are what a request
-// of WorkBuddy is held and settled at. Claude Code and Codex are charged by the
-// native gateway at the prices of the model catalog, so their routes carry no
-// Bands.
+// Route is a model as the catalog lists it for one tool. Every route is
+// charged by the native gateway at the prices of the model catalog, so none
+// carries prices of its own.
+//
+// Version names the publication the model was listed with. Nothing is charged
+// by it: the contract asks for the field, and clients that read it get a
+// value that changes when the listing does. Trial says the trial grant can be
+// spent on the route, which holds for every route.
 type Route struct {
-	Tool     string          `json:"tool"`
-	Protocol string          `json:"protocol"`
-	Model    string          `json:"model"`
-	Version  string          `json:"tariff_version"`
-	Trial    bool            `json:"trial_available"`
-	Test     bool            `json:"active_test_allowed"`
-	Bands    json.RawMessage `json:"retail_token_bands,omitempty"`
+	Tool     string `json:"tool"`
+	Protocol string `json:"protocol"`
+	Model    string `json:"model"`
+	Version  string `json:"tariff_version"`
+	Trial    bool   `json:"trial_available"`
+	Test     bool   `json:"active_test_allowed"`
 }
 
+// Routes lists the models user can ask for, one route for each tool a model is
+// offered to: the published models that have a group in use, which is the
+// retail group or an exclusive group the account was granted. User zero is
+// nobody in particular and gets the retail groups.
+//
+// Admission picks the group of a request by the same rules, so a route listed
+// here is one a request can take, unless the billing engine has no price for
+// the model on that group. The handler asks the engine and leaves those out.
 func (s *Store) Routes(ctx context.Context, user int64) ([]Route, error) {
-	rows, e := s.db.QueryContext(ctx, `SELECT DISTINCT ON (t.tool,t.model) t.tool,t.protocol,t.model,t.version,r.trial_available,r.active_test_allowed,t.retail_bands
-        FROM ob_effective_routes r JOIN ob_tariff_versions t ON t.version=r.tariff_version JOIN groups g ON g.id=t.group_id
-        WHERE r.enabled AND NOT (t.rules ? 'pilot_binding') AND EXISTS(SELECT 1 FROM public_pricing_catalog c WHERE c.model_id=t.model AND c.status='published') AND t.purchase_unit IN ('USD','CNY') AND t.effective_at<=now() AND g.status='active' AND g.deleted_at IS NULL AND g.subscription_type='standard'
-        AND (NOT g.is_exclusive OR EXISTS(SELECT 1 FROM user_allowed_groups a WHERE a.group_id=g.id AND a.user_id=$1))
-        ORDER BY t.tool,t.model,t.effective_at DESC,t.version`, user)
+	rows, e := s.db.QueryContext(ctx, `SELECT tool,CASE tool WHEN 'claude_code' THEN 'messages' ELSE 'responses' END,
+        c.model_id,'catalog/'||c.pricing_version
+        FROM public_pricing_catalog c CROSS JOIN LATERAL unnest(c.tools) AS tool
+        WHERE c.status='published' AND EXISTS(SELECT 1 FROM (`+nativeGroups+`) r JOIN groups g ON g.id=r.group_id
+          WHERE r.model_id=c.model_id AND `+nativeGroupUsable+`)
+        ORDER BY tool,c.model_id`, user)
 	if e != nil {
 		return nil, e
 	}
 	defer func() { _ = rows.Close() }()
 	result := []Route{}
 	for rows.Next() {
-		var r Route
-		var raw []byte
-		if e = rows.Scan(&r.Tool, &r.Protocol, &r.Model, &r.Version, &r.Trial, &r.Test, &raw); e != nil {
+		r := Route{Trial: true}
+		if e = rows.Scan(&r.Tool, &r.Protocol, &r.Model, &r.Version); e != nil {
 			return nil, e
 		}
-		r.Bands = raw
 		result = append(result, r)
 	}
 	return result, rows.Err()

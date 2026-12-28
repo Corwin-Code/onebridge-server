@@ -7,24 +7,25 @@ import { displayYuan, yuan } from '@/utils/onebridgeMoney'
 import TotpStepUpDialog from '@/components/auth/TotpStepUpDialog.vue'
 import { isStepUpCancelled, useStepUp } from '@/composables/useStepUp'
 
+// What the model catalog says an account pays, in yuan per million tokens.
 interface Band {
   max_context_tokens_inclusive: number | null
-  input_units_per_million: string
-  output_units_per_million: string
-  cache_read_units_per_million?: string
+  input_price_cny: string
+  cache_read_price_cny: string
+  output_price_cny: string
 }
-interface RoutePrice {
-  tool: string
-  model: string
-  tariff_version: string
-  retail_token_bands?: Band[]
+interface ModelPrice extends Band {
+  model_id: string
+  display_name: string
+  tools: string[]
+  price_bands?: Band[]
 }
 interface Usage {
   request_id: string
   model: string
   state: string
   charged_units?: string
-  tariff_version: string
+  tariff_version?: string
   input_tokens?: number
   output_tokens?: number
   cache_read_tokens?: number
@@ -48,11 +49,16 @@ const auth = useAuthStore()
 const stepUp = useStepUp()
 const route = useRoute()
 const admin = computed(() => route.name === 'OneBridgeAdminWallet')
-const prices = ref<RoutePrice[]>([])
+const prices = ref<ModelPrice[]>([])
 function toolLabel(tool: string): string {
   if (tool === 'codex_cli') return 'Codex（CLI / 桌面端通用）'
   if (tool === 'claude_code') return 'Claude Code'
+  if (tool === 'workbuddy') return 'WorkBuddy'
   return tool
+}
+// A model with one price for every context length lists no bands of its own.
+function bands(m: ModelPrice): Band[] {
+  return m.price_bands?.length ? m.price_bands : [{ ...m, max_context_tokens_inclusive: null }]
 }
 const wallet = ref<Wallet>()
 const devices = ref<Binding[]>([])
@@ -123,9 +129,9 @@ async function load() {
   devices.value = []
   tickets.value = []
   try {
-    const publicPrices = (await api.get<{ routes: RoutePrice[] }>('/onebridge/prices')).data.routes
+    const catalog = (await api.get<{ items: ModelPrice[] }>('/public/models')).data.items
     if (version !== loadVersion) return
-    prices.value = publicPrices
+    prices.value = catalog
     if (admin.value) {
       const pending = (await api.get('/admin/onebridge/refund-requests')).data
       if (version !== loadVersion) return
@@ -210,17 +216,12 @@ watch(
     <section>
       <h2 class="mb-3 text-xl font-semibold">人民币零售价</h2>
       <p v-if="!prices.length && !busy && !error">精选模型接入中。</p>
-      <div v-for="r in prices" :key="`${r.tool}/${r.model}/${r.tariff_version}`" class="border-b py-3">
-        <h3>{{ r.model }} · {{ toolLabel(r.tool) }}</h3>
-        <p
-          v-for="b in r.retail_token_bands"
-          :key="String(b.max_context_tokens_inclusive)"
-          class="text-sm"
-        >
-          上下文上限 {{ b.max_context_tokens_inclusive ?? '不限' }} · 每百万 token 输入
-          {{ yuan(b.input_units_per_million) }}，输出
-          {{ yuan(b.output_units_per_million) }}，缓存读取
-          {{ yuan(b.cache_read_units_per_million) }}
+      <div v-for="m in prices" :key="m.model_id" class="border-b py-3">
+        <h3>{{ m.display_name }} · {{ m.tools.map(toolLabel).join('、') }}</h3>
+        <p v-for="b in bands(m)" :key="String(b.max_context_tokens_inclusive)" class="text-sm">
+          上下文上限 {{ b.max_context_tokens_inclusive ?? '不限' }} · 每百万 token 输入 ¥{{
+            b.input_price_cny
+          }}，输出 ¥{{ b.output_price_cny }}，缓存读取 ¥{{ b.cache_read_price_cny }}
         </p>
       </div>
     </section>

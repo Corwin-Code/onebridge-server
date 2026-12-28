@@ -1,6 +1,6 @@
 # 原生网关钱包计费
 
-Claude Code、Codex 和 WorkBuddy 的设备 Key 请求由 Sub2API 的原生网关处理：不预先冻结额度，按上游回报的实际用量计价，请求结束后从 OneBridge 钱包扣款。所有账号都走这条路径，没有开关，也不用逐个开通。WorkBuddy 的模型逐个迁过来：列入这条路径的按用量后付，还没列入的和独享线路仍走预付冻结路径。
+Claude Code、Codex 和 WorkBuddy 的设备 Key 请求由 Sub2API 的原生网关处理：不预先冻结额度，按上游回报的实际用量计价，请求结束后从 OneBridge 钱包扣款。所有账号、三个工具都走这条路径，没有开关，也不用逐个开通。它是设备 Key 请求唯一的路径：早先先冻结后结算的预付路径和建在它上面的独享试点线路已经删除，见[预付路径留下的东西](#预付路径留下的东西)。
 
 本页说明模型怎么上这条路径、钱怎么扣、同步上游时要核对什么。渠道价和各级倍率怎样算出金额见[渠道定价校验](native-pricing-vectors.md)。
 
@@ -8,7 +8,7 @@ Claude Code、Codex 和 WorkBuddy 的设备 Key 请求由 Sub2API 的原生网�
 
 Claude Code 的 `/v1/messages`、`/v1/messages/count_tokens`，Codex 的 Responses 接口（含 `/responses/compact`），以及 WorkBuddy 的 `/v1/chat/completions`，都交给原生网关，每个账号都一样。控制台通用 Key 按请求的接口归入其中一种。
 
-请求的模型要满足下表才提供。Claude Code 和 Codex 的请求不满足时返回 503，`reason` 为 `service_unavailable`，不会转到预付路径。WorkBuddy 的请求见表后的说明。
+请求的模型要满足下表才提供。不满足时返回 503，`reason` 为 `service_unavailable`，三个工具都一样，没有别的路径接手。
 
 | 条件 | 出处 |
 |---|---|
@@ -18,33 +18,26 @@ Claude Code 的 `/v1/messages`、`/v1/messages/count_tokens`，Codex 的 Respons
 
 账户被授权了某个模型的专属分组时，这个模型从专属分组提供，上表里的分组指的就是它，见[专属分组](#专属分组)。
 
-两种请求留在预付路径：
+`/v1/messages/count_tokens` 和 `/responses/compact` 与普通请求一样提供。工具与接口对不上的请求（例如 Codex 的设备 Key 请求 `/v1/messages`）返回 403，`reason` 为 `wrong_device_tool`。Responses 的 WebSocket 和 `/responses/input_tokens` 两条路径都不提供。
 
-- WorkBuddy 请求的模型不满足表里的前两条：没有列入 `ob_native_routes`，或者路由指向的分组不可用。这样的模型照旧按发布时手填的价目冻结和结算，列入之后才改成后付，所以 WorkBuddy 的模型可以一个一个迁。已经列入而计费引擎给不出价格的模型不退回预付，和另外两个工具一样返回 503。
-- 设备绑定在该模型上有生效中的旧[独享试点线路](private-routes.md)的 Codex 请求。试点线路保留自己的预算。线路没有启用，或者用 `onebridge-route -action disable` 停用之后，这个设备与普通设备一样走后付；活动因回执超界被停掉时线路仍算生效，请求留在预付路径上被拒绝。要让一个设备完全停用，撤销它的绑定。模型仍要列入 `ob_native_routes`：profile 的 `routes` 不看独享线路，没有列入时桌面端不会把这个模型列给 Codex，尽管请求本身发得出去。
-
-预付路径只收 Codex 的 Responses 请求和 WorkBuddy 的聊天请求。发布模型时生成的预付价目记录，对 Claude Code 和 Codex，以及对已经列入这条路径的 WorkBuddy 模型，只是上架记录，不再用来冻结和结算。
-
-`/v1/messages/count_tokens` 和 `/responses/compact` 只有这条路径提供，绑定了独享线路的设备在压缩地址上返回 422，`reason` 为 `unsupported_budget_profile`。工具与接口对不上的请求（例如 Codex 的设备 Key 请求 `/v1/messages`）返回 403，`reason` 为 `wrong_device_tool`。Responses 的 WebSocket 和 `/responses/input_tokens` 两条路径都不提供。
-
-这条路径对请求的处理与预付路径有两处不同：
+入口对请求本身管得很少：
 
 - 不要求请求带输出上限。输出上限按客户端写的原样转发，只有从未付过费账号的 Messages 请求会被改写，见“准入”。
 - `anthropic-version` 和 `anthropic-beta` 由原生网关按普通 Key 的方式处理，入口不检查也不筛选。
 
 ### WorkBuddy 的聊天请求
 
-WorkBuddy 说的是 Chat Completions。预付路径把它转换成 Responses 请求再发；这条路径把请求原样交给原生网关的聊天接口，由网关按上游账号的能力决定怎么发：
+WorkBuddy 说的是 Chat Completions。入口把请求原样交给原生网关的聊天接口，由网关按上游账号的能力决定怎么发：
 
 - 上游账号有 Responses 接口时，网关把请求转换成 Responses 请求，再把回复转换回聊天格式。同时开给 Codex 的模型就是这样服务的，和 Codex 用同一个分组、同一个价。
 - 上游账号只有聊天接口时，请求原样转发。多数只开给 WorkBuddy 的模型是这种情况，账号上要把“Responses API 支持”设成“强制 Chat Completions”，见[让一个模型上这条路径](#让一个模型上这条路径)。
 
-入口对聊天请求只做三件事：过功能门的 `chat` 名单；客户端自己写了 `store` 时改成 `false`，没写的不加这个字段；读出输出上限用来估花费。`max_completion_tokens` 和 `max_tokens` 两个字段都可以写上限，两个都写时按较大的估。其余字段不看也不改，预付路径只对个别模型放行的 `thinking` 等字段在这里一律原样转给上游。
+入口对聊天请求只做三件事：过功能门的 `chat` 名单；客户端自己写了 `store` 时改成 `false`，没写的不加这个字段；读出输出上限用来估花费。`max_completion_tokens` 和 `max_tokens` 两个字段都可以写上限，两个都写时按较大的估。其余字段不看也不改，`thinking` 等字段一律原样转给上游。
 
-与预付路径相比，客户端能看到两处不同：
+客户端要留意两处：
 
-- 流式回复的末尾总有一个带 `usage` 的块，客户端没要求（`stream_options.include_usage`）时也有。网关要靠它计费，向上游强制要了用量，并把它原样带给客户端。预付路径是按客户端的要求决定显不显示。
-- 被拒绝时的 `reason` 是这条路径的：余额不足 402 `insufficient_budget`，功能门 422 `unsupported_feature`，模型给不出价 503 `service_unavailable`。
+- 流式回复的末尾总有一个带 `usage` 的块，客户端没要求（`stream_options.include_usage`）时也有。网关要靠它计费，向上游强制要了用量，并把它原样带给客户端。
+- 被拒绝时的 `reason`：余额不足 402 `insufficient_budget`，功能门 422 `unsupported_feature`，模型没有列出或给不出价 503 `service_unavailable`。
 
 **上游不回报用量时不扣费。** 网关按回复里的 `usage` 计费，上游没给时写一条 Token 为零的用量记录，这一笔不收钱，也不报错。所以一个模型列入之前，要对它的上游各发一笔流式和非流式的小请求，确认两种回复都带 `usage`；对不上的模型不列入。
 
@@ -52,7 +45,7 @@ WorkBuddy 说的是 Chat Completions。预付路径把它转换成 Responses 请
 
 ## 功能门
 
-走这条路径的请求不套用预付路径的字段白名单。客户端要什么就原样转给上游，由上游决定提供不提供，入口不认识的新字段和新工具类型也一样。Claude Code 自带的网页搜索、服务端压缩、`fallbacks`、advisor、快速模式和优先档都在其中。功能门留下来当刹车：某一项的成本失控时，用名单把它单独禁掉，不用发版。
+请求不套用字段白名单。客户端要什么就原样转给上游，由上游决定提供不提供，入口不认识的新字段和新工具类型也一样。Claude Code 自带的网页搜索、服务端压缩、`fallbacks`、advisor、快速模式和优先档都在其中。功能门留下来当刹车：某一项的成本失控时，用名单把它单独禁掉，不用发版。
 
 ### 放行的代价
 
@@ -77,7 +70,7 @@ WorkBuddy 说的是 Chat Completions。预付路径把它转换成 Responses 请
 
 被拒绝的请求返回 422，`reason` 为 `unsupported_feature`，`message` 写明是请求里的哪一项，例如 `field previous_response_id is not available`。它不到达上游，不扣费，也不占预留。字段写成 `null` 按没写处理。请求体读不出来（不是合法 JSON、有重复的键、功能门要读的字段形状不对）时仍按原来的 `reason` 返回 422。
 
-先判断请求走不走这条路径、模型是否提供，再过功能门。留在预付路径的请求只按预付路径的规则检查。
+先判断模型是否提供，再过功能门。
 
 `previous_response_id` 即使从名单里拿掉也用不了：原生网关自己会核对这个响应是不是由同一个账号经它创建的，而这条路径上的响应都不留存。
 
@@ -263,7 +256,7 @@ Codex 0.180.0 的请求不带输出上限，这条路径也不给它写：
 
 - 扣款写成一条钱包流水，`kind` 为 `usage`，`operation_id` 为 `usage:<api_keys 行号>:<请求号>`。先扣赠额，赠额不够的部分扣实付。
 - 实付可以被用量流水扣成负数，这就是欠费。只有用量流水可以做到，其他流水让实付低于 0 时数据库会拒绝。欠费记在钱包里，下一次充值先补上。
-- 欠费期间：新请求在准入第 1 步被拒绝；预付路径也冻结不了额度；退款因为可退额不足被拒绝；账户页的可用额显示为 0，欠费额单独列出。
+- 欠费期间：新请求在准入第 1 步被拒绝；退款因为可退额不足被拒绝；账户页的可用额显示为 0，欠费额单独列出。
 - 同一个请求号只扣一次。请求号由服务端生成，客户端带不进来。
 - 金额是用量记录里的 `actual_cost`，按 1 元等于 10⁸ 钱包单位换算。计费引擎把金额舍入到 8 位小数，换算没有余数。
 - `users.balance` 不参与。没有钱包的账号（原生 API Key 用户）仍然扣 `users.balance`，行为不变。
@@ -300,9 +293,9 @@ Codex 0.180.0 的请求不带输出上限，这条路径也不给它写：
 
 ### 让一个模型上这条路径
 
-一个模型要对 Claude Code 或 Codex 提供，要做两件事，先后不限，两件都做完之前目录不列出它，请求返回 503：
+一个模型要对某个工具提供，要做两件事，先后不限，两件都做完之前目录不列出它，请求返回 503。三个工具都一样：
 
-1. 在管理端的模型页把它发布给这个工具。发布流程仍然要求填手填价和线路，并生成一条预付价目记录；对这两个工具它只是上架记录，价格不生效。
+1. 在管理端的模型页把它发布给这个工具。发布流程仍然要求填价格和线路，它们只是运营方自己的记录：请求不按这些价格扣款，也不按这些线路发出。
 2. 在 `ob_native_routes` 里把它指到零售分组。这张表迁移建表时是空的，改动立即生效，不用重启。
 
 ```sql
@@ -312,30 +305,37 @@ INSERT INTO ob_native_routes(model_id, group_id) VALUES ('example-model', 12);
 
 一个模型只对应一个分组。同时给几个工具用的模型也只要一行，原生网关会按分组平台转换协议。
 
-**WorkBuddy 的模型。** 已经发布给 WorkBuddy 的模型，在 `ob_native_routes` 里加上一行就从预付改成后付，删掉这一行就退回预付，都是立即生效。同时开给 Codex 的模型已经有这一行，所以部署带这项功能的版本那一刻，它们在 WorkBuddy 上就改成了后付。只开给 WorkBuddy 的模型加这一行之前，在下面那三件事之外还要做到：
+**WorkBuddy 的模型。** 同时开给 Codex 的模型用同一行路由。只开给 WorkBuddy 的模型加这一行之前，在下面那三件事之外还要做到：
 
 - 分组的平台是 `openai`。聊天接口由 OpenAI 兼容的网关处理。
 - 上游只有聊天接口、没有 Responses 接口时，在管理端账号页把“Responses API 支持”设成“强制 Chat Completions”。留在“自动”而账号又没有探测过时，网关按 Responses 接口发。
 - 上游不收缓存写入费时，渠道价里的缓存写入一栏留空，目录里这一项显示为 0。
 - 对上游各发一笔流式和非流式的小请求，确认回复带 `usage`，见 [WorkBuddy 的聊天请求](#workbuddy-的聊天请求)。
 
-迁过来的模型，公开价从手填价变成引擎价（渠道价乘分组倍率）。加这一行之前先用[渠道定价校验](native-pricing-vectors.md)的办法算一遍，确认引擎价是想要的零售价。
+公开价是引擎价（渠道价乘分组倍率）。加这一行之前先用[渠道定价校验](native-pricing-vectors.md)的办法算一遍，确认引擎价是想要的零售价。
 
 加路由之前要确认三件事：分组所在的渠道给这个模型写了价格；分组下有可调度的上游账号；分组是标准分组且已启用。发布会给账号发“新模型上线”通知，所以先加路由再发布，通知发出时模型已经能用。
 
 零售分组下只放 API Key 类型的上游账号。对 OAuth 类的 OpenAI 账号，原生网关会在转发前改写请求：历史里有搜索调用时补上托管的搜索工具，并去掉输出上限。这些改写发生在功能门之后。
 
-**第一次部署这个版本。** `ob_native_routes` 由迁移建表，部署前写不了。先在管理端建好渠道、渠道定价、零售分组和上游账号，部署后马上写入路由。从部署到写完路由这段时间，Claude Code 和 Codex 没有可用模型；路由写入的那一刻，这两个工具的公开价变成引擎价。
+**部署删掉预付路径的版本。** 迁移 `278_onebridge_retire_prepaid.sql` 删掉独享试点的表，并在下面任何一项成立时拒绝执行，服务随之启动不了，数据库保持原样：
 
-部署前确认没有 Claude Code 的预付请求还在途或待核。新版本读不了 Messages 协议的回执，这样的预留到期后只会释放，不会扣款：
+- 还有预付请求没有了结：`ob_reservations` 里有状态不是 `settled`、`released` 的行，或者钱包里还有冻结额。新版本没有结算它们的代码。
+- 试点线路或活动的表里有记录。删表之前先导出。
+- 有上游账号还带着 `onebridge_private_only` 标记。调度器不再跳过它，会把它当成普通账号用。
+
+部署前用只读查询确认三项都是零：
 
 ```sql
-SELECT r.state, count(*) FROM ob_reservations r JOIN ob_tariff_versions t ON t.version = r.tariff_version
-WHERE t.protocol = 'messages' AND r.state NOT IN ('settled', 'released')
-GROUP BY r.state;
+SELECT (SELECT count(*) FROM ob_reservations WHERE state NOT IN ('settled', 'released')) AS open_reservations,
+       (SELECT count(*) FROM ob_wallets WHERE held_paid <> 0 OR held_grant <> 0) AS wallets_holding,
+       (SELECT count(*) FROM ob_pilot_routes) + (SELECT count(*) FROM ob_pilot_campaigns) AS pilot_rows,
+       (SELECT count(*) FROM accounts WHERE deleted_at IS NULL AND extra @> '{"onebridge_private_only":true}') AS flagged_accounts;
 ```
 
-**下架和回退。** 从 `ob_native_routes` 删掉模型的那一行，Claude Code 和 Codex 在目录和 profile 里随即不再列出它，请求返回 503；WorkBuddy 退回预付路径，按手填价冻结和结算。这条路径没有开关，也不会退回预付：要整体回到上一种计费方式，只能部署这次改动之前的版本。数据库不用回滚，已经写入的用量流水是有效扣款。
+有没了结的预付请求时，先让上一个版本把它们结算、到期释放或核销，再部署。部署之后，还没有列入 `ob_native_routes` 的模型不再对任何工具提供：上一个版本里它们在 WorkBuddy 上按预付服务，这个版本里从目录消失，请求返回 503，列入之后才恢复。
+
+**下架和回退。** 从 `ob_native_routes` 删掉模型的那一行，三个工具在目录和 profile 里随即不再列出它，请求返回 503。已经写入的用量流水是有效扣款。回退到上一个版本的情形没有演练过：迁移 278 保留了上一个版本要读的几个视图（`ob_effective_routes` 等，测试核对它们还能查询），但试点表已经删除，上一个版本里读试点表的地方会报错，已知的有运营报表、独享试点线路和回执超界时的停线路。需要回退时先在预演库上验证，或者连同部署前的数据库快照一起回退。
 
 ### 专属分组
 
@@ -358,14 +358,29 @@ INSERT INTO ob_native_exclusive_routes(model_id, group_id) VALUES ('example-mode
 - 每次请求都现查授权，所以在管理端取消授权、关掉分组的“专属分组”、停用或删除分组，或者删掉上面那一行，账户的下一笔请求就回到零售分组。四个条件缺一个都不从专属分组提供。
 - 模型仍要在公开目录里处于已发布状态，并且适用工具包含当前工具。
 - 一个模型可以同时有零售分组和若干专属分组。账户在同一个模型上被授权了多个专属分组时，固定用分组编号最小的那个。
-- 模型只有专属分组、没有 `ob_native_routes` 那一行时，只对被授权的账户提供。其他账户的 Claude Code 和 Codex 请求返回 503，WorkBuddy 请求留在预付路径。这样的模型不在公开目录里；被授权账户的 `profile` 会列出它的线路，前提是模型发布时生成过这个工具的上架记录。
+- 模型只有专属分组、没有 `ob_native_routes` 那一行时，只对被授权的账户提供。其他账户的请求返回 503。这样的模型不在公开目录里；被授权账户的 `profile` 会列出它的线路。
 - 专属分组里的上游账号都不可用时，请求按原生网关的规则失败，不会自动转到零售分组。要有后备，在专属分组下多放一个账号。
 - 专属分组所在的渠道没有给模型写价格时，这个账户在该模型上的请求返回 503，同样不转到零售分组，日志里有 `OneBridge native price unavailable`。
 - 写在 `ob_native_routes` 里的零售分组对所有账户提供，不看它是否被标成专属。要限制一个模型只给部分账户用，把它从 `ob_native_routes` 移到 `ob_native_exclusive_routes`。
 - 请求按专属分组的渠道价和倍率扣款，用量记录里的分组和上游账号也是专属的那一组。[公开价目](#公开价目)只写零售分组的价格，专属分组的倍率与零售分组不同时，这个账户实际支付的单价不在价目页上，逐笔金额在它的用量明细里。
 - 上游的 Key 鉴权会在每次请求时核对专属分组的授权（`api_key_auth.go` 的 `validateAPIKeyGroupAllowed`）。设备 Key 不经过那一步，所以准入的查询自己读 `user_allowed_groups` 和 `groups.is_exclusive`。
 
-旧的[独享试点线路](private-routes.md)（24 小时试测、冻结价目快照、`onebridge-route` 命令行）不再新建。它建在预付路径上，代码和表随预付路径一起删除。
+## 预付路径留下的东西
+
+早先的设备 Key 请求先按发布时冻结的价目冻结额度，再按回执结算；独享线路是建在它上面的试点（24 小时试测、冻结价目快照、`onebridge-route` 命令行）。两者的代码都已删除，没有开关可以打开。
+
+留下来的只有历史记录，只读：
+
+| 留下的 | 用处 |
+| --- | --- |
+| `ob_reservations`、钱包流水里的 `reserve`、`settle`、`release` | 预付时期每笔请求的金额和 Token。账户汇总、活动统计、用量导出和运营报表照常读它们，与后付的记录合在一起 |
+| `ob_tariff_versions`、`ob_routes`、`ob_catalog_tariffs` | 历史记录引用的价目版本，用来显示当时的工具和模型 |
+| `ob_route_attempts`、`ob_receipt_discrepancies` | 预付时期的出站尝试和回执差异，备查 |
+| 钱包的 `held_paid`、`held_grant` 两列，`billing/summary` 的 `held_units` | 不再有冻结，恒为 0。字段保留，已发布的客户端还在读 |
+
+删掉的：`ob_pilot_*` 六张表和两个视图（迁移 278）、`onebridge-route` 和 `onebridge-review-usage` 两个命令、上游账号的 `onebridge_private_only` 标记、`POST /api/admin/models/workbuddy`，以及配置项 `onebridge.breaker_failures` 和 `onebridge.breaker_cooldown_seconds`（留在配置里的旧值不起作用）。部署这个版本之前要确认的事见[让一个模型上这条路径](#让一个模型上这条路径)。
+
+管理端模型页发布时仍会写 `ob_model_routes` 和发布记录，它们是运营方的记录，不参与请求。
 
 ## 内部身份
 
@@ -406,9 +421,9 @@ INSERT INTO ob_native_exclusive_routes(model_id, group_id) VALUES ('example-mode
 
 ## 账户页、导出和运营报表
 
-预付请求的账记在 `ob_reservations`。这条路径的一笔请求留下两行：钱包里一条 `usage` 流水记金额，`usage_logs` 里一行记模型和 Token。视图 `ob_native_usage`（迁移 274）按流水编号里的 Key 行号和请求号把两行配起来，下面几处读它，与预付请求合在一起展示：
+一笔请求留下两行：钱包里一条 `usage` 流水记金额，`usage_logs` 里一行记模型和 Token。视图 `ob_native_usage`（迁移 274）按流水编号里的 Key 行号和请求号把两行配起来，下面几处读它，与预付时期留在 `ob_reservations` 里的历史记录合在一起展示：
 
-| 位置 | 这条路径的请求怎样出现 |
+| 位置 | 请求怎样出现 |
 | --- | --- |
 | 账户汇总 `GET /api/v1/client/billing/summary` | 计入 `today_spent_units` 和 `cache_savings_units`，列入 `recent_usage`，状态为 `settled`，没有 `tariff_version`。新增 `arrears_units`：欠费额，没有欠费时为 `"0"`。三个契约版本的应答都带这个字段 |
 | 活动统计 `GET /api/v1/client/billing/activity` | 计入本月请求数、消费、缓存节省、缓存命中率和近 7 日的每日消费 |
@@ -417,12 +432,12 @@ INSERT INTO ob_native_exclusive_routes(model_id, group_id) VALUES ('example-mode
 
 口径：
 
-- **消费日期**取扣款时间。预付请求取结算时间，两者都在请求结束时。
+- **消费日期**取扣款时间。预付的历史记录取结算时间，两者都在请求结束时。
 - **收入**是扣到实付的部分，含扣成欠费的部分；扣赠额的部分不算收入。欠费在扣款当时就计入收入，账号不再充值时这笔钱收不回来，清单用来跟进。
 - **成本**是用量记录里的成本原价乘当时的账号倍率，即 `COALESCE(account_stats_cost, total_cost) × COALESCE(account_rate_multiplier, 1)`，与[渠道定价校验](native-pricing-vectors.md)里的 `cost` 同一口径。报表把这个数当人民币读，所以账号倍率要填成“牌价 1 美元实际花多少人民币”，把供应商折扣和汇率都算进去；只填折扣时，成本和毛利会按美元数显示成人民币。
 - **缓存节省**逐笔计算：缓存读取和写入的 Token 若按本笔未缓存输入的实际单价收费要花多少，减去它们实际花的，再按本笔的零售倍数折算。本笔没有未缓存输入（例如提示词整段命中缓存）时取不到对照单价，这一笔按没有节省计，不影响其余各笔。
 - **输入 Token** 按设备契约是总输入，含缓存读取和写入。`usage_logs` 把三者分开记，视图里加回去。
-- **工具**取设备绑定的工具。不绑定单个工具的 Key 按请求的接口归到 Claude Code、WorkBuddy 或 Codex，与它的预付请求一致。
+- **工具**取设备绑定的工具。不绑定单个工具的 Key 按请求的接口归到 Claude Code、WorkBuddy 或 Codex。
 - **模型**取客户端请求的模型名。
 
 扣款成功而用量记录没写进去时（网关先扣款后写记录，写记录失败时有一次同步重试），这笔扣款照常计入消费和收入，在明细里的模型名是 `unknown`，不带 Token；它的成本和缓存节省未知，所在统计范围的成本、毛利和缓存节省随之显示为未知。
@@ -495,7 +510,7 @@ INSERT INTO ob_native_exclusive_routes(model_id, group_id) VALUES ('example-mode
 
 ## 公开价目
 
-`GET /api/v1/public/models` 列出账号实际支付的价格，官网、控制台和桌面端都读它；旧地址 `/api/public/pricing` 返回同一份数据。列入 `ob_native_routes` 的模型按计费引擎扣款，不论开给哪个工具，目录里它的价格由引擎给出，发布时手填的四个单价不展示。没有列入的模型只可能对 WorkBuddy 提供，沿用手填的四个单价。引擎给出的价格：
+`GET /api/v1/public/models` 列出账号实际支付的价格，官网、控制台和桌面端都读它；旧地址 `/api/public/pricing` 返回同一份数据。目录只列已发布并且列入 `ob_native_routes` 的模型，价格由计费引擎给出，发布时填的四个单价不展示。引擎给出的价格：
 
 - 取价与扣款走同一套解析：模型的零售分组、渠道定价、渠道的模型映射，得到牌价，再乘分组倍率。每次读目录时现算，改渠道价或分组倍率后不必重新发布。
 - 四个平铺的单价是第一档、不在加价时段的价格，`cache_write_price_cny` 是保留时长最短一档的写入价。旧客户端只读这四项，照常工作。
@@ -504,11 +519,11 @@ INSERT INTO ob_native_exclusive_routes(model_id, group_id) VALUES ('example-mode
 - `time_prices` 列出加价时段：时区、是否只在工作日、各时段的起止和系数。落在时段内的请求整笔乘这个系数，时段按扣款时刻判断。
 - 金额是十进制字符串，至少两位、至多六位小数。
 
-准入和目录问的是同一个函数（`nativeBilling.retail`）。目录写不出价格的模型，这条路径上的请求一律返回 503，不会出现“模型放行了却按目录之外的价格扣款”：
+准入和目录问的是同一个函数（`nativeBilling.retail`）。目录写不出价格的模型，请求一律返回 503，不会出现“模型放行了却按目录之外的价格扣款”：
 
 - 引擎取不到价，或者取到的价不完整（某一档缺输入价或输出价，价格或系数越界）。
 - 零售分组不存在或不可用。
-- 渠道给模型配了推理强度系数。同一个模型会按请求里的强度收不同的钱，目录的一个价格写不出来，这样的模型不上这条路径。
+- 渠道给模型配了推理强度系数。同一个模型会按请求里的强度收不同的钱，目录的一个价格写不出来，这样的模型不提供。
 
 目录按模型的三种状态列出：
 
@@ -516,20 +531,22 @@ INSERT INTO ob_native_exclusive_routes(model_id, group_id) VALUES ('example-mode
 |---|---|
 | 列入 `ob_native_routes`，引擎给得出价 | 对它发布给的每个工具列出，价格是引擎价 |
 | 列入了，但属于上面三种情况之一 | 整条不列出。它的请求对哪个工具都返回 503 |
-| 没有列入，或路由指向的分组已停用、已删除、不是标准分组 | `tools` 里去掉 Claude Code 和 Codex；剩下 WorkBuddy 时展示手填的价格，没有别的工具时整条不列出 |
+| 没有列入，或路由指向的分组已停用、已删除、不是标准分组 | 整条不列出。它的请求对哪个工具都返回 503 |
 
 取不到价时写一条警告日志 `OneBridge native price unavailable`，日志里带原因。读不到分组（例如数据库暂时不可用）不算取不到价：这时整个目录读取失败，客户端继续用手上的那一份。
 
-profile 和 `GET /api/v1/onebridge/prices` 的 `routes` 按同一条规则列出。得到这条路径服务的模型，条目不带 `retail_token_bands`，`tariff_version` 只是上架记录的标识，WorkBuddy 的条目也一样。仍在预付路径上的 WorkBuddy 条目照旧，带它冻结和结算用的价格。
+profile 和 `GET /api/v1/onebridge/prices` 的 `routes` 按同一条规则列出，每个工具一条。条目不带价格：`tariff_version` 是 `catalog/` 加目录里这个模型的改价序号，只是标识；`trial_available` 恒为 `true`，`active_test_allowed` 恒为 `false`；`protocol` 对 Claude Code 是 `messages`，对另外两个工具是 `responses`。被授权了专属分组的账户，profile 里还会列出只在专属分组上提供的模型。Web 控制台的零售价一栏读公开目录，不读这个接口。
 
-字段定义见[模型目录契约](../../contracts/onebridge/model-catalog.openapi.json)，版本 2.0.0。
+目录里的 `protocol` 按适用工具写：只开给 WorkBuddy 的是 `chat/completions`，只开给 Claude Code 的是 `messages`，同时开给 Claude Code 和别的工具的是 `messages / responses`，其余是 `responses`。
+
+字段定义见[模型目录契约](../../contracts/onebridge/model-catalog.openapi.json)，版本 2.1.0。2.1.0 在 2.0.0 上删去运营接口 `POST /api/admin/models/workbuddy`，公开目录的结构没有变。
 
 官网的价目页和控制台的价目页读同一份目录。四列单价放第一档、非加价时段、最短时长的写入价；较长时长的写入价、长提示词的分档价和加价时段写在模型下方的说明行里（`deploy/onebridge-site/portal.js` 的 `onebridgePriceNotes`）。账户页在有欠费时显示欠费额，运营视图的收益页列出欠费账号。
 
 要留意的几点：
 
 - 目录列的是标准档的价格。快速模式和优先档按引擎的档位倍率扣款，这个倍率目录里还没有字段可写，价目页也没有说明。对外提供这两档之前要补上，或者照[禁掉一项功能](#禁掉一项功能)先把它们禁掉。
-- 一个模型在目录里只有一个价。它列入这条路径之后，每个工具都按引擎价扣款，手填价不再起作用；从路径上拿掉之后，WorkBuddy 又按手填价扣款，公开价随之变回手填价。
+- 一个模型在目录里只有一个价，每个工具都按它扣款。
 - 价格变化不推进目录版本号，SSE 不会通知。客户端按 ETag 轮询（官网和控制台每 10 分钟一次）时能看到。
 - 只看分组倍率。给单个账号设的专属倍率会让它的扣款与公开价不同，OneBridge 的零售分组不应设专属倍率。
 - 目录写的是零售分组的价格，不登录就能读，对谁都一样。被授权了[专属分组](#专属分组)的账户按专属分组的价格扣款，两边倍率不同时它的单价不在目录里。
@@ -539,9 +556,9 @@ profile 和 `GET /api/v1/onebridge/prices` 的 `routes` 按同一条规则列出
 
 ## 契约
 
-设备契约 [draft.5](../../contracts/onebridge/v1/draft.5/openapi.json) 在 draft.4 上写入这条路径的规则：`x-usage-policy`（准入、欠费、从未付过费账号的限制）、`arrears_units`、明细里没有 `tariff_version` 的记录、`/v1/messages/count_tokens` 和 `/v1/responses/compact` 两个地址，以及 403、`unsupported_feature`、`ambiguous_request` 这几种拒绝。预付请求的规则原样保留在 `x-prepaid-policy`，适用于独享线路和还没有列入这条路径的 WorkBuddy 模型。运营报表的 `reconciliation` 是后来加的可选属性，不带它的应答仍然合法。`x-usage-policy.scope` 写明这条路径对所有账号适用，以及 WorkBuddy 的模型怎样分到两条路径；`Route` 的说明写明按用量后付的条目不带 `retail_token_bands`，`/v1/chat/completions` 的说明写明两条路径各自的处理。
+设备契约 [draft.5](../../contracts/onebridge/v1/draft.5/openapi.json) 在 draft.4 上写入这条路径的规则：`x-usage-policy`（准入、欠费、从未付过费账号的限制）、`arrears_units`、明细里没有 `tariff_version` 的记录、`/v1/messages/count_tokens` 和 `/v1/responses/compact` 两个地址，以及 403、`unsupported_feature`、`ambiguous_request` 这几种拒绝。预付路径删除之后，draft.5 不再带 `x-prepaid-policy`，`Route` 不再有 `retail_token_bands`，各网关地址的说明里只剩后付一种处理；`held_units` 保留，恒为 `"0"`。这些都是在 draft.5 上原地改的，文件摘要随之变化，桌面端下次更新锁定的契约时要核对新的摘要。draft.4 及更早的文件没有动。运营报表的 `reconciliation` 是后来加的可选属性，不带它的应答仍然合法。`x-usage-policy.scope` 写明这条路径对所有账号、三个工具适用，没有列出的模型返回 503。
 
-服务端同时接受 `OneBridge-Contract: 0.1.0-draft.5` 和 `0.1.0-draft.4`，profile 回显请求的版本；其他取值按 draft.2 处理。两个版本读到的应答相同，已发布的桌面端不用改。桌面端更新锁定版本是它自己的一次发版。
+服务端同时接受 `OneBridge-Contract: 0.1.0-draft.5` 和 `0.1.0-draft.4`，profile 回显请求的版本；其他取值按 draft.2 处理。两个版本读到的应答相同。应答里少了的只有 `routes` 条目上的 `retail_token_bands`，它在 draft.4 里就是可选字段，后付的条目一直不带它。桌面端更新锁定版本是它自己的一次发版。
 
 ## 测试
 
@@ -551,7 +568,7 @@ profile 和 `GET /api/v1/onebridge/prices` 的 `routes` 按同一条规则列出
 cd backend && go test -count=1 -tags=integration ./cmd/server/ -run TestOneBridgeNativeGateway
 ```
 
-它覆盖：赠额先扣、流式与非流式金额一致、欠费后下一次请求被拒绝、从未付费账号按花费上限拦截、从未付费账号的 `max_tokens` 上限写进转给上游的请求而付费后原样转发、没带输出上限的请求按最大输出估算且转发时不加上限、在途请求的预留计入余额、未定价模型不放行、扣款失败后重试且只扣一次、并行请求各扣一次、付过费与从未付费账号各自的并发上限、通用 Key 三种协议共用一个身份并各自归到对应的工具、WorkBuddy 的聊天请求在两种上游上都按用量扣费（只有聊天接口的原样转发，有 Responses 接口的经网关转换）、流式聊天请求没要求用量时照样扣费、没有列入的 WorkBuddy 模型留在预付路径、设备绑定的 `api_keys` 行不能当 Key 用、没有登记过的账号同样得到服务、未上架的模型不提供、两个工具的默认请求原样转给上游并扣费、功能门拒绝的请求不到达上游也不留下任何记录（含配置文件里加的一道刹车）、任何账号用到上游搜索工具时按 Token 扣费、留下一行能与用量记录配上的对账记录并出现在按天的对账里、放行账号另留下上游回报的搜索次数、`count_tokens` 转发且不计费、压缩请求按上游回报的用量扣费。
+它覆盖：赠额先扣、流式与非流式金额一致、欠费后下一次请求被拒绝、从未付费账号按花费上限拦截、从未付费账号的 `max_tokens` 上限写进转给上游的请求而付费后原样转发、没带输出上限的请求按最大输出估算且转发时不加上限、在途请求的预留计入余额、未定价模型不放行、扣款失败后重试且只扣一次、并行请求各扣一次、付过费与从未付费账号各自的并发上限、通用 Key 三种协议共用一个身份并各自归到对应的工具、WorkBuddy 的聊天请求在两种上游上都按用量扣费（只有聊天接口的原样转发，有 Responses 接口的经网关转换）、流式聊天请求没要求用量时照样扣费、没有列入的 WorkBuddy 模型被拒绝、设备绑定的 `api_keys` 行不能当 Key 用、没有登记过的账号同样得到服务、未上架的模型不提供、两个工具的默认请求原样转给上游并扣费、功能门拒绝的请求不到达上游也不留下任何记录（含配置文件里加的一道刹车）、任何账号用到上游搜索工具时按 Token 扣费、留下一行能与用量记录配上的对账记录并出现在按天的对账里、放行账号另留下上游回报的搜索次数、`count_tokens` 转发且不计费、压缩请求按上游回报的用量扣费。
 
 钱包扣款本身的测试也用 Testcontainers：
 
@@ -561,7 +578,7 @@ cd backend && go test -count=1 -tags=integration ./internal/repository/ -run 'Te
 
 专属分组的选取在 `TestNativeAdmissionServesExclusiveGroups`（`internal/clientbridge`），交给网关的身份、公开目录和 `profile` 在 `TestManagedGatewayNativeExclusiveGroup`（`internal/handler`），整链路测试里有一个场景核对专属的上游账号和按专属倍率的扣款。
 
-其中 `TestOneBridgeWalletUsage_ReportView` 用真实的扣款和真实的用量记录核对视图。账户汇总、活动统计、导出和运营报表的数字在 `TestNativeUsageInReports`（`internal/clientbridge`），对账记录的写入和按天的对账在同一个包的 `TestRecordExtras` 和 `TestNativeReconciliationByDay`，入口对各种账号留不留记录在 `TestManagedGatewayNativeKeepsWhatAResponseUsedBesideItsTokens`（`internal/handler`），WorkBuddy 的聊天请求怎样分到两条路径在 `TestNativeAdmissionServesWorkBuddy`（`internal/clientbridge`）和 `TestManagedGatewayNativeChatCompletions`（`internal/handler`），目录价格在 `TestManagedGatewayNativeCatalogPrices`（`internal/handler`）；取价函数用仓内的定价样例和真实计费引擎核对，是单元测试 `TestOneBridgeRetailPrices`。契约由 `tools/onebridge/test_native_billing_contract.py` 校验。
+其中 `TestOneBridgeWalletUsage_ReportView` 用真实的扣款和真实的用量记录核对视图。账户汇总、活动统计、导出和运营报表的数字在 `TestNativeUsageInReports`（`internal/clientbridge`），对账记录的写入和按天的对账在同一个包的 `TestRecordExtras` 和 `TestNativeReconciliationByDay`，入口对各种账号留不留记录在 `TestManagedGatewayNativeKeepsWhatAResponseUsedBesideItsTokens`（`internal/handler`），WorkBuddy 的聊天请求怎样准入在 `TestNativeAdmissionServesWorkBuddy`（`internal/clientbridge`）和 `TestManagedGatewayNativeChatCompletions`（`internal/handler`），目录价格在 `TestManagedGatewayNativeCatalogPrices`（`internal/handler`）；取价函数用仓内的定价样例和真实计费引擎核对，是单元测试 `TestOneBridgeRetailPrices`。没有后付路径的入口怎样拒绝在 `TestManagedGatewayRefusals`（`internal/handler`），目录的发布、列出和下架在同一个包的 `TestModelCatalog*`，预付的历史记录仍能读出在 `TestPrepaidHistoryStaysInTheReads`，迁移 278 的三道拒绝和回退兼容在 `TestRetiringThePrepaidPathWaitsForItsWork`（两者都在 `internal/clientbridge`）。契约由 `tools/onebridge/test_native_billing_contract.py` 校验。
 
 入口的判断和交接用一个现成的 PostgreSQL，通过 `ONEBRIDGE_TEST_DATABASE_URL` 指给测试，每个测试在自己的 schema 里建表。没有这个变量时测试会跳过。CI 里的连接串见 [OneBridge 专项 CI](../../.github/workflows/onebridge-contract.yml)。
 
@@ -599,12 +616,12 @@ cd backend && go test -count=1 ./internal/config/ ./internal/handler/ -run 'OneB
 - 扣款最终失败后的补扣工具。欠费清单在运营报表里，随看随取，没有每日推送。
 - 桌面端还没有展示欠费额、写入价的各时长档、分档价和时段价，也还锁着契约 draft.4 和目录 1.1。官网和控制台已经展示，见[公开价目](#公开价目)。
 - 这条路径的模型名和 Token 数只记在 `usage_logs` 里，过了保留期（默认 90 天）就只剩扣款金额。要长期保留明细，得在扣款时把它们另存一份。
-- 旧的独享试点线路和还没有列入这条路径的 WorkBuddy 模型仍走预付路径，冻结、计量、结算和目录线路的代码因此都还在。只有 Claude Code 用到的部分已经删除：Messages 协议的冻结与计量、`anthropic-beta` 的筛选。
+- 预付时期的表还在，只读，见[预付路径留下的东西](#预付路径留下的东西)。要不要归档后删掉还没有定。
 - WorkBuddy 的后付只对本地桩跑过，还没有用真实的 WorkBuddy 对真实上游验证：流式回复末尾多出的用量块它能不能接受，各家上游的 `usage` 是否完整，缓存命中怎样回报。只开给 WorkBuddy 的模型列入之前要做这次验证。
 - 从未付过费账号的聊天请求不改写输出上限，和 Codex 一样只靠逐笔的花费上限和并发上限约束。请求不带上限时按最大输出估，较贵的模型上试用账号可能一笔都发不出。
 - 聊天请求用到的上游搜索（`web_search_options`）不在对账记录里，只能看供应商的账单。
 - [专属分组](#专属分组)只对本地桩跑过，线上还没有配过一条。提供哪些模型只能用 SQL 写；账户在控制台里看不到自己的专属价，只能看逐笔扣款；只有专属分组的模型不进公开目录，桌面端能不能用上它还没有验证。
-- `ob_native_routes` 只能用 SQL 维护。管理端的模型页还是预付时的样子：发布仍要求填手填价和线路，对列入这条路径的模型这些价格不生效。
-- 模型能不能在目录里对这两个工具列出，仍取决于它的预付上架记录是否有效（分组启用、有可调度的账号等发布时的条件）。
-- 这两个工具请求目录里没有的模型时返回 503，不是 404。
-- 真实工具的验证只做了一部分。Claude Code 2.1.358 和 Codex 0.180.0 已经对真实上游跑通流式回复、5 分钟缓存的写入与读取和多轮工具调用，每笔扣款与按上游用量手算的金额一致，那是在功能门之前按预付路径的规则跑的。功能门之后两个工具只对本地桩跑过：默认请求第一次就通过，带着 `context_management` 和全部 beta 到达上游。还没有覆盖 1 小时缓存写入、非流式回复、长回复和长 thinking。
+- `ob_native_routes` 只能用 SQL 维护。管理端的模型页还是预付时的样子：发布仍要求填价格和线路，它们不参与请求，页面上“新请求按当前价格计费”一类的提示也已经不准。模型页要按后付重做。
+- 发布时只检查所填线路的分组存在，不再检查分组下有没有可调度的账号。模型能不能用以 `ob_native_routes` 和计费引擎为准。
+- 请求目录里没有的模型时返回 503，不是 404。
+- 真实工具的验证只做了一部分。Claude Code 2.1.358 和 Codex 0.180.0 已经对真实上游跑通流式回复、5 分钟缓存的写入与读取和多轮工具调用，每笔扣款与按上游用量手算的金额一致，那是在功能门之前跑的。功能门之后两个工具只对本地桩跑过：默认请求第一次就通过，带着 `context_management` 和全部 beta 到达上游。还没有覆盖 1 小时缓存写入、非流式回复、长回复和长 thinking。

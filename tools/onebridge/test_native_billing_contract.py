@@ -34,10 +34,18 @@ class NativeBillingContract(unittest.TestCase):
         profile = SPEC["components"]["schemas"]["Profile"]["properties"]
         self.assertEqual(profile["contract_version"]["enum"], ["0.1.0-draft.5", "0.1.0-draft.2"])
 
-    def test_prepaid_rules_are_kept_and_usage_rules_added(self):
-        # Requests that stay prepaid follow the rules they did.
-        self.assertEqual(SPEC["info"]["x-prepaid-policy"], OLD["info"]["x-prepaid-policy"])
+    def test_usage_rules_replace_the_prepaid_ones(self):
+        # No request is prepaid any more, on any path.
+        self.assertIn("x-prepaid-policy", OLD["info"])
+        self.assertNotIn("x-prepaid-policy", SPEC["info"])
         self.assertNotIn("x-usage-policy", OLD["info"])
+        route = SPEC["components"]["schemas"]["Route"]
+        self.assertNotIn("retail_token_bands", route["properties"])
+        self.assertNotIn("RetailTokenBand", SPEC["components"]["schemas"])
+        self.assertEqual({e["tool"] for e in route["examples"]}, {"codex_cli", "workbuddy"})
+        # A route as the previous version described it without prices is the route of this one.
+        for example in route["examples"]:
+            self.assertTrue(validator(OLD, "Route").is_valid(example))
         policy = SPEC["info"]["x-usage-policy"]
         self.assertEqual(policy["mode"], "pay_after_use")
         self.assertRegex(policy["minimum_available_units"], r"^[1-9][0-9]*$")
@@ -53,7 +61,7 @@ class NativeBillingContract(unittest.TestCase):
             if path in ("/api/v1/client/profile", "/api/v1/client/devices"):
                 continue  # the header constant, checked above
             self.assertEqual(SPEC["paths"][path], item, path)
-        # WorkBuddy sends what it did. What changed is how a model that is billed after use answers.
+        # WorkBuddy sends what it did. What changed is how the request is billed and refused.
         chat, before = SPEC["paths"]["/v1/chat/completions"]["post"], OLD["paths"]["/v1/chat/completions"]["post"]
         for part in ["operationId", "security", "requestBody"]:
             self.assertEqual(chat[part], before[part], part)
@@ -83,6 +91,8 @@ class NativeBillingContract(unittest.TestCase):
         base = dict(available_units="0", arrears_units="54080000", held_units="0", credit_scale=8, credit_currency="CNY",
                     as_of="2026-12-26T04:00:00Z", today_spent_units="354080000", cache_savings_units=None, recent_usage=[])
         self.assertTrue(summary.is_valid(base))
+        # Nothing is held any more. The field stays for the clients that read it.
+        self.assertIn("held_units", SPEC["components"]["schemas"]["Summary"]["required"])
         # A charge after use: no tariff version, and no tokens while the usage record is missing.
         charged = dict(request_id="client:req-a", tool="claude_code", model="native-claude", state="settled",
                        charged_units="4080000", occurred_at="2026-12-26T03:59:00Z", input_tokens=11000, output_tokens=500,
@@ -112,9 +122,9 @@ class NativeBillingContract(unittest.TestCase):
 
     def test_model_catalog(self):
         OpenAPIV31SpecValidator(CATALOG).validate()
-        self.assertEqual(CATALOG["info"]["version"], "2.0.0")
+        self.assertEqual(CATALOG["info"]["version"], "2.1.0")
         page = validator(CATALOG, "PublicCatalog")
-        hand = dict(model_id="prepaid", display_name="Prepaid", family="Examples", sort_order=1, protocol="responses", tools=["workbuddy"],
+        hand = dict(model_id="flat", display_name="Flat", family="Examples", sort_order=1, protocol="chat/completions", tools=["workbuddy"],
                     input_price_cny="1.00", cache_read_price_cny="0.10", output_price_cny="2.00", cache_write_price_cny="0.00")
         writes = {"5m": "0.4125", "1h": "0.66"}
         native = dict(model_id="native", display_name="Native", family="Examples", sort_order=2, protocol="messages", tools=["claude_code"],
@@ -146,7 +156,7 @@ class NativeBillingContract(unittest.TestCase):
             {**native, "cost_cny": "0.10"}, {**native, "routes": []}, {**native, "group_id": 901}, {**native, "upstream_model": "x"},
         ]:
             self.assertFalse(page.is_valid(wrap(broken)), broken)
-        # The operator still sets prepaid prices by hand, with two decimals.
+        # What the operator enters is a record with two decimals, not what an account pays.
         edit = CATALOG["components"]["schemas"]["ModelEdit"]
         self.assertNotIn("price_bands", json.dumps(edit))
 

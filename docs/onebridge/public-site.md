@@ -88,11 +88,11 @@ python3 -B deploy/onebridge-site/verify_tls.py --live --origin-ip "$ORIGIN_IP"
 - [ ] 使用锁定的 Tailwind 3.4.17、本地字体和 Lucide 构建。用桌面端的资源校验脚本比较兼容窗口文件。官网场景区只切换静态实拍图，不加载桌面应用或设备信息。
 - [ ] 在 1440×900 与 390×844 核对官网、用户和管理台，切换中英文，检查场景、估算器、咨询入口和登录状态。
 - [ ] 在生成的静态站点、Vue dist 和桌面 dist 上运行 `python3 deploy/onebridge-site/scan-product.py <目录...>`。保留管理员授权可查的真实金额。未认证浏览器访问控制台必须由真实路由守卫引导登录。
-- [ ] 使用测试库验证 WorkBuddy Chat Completions 到 Responses 的工具及流式响应、最终出站封顶、冻结、计量回执、中断与撤销。新计价版本需单独审核启用。完成私有生产边缘双探针复核后记录请求编号。
+- [ ] 使用测试库跑后付的整链路测试，核对三个工具的准入、流式与非流式扣款、欠费和撤销，命令见[原生网关钱包计费](native-wallet-billing.md#测试)。完成私有生产边缘双探针复核后记录请求编号。
 
 ### 从真实应用入口复验
 
-先构建 Vue、Tauri 渲染器和静态站，并使用本机隔离测试数据库。下面的联测从真实目录发布到网页和桌面渲染器，模型响应由本地测试夹具提供。
+先构建 Vue、Tauri 渲染器和静态站，并使用本机隔离测试数据库。下面的联测从真实目录发布到网页和桌面渲染器，不发模型请求：测试里的原生线路按模型页上记录的价格报价。
 
 ```sh
 (cd backend && ONEBRIDGE_MODEL_E2E_DIST="$PWD/internal/web/dist" ONEBRIDGE_E2E_SITE="$SITE_DIST" ONEBRIDGE_E2E_DESKTOP="$DESKTOP_DIST" ONEBRIDGE_E2E_EVIDENCE="$REPORT/entrypoints" go test -count=1 -tags=integration ./internal/handler -run '^TestOperatorModelsBrowser$')

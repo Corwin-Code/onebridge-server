@@ -1,8 +1,11 @@
 -- Revenue is the paid portion of a settled request, excluding credits and
--- deposits. A prepaid request is costed with the immutable quote used at
--- admission. A request billed by the native gateway is costed with the supplier
--- cost recorded with it; the part of its charge that left the account in debt
--- counts as revenue when it is charged, and the debt is listed per account.
+-- deposits. A request is costed with the supplier cost recorded with it; the
+-- part of its charge that left the account in debt counts as revenue when it
+-- is charged, and the debt is listed per account.
+--
+-- Requests settled before every tool was billed after use were held against a
+-- frozen price and are still in ob_reservations. They stay in the figures of
+-- the months they fall in, costed with the quote frozen with their price.
 WITH clock AS (
     SELECT (now() AT TIME ZONE 'Asia/Shanghai')::date AS today
 ), bounds AS (
@@ -17,18 +20,17 @@ WITH clock AS (
         coalesce(r.cache_creation_tokens,0) AS writes,
         r.output_tokens AS outputs,
         CASE t.purchase_unit WHEN 'USD' THEN t.exchange_rate WHEN 'CNY' THEN 1 END AS fx,
-        t.source_quote AS q,t.rules ? 'pilot_binding' AS pilot,m.cost_units AS matched_cost
+        t.source_quote AS q
     FROM ob_reservations r
     JOIN ob_wallet_entries w ON w.reservation_id=r.id AND w.kind='settle'
     LEFT JOIN ob_route_attempts a ON a.reservation_id=r.id AND a.outcome='completed'
     JOIN ob_tariff_versions t ON t.version=coalesce(a.tariff_version,r.tariff_version)
-    LEFT JOIN ob_pilot_matches m ON m.attempt_id=r.attempt_id
     CROSS JOIN bounds
     WHERE r.state='settled' AND r.settled_at >= ((first_day-interval '1 month') AT TIME ZONE 'Asia/Shanghai')
 ), priced AS (
     -- Missing usage or an unpriced nonzero component must not inflate profit.
     -- 10^8 units per yuan / 10^6 tokens per quote = 100.
-    SELECT day,user_id,model,paid,CASE WHEN pilot THEN matched_cost ELSE round(100*fx*(
+    SELECT day,user_id,model,paid,round(100*fx*(
         CASE WHEN fresh=0 THEN 0 WHEN fresh>0 AND q->>'input_per_million' ~ '^[0-9]{1,12}([.][0-9]{1,12})?$'
              THEN fresh*(q->>'input_per_million')::numeric END +
         CASE WHEN reads=0 THEN 0 WHEN q->>'cache_read_per_million' ~ '^[0-9]{1,12}([.][0-9]{1,12})?$'
@@ -37,7 +39,7 @@ WITH clock AS (
              THEN writes*(q->>'cache_write_per_million')::numeric END +
         CASE WHEN outputs=0 THEN 0 WHEN q->>'output_per_million' ~ '^[0-9]{1,12}([.][0-9]{1,12})?$'
              THEN outputs*(q->>'output_per_million')::numeric END
-    )) END AS cost
+    )) AS cost
     FROM usage
     UNION ALL
     SELECT (n.occurred_at AT TIME ZONE 'Asia/Shanghai')::date,n.user_id,coalesce(n.model,'unknown'),n.paid_units,n.cost_units
@@ -105,8 +107,5 @@ SELECT jsonb_build_object(
         SELECT w.user_id,u.email,(available_grant+held_grant>0 OR available_paid+held_paid<=500000000) low_balance,
             (available_paid::numeric+available_grant)::text available,(held_paid::numeric+held_grant)::text held,
             (SELECT sum(grant_units)::text FROM ob_trial_grants g WHERE g.user_id=w.user_id) trial
-        FROM ob_wallets w JOIN users u ON u.id=w.user_id ORDER BY w.user_id DESC LIMIT 100) a),'[]'),
-    'channels',coalesce((SELECT jsonb_agg(to_jsonb(c)) FROM (
-        SELECT r.tariff_version,t.tool,t.protocol,t.group_id,t.model,r.enabled,t.effective_at
-        FROM ob_routes r JOIN ob_tariff_versions t ON t.version=r.tariff_version ORDER BY t.effective_at DESC LIMIT 100) c),'[]'))
+        FROM ob_wallets w JOIN users u ON u.id=w.user_id ORDER BY w.user_id DESC LIMIT 100) a),'[]'))
 FROM totals,active
