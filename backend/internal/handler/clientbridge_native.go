@@ -9,6 +9,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/clientbridge"
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/domain"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/ctxkey"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/requestmodel"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -184,12 +185,20 @@ func (n *nativeBilling) admit(c *gin.Context, store *clientbridge.Store, d clien
 	requestmodel.ResetRequestBody(c.Request, admission.Body)
 	middleware.AdmitManagedAPIKey(c, key)
 	c.Set(managedNativeKey, true)
-	if admission.Ungated && !counting {
-		tap := &ungatedTap{ResponseWriter: c.Writer, protocol: protocol}
+	// The wallet is charged from the token totals of the usage. What the
+	// response says it used beside those is read as it goes by and kept, so
+	// that it can be held against the bill of the supplier. Counting generates
+	// nothing and has nothing to read.
+	if !counting {
+		tap := &nativeTap{ResponseWriter: c.Writer, protocol: protocol}
 		c.Writer = tap
-		after = func() {
-			tap.finish(ctx, store, clientbridge.UngatedRequest{User: d.User, Protocol: protocol, Model: admission.Model, Refused: admission.Refused})
+		extras := clientbridge.NativeExtras{User: d.User, Protocol: protocol, Model: admission.Model}
+		extras.RequestID, _ = ctx.Value(ctxkey.ClientRequestID).(string)
+		var ungated *clientbridge.UngatedRequest
+		if admission.Ungated {
+			ungated = &clientbridge.UngatedRequest{User: d.User, Protocol: protocol, Model: admission.Model, Refused: admission.Refused}
 		}
+		after = func() { tap.finish(ctx, store, extras, ungated) }
 	}
 	return true, after, nil
 }

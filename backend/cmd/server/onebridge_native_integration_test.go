@@ -959,8 +959,26 @@ func TestOneBridgeNativeGateway(t *testing.T) {
 		// The wallet is charged for the tokens the supplier reports. What the
 		// searches cost is on the supplier's bill, and the price covers it.
 		require.Equal(t, unitsFor(1500, 60, nativeClaudeRate), w.charges(user, 1))
-		// Rows are kept for the accounts marked ungated, and this is not one.
+		// A row for every request is kept for the accounts marked ungated,
+		// and this is not one.
 		require.Zero(t, w.scalar(`SELECT count(*) FROM ob_native_ungated_requests WHERE user_id=$1`, user))
+		// What the response used beside its tokens is kept for any account,
+		// under the ID the usage record of the gateway names the request by.
+		require.Eventually(t, func() bool {
+			return w.scalar(`SELECT count(*) FROM ob_native_extras WHERE user_id=$1`, user) == 1
+		}, 10*time.Second, 50*time.Millisecond)
+		require.EqualValues(t, 2, w.scalar(`SELECT searches FROM ob_native_extras WHERE user_id=$1`, user))
+		require.Zero(t, w.scalar(`SELECT code_runs+other_tools+side_input_tokens+side_output_tokens FROM ob_native_extras WHERE user_id=$1`, user))
+		require.EqualValues(t, 1, w.scalar(`SELECT count(*) FROM ob_native_extras x JOIN usage_logs u ON u.request_id='client:'||x.request_id AND u.user_id=x.user_id
+            WHERE x.user_id=$1 AND x.protocol='messages' AND x.model=$2`, user, nativeClaudeModel))
+		// The operator reads it by the day, beside what was charged and what
+		// the gateway recorded as the cost.
+		raw, err := w.store.ConsoleOperations(context.Background())
+		require.NoError(t, err)
+		today := gjson.GetBytes(raw, "reconciliation.0")
+		require.True(t, today.Get("requests").Int() >= 1, today.Raw)
+		require.True(t, today.Get("searches").Int() >= 2, today.Raw)
+		require.True(t, today.Get("extra_requests").Int() >= 1, today.Raw)
 	})
 
 	t.Run("an ungated account is served what the gate refuses, and what the supplier reports is kept", func(t *testing.T) {
@@ -1070,6 +1088,13 @@ func TestOneBridgeNativeGateway(t *testing.T) {
 		w.charges(other, 1)
 		require.Zero(t, w.scalar(`SELECT count(*) FROM ob_native_ungated_requests WHERE user_id=$1`, other))
 		require.Len(t, rows(claudeUser, 2), 2)
+		// What the searches came to is kept for the ungated accounts as for
+		// any other: the supplier of this test searches for whoever asks.
+		for user, searches := range map[int64]int64{claudeUser: 4, codexUser: 1, other: 2} {
+			require.Eventually(t, func() bool {
+				return w.scalar(`SELECT coalesce(sum(searches),0) FROM ob_native_extras WHERE user_id=$1`, user) == searches
+			}, 10*time.Second, 50*time.Millisecond)
+		}
 	})
 
 	t.Run("counting tokens is passed on and costs nothing", func(t *testing.T) {

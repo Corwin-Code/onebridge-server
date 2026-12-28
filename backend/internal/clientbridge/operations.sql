@@ -59,6 +59,25 @@ WITH clock AS (
     FROM priced,bounds WHERE day BETWEEN first_day AND today
 ), active AS (
     SELECT count(DISTINCT user_id) AS users, count(DISTINCT user_id) FILTER(WHERE paid>0) AS paying FROM recent
+), native_days AS (
+    -- What the native gateway charged and what it recorded as the supplier's
+    -- cost, by the day of the charge. The cost of a day is unknown while one
+    -- of its charges has no usage_logs row.
+    SELECT (n.occurred_at AT TIME ZONE 'Asia/Shanghai')::date AS day,count(*) AS requests,
+        sum(n.charged_units) AS charged,
+        CASE WHEN count(*)=count(n.cost_units) THEN sum(n.cost_units) END AS cost
+    FROM ob_native_usage n CROSS JOIN bounds
+    WHERE n.occurred_at >= ((today-30)::timestamp AT TIME ZONE 'Asia/Shanghai')
+    GROUP BY 1
+), extra_days AS (
+    -- What those requests used that the recorded cost leaves out.
+    SELECT (x.created_at AT TIME ZONE 'Asia/Shanghai')::date AS day,count(*) AS requests,
+        sum(x.searches) AS searches,sum(x.code_runs) AS code_runs,sum(x.other_tools) AS other_tools,
+        sum(x.side_input_tokens) AS side_input,sum(x.side_output_tokens) AS side_output,
+        count(x.inference_geo) AS regional
+    FROM ob_native_extras x CROSS JOIN bounds
+    WHERE x.created_at >= ((today-30)::timestamp AT TIME ZONE 'Asia/Shanghai')
+    GROUP BY 1
 )
 SELECT jsonb_build_object(
     'revenue_units',revenue::text,'cost_units',cost::text,'gross_profit_units',(revenue-cost)::text,
@@ -67,6 +86,14 @@ SELECT jsonb_build_object(
     'daily',(SELECT jsonb_agg(to_jsonb(d) ORDER BY day) FROM series d),
     'models',coalesce((SELECT jsonb_agg(jsonb_build_object('model',model,'calls',calls,
         'revenue_units',revenue::text,'cost_units',cost::text) ORDER BY revenue DESC,model) FROM models),'[]'),
+    'reconciliation',coalesce((SELECT jsonb_agg(jsonb_build_object('day',day,
+        'requests',coalesce(n.requests,0),'charged_units',coalesce(n.charged,0)::text,
+        'cost_units',CASE WHEN n.day IS NULL THEN '0' ELSE n.cost::text END,
+        'extra_requests',coalesce(x.requests,0),'searches',coalesce(x.searches,0),
+        'code_runs',coalesce(x.code_runs,0),'other_tools',coalesce(x.other_tools,0),
+        'side_input_tokens',coalesce(x.side_input,0),'side_output_tokens',coalesce(x.side_output,0),
+        'regional_requests',coalesce(x.regional,0)) ORDER BY day DESC)
+        FROM native_days n FULL JOIN extra_days x USING(day)),'[]'),
     'arrears_units',(SELECT coalesce(sum(-(available_paid::numeric+available_grant)),0)::text FROM ob_wallets WHERE available_paid::numeric+available_grant<0),
     'arrears',coalesce((SELECT jsonb_agg(to_jsonb(a)) FROM (
         SELECT w.user_id,u.email,(-(available_paid::numeric+available_grant))::text arrears_units,

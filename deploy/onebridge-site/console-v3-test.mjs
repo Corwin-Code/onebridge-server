@@ -27,6 +27,9 @@ export async function consoleRegression(browser,configure,origin) {
         summary:{available_units:'0',arrears_units:'54080000'},
         ops:{revenue_units:'0',cost_units:'0',gross_profit_units:'0',models:[],active_users:0,arrears_units:'54080000',
           arrears:[{user_id:7,email:'owing@example.invalid',arrears_units:'54080000',last_charged_at:'2026-12-16T10:00:00Z'}],
+          reconciliation:[
+            {day:'2026-12-07',requests:12,charged_units:'350000000',cost_units:'103060000',extra_requests:3,searches:1204,code_runs:2,other_tools:1,side_input_tokens:5000,side_output_tokens:90,regional_requests:1},
+            {day:'2026-12-04',requests:2,charged_units:'3000000',cost_units:null,extra_requests:0,searches:0,code_runs:0,other_tools:0,side_input_tokens:0,side_output_tokens:0,regional_requests:0}],
           daily:Array.from({length:7},(_,i)=>({day:'2026-12-0'+(i+1),spent_units:'0',cost_units:'0'}))}
       }});
       ch.port1.onmessage=({data})=>{
@@ -242,6 +245,10 @@ export async function consoleRegression(browser,configure,origin) {
       assert.match(await f.locator('#kpi-margin').innerText(),/0\.0%/);
       assert.equal(await f.locator('#arrears-total').innerText(),'合计 ¥0.54');
       assert.deepEqual(await f.locator('#arrears-body td:nth-child(-n+2)').allInnerTexts(),['owing@example.invalid','¥0.54']);
+      assert.deepEqual(await f.locator('#reconciliation-body tr:first-child td').allInnerTexts(),
+        ['2026-12-07','12','¥3.50','¥1.03','1,204','2','1','5,000 / 90','1']);
+      // A day with a charge that has no usage record has no cost to show.
+      assert.equal(await f.locator('#reconciliation-body tr:nth-child(2) td:nth-child(4)').innerText(),'待核对');
     }
     await checkConsoleLayout(pg,f);
     assert.equal(errors.length,0);

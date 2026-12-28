@@ -55,6 +55,8 @@ type nativeEntry struct {
 	asked    []service.InflightEstimateRequest
 	groups   int
 	reply    string // the body of the last answer
+	// requestID is the ID the last answer names for its request.
+	requestID string
 	// answer, when set, writes the answer of the handler after the entry.
 	answer func(*gin.Context)
 }
@@ -132,7 +134,8 @@ func newNativeEntry(t *testing.T) *nativeEntry {
 	// condition; here the next handler stands in for everything after it.
 	for _, path := range []string{"/v1/messages", "/v1/messages/count_tokens", "/v1/responses", "/v1/responses/compact",
 		"/v1/responses/input_tokens", "/responses/compact", "/backend-api/codex/responses/compact"} {
-		e.router.POST(path, e.h.ManagedGateway, next)
+		// The routes name the request before the entry sees it.
+		e.router.POST(path, middleware.ClientRequestID(), e.h.ManagedGateway, next)
 	}
 	return e
 }
@@ -161,7 +164,7 @@ func (e *nativeEntry) post(path, credential, body string) (int, string) {
 			Reason string `json:"reason"`
 		} `json:"error"`
 	}
-	e.reply = w.Body.String()
+	e.reply, e.requestID = w.Body.String(), w.Header().Get("X-Client-Request-ID")
 	_ = json.Unmarshal(w.Body.Bytes(), &reply)
 	return w.Code, reply.Error.Reason
 }
@@ -766,7 +769,7 @@ func TestManagedGatewayNativeUngated(t *testing.T) {
 	require.Equal(t, "native-claude", rows[0].model)
 	require.Equal(t, "tool type web_search_20260318 is not available", rows[0].refused.String)
 	require.Equal(t, http.StatusOK, rows[0].status)
-	require.JSONEq(t, `{"stream":true,"usage":`+atEnd+`,"usage_at_start":`+atStart+`,"parts":{"server_tool_use":1,"web_search_tool_result":1,"text":1}}`, rows[0].reported)
+	require.JSONEq(t, `{"stream":true,"usage":`+atEnd+`,"usage_at_start":`+atStart+`,"parts":{"server_tool_use":1,"web_search_tool_result":1,"text":1},"tools":{"web_search":1}}`, rows[0].reported)
 
 	// A request the gate has nothing against leaves a row too, so that what
 	// was asked for can be set against everything the account ran.
@@ -820,6 +823,137 @@ func TestManagedGatewayNativeUngated(t *testing.T) {
 	status, _ = e.post("/v1/messages", gated.Key, nativeMessages)
 	require.Equal(t, http.StatusTeapot, status)
 	require.Len(t, e.ungated(), 4)
+}
+
+type extrasRow struct {
+	user                                         int64
+	request, region                              sql.NullString
+	protocol, model, reported                    string
+	searches, code, other, sideInput, sideOutput int64
+}
+
+func (e *nativeEntry) extras() []extrasRow {
+	e.t.Helper()
+	rows, err := e.db.Query(`SELECT user_id,request_id,protocol,model,searches,code_runs,other_tools,side_input_tokens,side_output_tokens,inference_geo,reported FROM ob_native_extras ORDER BY id`)
+	require.NoError(e.t, err)
+	defer func() { _ = rows.Close() }()
+	var out []extrasRow
+	for rows.Next() {
+		var r extrasRow
+		require.NoError(e.t, rows.Scan(&r.user, &r.request, &r.protocol, &r.model, &r.searches, &r.code, &r.other, &r.sideInput, &r.sideOutput, &r.region, &r.reported))
+		out = append(out, r)
+	}
+	require.NoError(e.t, rows.Err())
+	return out
+}
+
+// The wallet is charged from the token totals of a response. What a response
+// says it used beside those is kept, whichever account asked, so that it can be
+// held against the bill of the supplier. A response that used nothing more
+// leaves no row.
+func TestManagedGatewayNativeKeepsWhatAResponseUsedBesideItsTokens(t *testing.T) {
+	e := newNativeEntry(t)
+	e.h.native.gate = newNativeBilling(config.OneBridgeConfig{NativeGate: config.DefaultNativeGate()}, nil, nil).gate
+	_, err := e.db.Exec(`INSERT INTO ob_native_accounts(user_id,ungated) VALUES (2,true)`)
+	require.NoError(t, err)
+	claude, codex, ungated := e.device(1, "claude_code"), e.device(1, "codex_cli"), e.device(2, "claude_code")
+	streamed := func(events ...string) {
+		e.answer = func(c *gin.Context) {
+			c.Header("Content-Type", "text/event-stream")
+			c.Status(http.StatusOK)
+			for _, event := range events {
+				_, _ = c.Writer.WriteString(event)
+				c.Writer.Flush()
+			}
+		}
+	}
+
+	// An answer of tokens and nothing else.
+	streamed(
+		"event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":1200,\"output_tokens\":1,\"inference_geo\":\"global\"}}}\n\n",
+		"event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n",
+		"event: message_delta\ndata: {\"type\":\"message_delta\",\"usage\":{\"output_tokens\":300,\"iterations\":[{\"type\":\"message\",\"input_tokens\":1200,\"output_tokens\":300}]}}\n\n")
+	status, _ := e.post("/v1/messages", claude.Key, nativeMessages)
+	require.Equal(t, http.StatusOK, status)
+	require.Empty(t, e.extras())
+
+	// Searches by the supplier, a summary made before the answer, and a
+	// region asked for.
+	const searching = `{"model":"native-claude","max_tokens":2048,"stream":true,"inference_geo":"us","tools":[{"type":"web_search_20260318","name":"web_search"}],"messages":[{"role":"user","content":"hi"}]}`
+	const atEnd = `{"output_tokens":300,"server_tool_use":{"web_search_requests":2},"iterations":[{"type":"compaction","input_tokens":900,"output_tokens":90,"cache_read_input_tokens":4000},{"type":"message","input_tokens":1200,"output_tokens":300}]}`
+	stream := []string{
+		"event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":1200,\"output_tokens\":1,\"inference_geo\":\"us\"}}}\n\n",
+		"event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"server_tool_use\",\"name\":\"web_search\"}}\n\n",
+		"event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"web_search_tool_result\"}}\n\n",
+		"event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":2,\"delta\":{\"type\":\"text_delta\",\"text\":\"found\"}}\n\n",
+		"event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":" + atEnd + "}\n\n",
+		"event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n",
+	}
+	streamed(stream...)
+	status, _ = e.post("/v1/messages", claude.Key, searching)
+	require.Equal(t, http.StatusOK, status)
+	require.Equal(t, searching, e.seen.body)
+	// The client gets the answer as the gateway wrote it.
+	require.Equal(t, strings.Join(stream, ""), e.reply)
+	rows := e.extras()
+	require.Len(t, rows, 1)
+	require.EqualValues(t, 1, rows[0].user)
+	// The request is named as the usage record of the gateway names it.
+	require.NotEmpty(t, e.requestID)
+	require.Equal(t, e.requestID, rows[0].request.String)
+	require.Equal(t, "messages", rows[0].protocol)
+	require.Equal(t, "native-claude", rows[0].model)
+	require.Equal(t, []int64{2, 0, 0, 4900, 90}, []int64{rows[0].searches, rows[0].code, rows[0].other, rows[0].sideInput, rows[0].sideOutput})
+	require.Equal(t, "us", rows[0].region.String)
+	require.JSONEq(t, atEnd, gjson.Get(rows[0].reported, "usage").Raw)
+	require.JSONEq(t, `{"web_search":1}`, gjson.Get(rows[0].reported, "tools").Raw)
+	// The account is not ungated, and has no row of the other kind.
+	require.Empty(t, e.ungated())
+
+	// Codex with tools the supplier hosts, as a response that is not a stream.
+	const answer = `{"id":"resp_1","object":"response","output":[{"type":"web_search_call"},{"type":"code_interpreter_call"},{"type":"image_generation_call"},{"type":"function_call"},{"type":"message"}],"usage":{"input_tokens":7,"output_tokens":9,"total_tokens":16}}`
+	e.group.Platform = service.PlatformOpenAI
+	e.answer = func(c *gin.Context) { c.Data(http.StatusOK, "application/json", []byte(answer)) }
+	status, _ = e.post("/v1/responses", codex.Key, `{"model":"native-gpt","input":"hi","tools":[{"type":"web_search"},{"type":"code_interpreter"},{"type":"image_generation"}]}`)
+	require.Equal(t, http.StatusOK, status)
+	require.Equal(t, answer, e.reply)
+	rows = e.extras()
+	require.Len(t, rows, 2)
+	require.Equal(t, "responses", rows[1].protocol)
+	require.Equal(t, "native-gpt", rows[1].model)
+	require.Equal(t, []int64{1, 1, 1, 0, 0}, []int64{rows[1].searches, rows[1].code, rows[1].other, rows[1].sideInput, rows[1].sideOutput})
+	require.False(t, rows[1].region.Valid)
+
+	// An ungated account has a row for every request, and one of these when
+	// the response used something.
+	e.group.Platform = service.PlatformAnthropic
+	streamed(stream...)
+	status, _ = e.post("/v1/messages", ungated.Key, searching)
+	require.Equal(t, http.StatusOK, status)
+	rows = e.extras()
+	require.Len(t, rows, 3)
+	require.EqualValues(t, 2, rows[2].user)
+	require.EqualValues(t, 2, rows[2].searches)
+	kept := e.ungated()
+	require.Len(t, kept, 1)
+	require.JSONEq(t, kept[0].reported, rows[2].reported)
+
+	// Nothing is kept for an answer that failed, for a count of tokens, or for
+	// a request refused at the entry.
+	e.answer = func(c *gin.Context) {
+		c.Data(http.StatusBadRequest, "application/json", []byte(`{"type":"error","error":{"type":"invalid_request_error","message":"no"}}`))
+	}
+	status, _ = e.post("/v1/messages", claude.Key, searching)
+	require.Equal(t, http.StatusBadRequest, status)
+	e.answer = func(c *gin.Context) {
+		c.Data(http.StatusOK, "application/json", []byte(`{"input_tokens":12,"server_tool_use":{"web_search_requests":2}}`))
+	}
+	status, _ = e.post("/v1/messages/count_tokens", claude.Key, searching)
+	require.Equal(t, http.StatusOK, status)
+	status, reason := e.post("/v1/messages", claude.Key, `{"model":"native-claude","max_tokens":8,"Stream":true,"messages":[]}`)
+	require.Equal(t, http.StatusUnprocessableEntity, status)
+	require.Equal(t, "ambiguous_request", reason)
+	require.Len(t, e.extras(), 3)
 }
 
 // The public catalog lists what an account pays. Claude Code and Codex are
