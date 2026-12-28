@@ -32,75 +32,109 @@ Claude Code 的 `/v1/messages`、`/v1/messages/count_tokens` 和 Codex 的 Respo
 
 ## 功能门
 
-走这条路径的请求不套用预付路径的字段白名单。原生网关按上游回报的用量合计和模型单价计费，所以入口只拒绝这样算会少收钱的功能，其余原样转给上游，包括入口不认识的新字段。
+走这条路径的请求不套用预付路径的字段白名单。客户端要什么就原样转给上游，由上游决定提供不提供，入口不认识的新字段和新工具类型也一样。Claude Code 自带的网页搜索、服务端压缩、`fallbacks`、advisor、快速模式和优先档都在其中。功能门留下来当刹车：某一项的成本失控时，用名单把它单独禁掉，不用发版。
 
-被拒绝的请求返回 422，`reason` 为 `unsupported_feature`，`message` 写明是请求里的哪一项，例如 `tool type web_search_20250305 is not available`。它不到达上游，不扣费，也不占预留。请求体读不出来（不是合法 JSON、有重复的键、要检查的字段形状不对）时仍按原来的 `reason` 返回 422。
+### 放行的代价
+
+原生网关按上游回报的用量合计和模型单价计费。快速模式（`speed: fast`）和 `service_tier` 的各档，计费引擎按档位倍率计价，倍率可以在渠道定价里改；上游回报实际没用上那一档时按标准价。下面四样上游会向运营方收，却算不进用户的这一笔：
+
+- 上游执行的工具按次数另收的钱，如网页搜索。
+- 代码执行按容器时长收的钱。
+- `usage.iterations` 里另起的模型调用：服务端压缩、`fallbacks` 里没被采用的那一次、advisor 的调用。其中按需压缩（顶层 `compaction`）整笔请求的合计是零，用量全在分项里，对用户等于不收费。
+- 指定推理地区（`inference_geo`）的加价。
+
+这部分成本由零售价的毛利覆盖，靠对账来看：拿供应商的实扣对照用量记录里的成本合计。哪一项的差额超出预期，就照[禁掉一项功能](#禁掉一项功能)把它禁掉。
+
+### 默认拒绝的
+
+默认只拒绝一类：留在上游的状态。这条路径出站一律是 `store: false`，也不提供读回这些状态的接口，放过去只会换来上游的报错，所以在入口给出明确的拒绝。
+
+| 协议 | 默认拒绝 |
+|---|---|
+| Messages | `thread` |
+| Responses | `previous_response_id`；`conversation`；`prompt`；`background` 不为 `false`；`background_options`；`item_reference` 输入项和只有 id 的引用项 |
+
+被拒绝的请求返回 422，`reason` 为 `unsupported_feature`，`message` 写明是请求里的哪一项，例如 `field previous_response_id is not available`。它不到达上游，不扣费，也不占预留。字段写成 `null` 按没写处理。请求体读不出来（不是合法 JSON、有重复的键、功能门要读的字段形状不对）时仍按原来的 `reason` 返回 422。
 
 先判断请求走不走这条路径、模型是否提供，再过功能门。留在预付路径的请求只按预付路径的规则检查。
 
-| 拒绝的理由 | Messages | Responses |
-|---|---|---|
-| 工具由上游执行，另按次数或时长收费，或者执行时的用量不在合计里 | `tools` 里不在放行名单内的工具类型，如网页搜索、网页抓取、代码执行、advisor、`mcp_toolset`；对话里 `tool_addition` 块定义的同类工具；`mcp_servers`；`container` | `tools`、输入项 `additional_tools` 和 `tool_search_output` 里不在放行名单内的工具类型（含 `namespace` 内层），如 `web_search`、`file_search`、`code_interpreter`、`image_generation`、`mcp`；运行环境不是 `local` 的 `shell`；`execution` 不是 `client` 的 `tool_search` |
-| 上游另起一次模型调用，用量不在合计里 | `context_management.edits` 里 `clear_tool_uses` 和 `clear_thinking` 两族以外的编辑（压缩）；`compaction`；`fallbacks` | `context_management`；`moderation` |
-| 还没有报价的价格档 | `speed` 不是 `standard`；`inference_geo` 不是 `global`；`service_tier` 不是 `auto` 或 `standard_only` | `service_tier` 不是 `auto` 或 `default` |
-| 状态留在上游，或者把账记到别处 | `thread`；`diagnostics`；`billing_policy` | `previous_response_id`；`conversation`；`prompt`；`background` 不为 `false`；`background_options`；`item_reference` 输入项和只有 id 的引用项 |
+`previous_response_id` 即使从名单里拿掉也用不了：原生网关自己会核对这个响应是不是由同一个账号经它创建的，而这条路径上的响应都不留存。
 
-工具类型的放行名单：
+### 不随名单变的规则
 
-- Messages：没有 `type` 或 `type` 为 `custom` 的工具，以及 `bash`、`text_editor`、`computer`、`computer_toolset`、`browser_toolset`、`memory`、`wait`、`tool_search_tool_regex`、`tool_search_tool_bm25` 这几族。类型要写成族名，或族名加下划线和 8 位版本日期，如 `bash_20250124`；只是开头相同不算。前七族由客户端执行；工具搜索由上游执行，只按 Token 计费。
-- Responses：`function`、`custom`、`namespace`、`local_shell`、`shell`、`apply_patch`、`tool_search`、`computer`、`computer_use_preview`。
-
-不在名单里的工具类型一律拒绝，以后新增的也是：入口分不清它由谁执行。字段写成 `null` 按没写处理。
-
-入口按精确的键名读请求，上游却可能是另一个网关，把 `Tools` 当成 `tools` 来读（用 Go 结构体解析请求的程序就是这样）。为了让两边读到的是同一个请求，键名只差大小写的写法一律拒绝，返回 422，`reason` 为 `ambiguous_request`：
+入口按精确的键名读请求，上游却可能是另一个网关，把 `Tools` 当成 `tools` 来读（用 Go 结构体解析请求的程序就是这样）。入口自己要往请求体里写输出上限和 `store`，两边读到的必须是同一个请求，所以键名只差大小写的写法一律拒绝，返回 422，`reason` 为 `ambiguous_request`：
 
 - 顶层的键只能由小写字母、数字和下划线组成。两家接口和两个工具的顶层字段都是这样写的。
 - 功能门在内层读取的键（工具和内容块的 `type`、`tools`、`edits`、`definition` 等）不能有只差大小写的另一种写法。其余内层的键由客户端自定，不受限制，例如工具的参数定义和调用参数里的键。
 
-下面这些因此都原样转给上游：图片和 PDF 输入、清理工具结果和 thinking 的上下文编辑、adaptive thinking 与 `effort`、工具搜索和延迟加载的工具、结构化输出、客户端执行的 computer use、Codex 的 `custom` 与 `namespace` 工具、Codex 的 `compaction_trigger` 输入项。Claude Code 2.1.358 和 Codex 0.180.0 的默认请求第一次就通过。
-
-`fallbacks`（请求被安全分类器拒绝后由上游换一个模型重跑）在拒绝名单里：被拒绝的那一次只出现在 `usage.iterations`，不在合计里，重跑的模型也可能比请求的模型贵。要留意的是客户端可能开始在每个请求里带上它，那样的版本每一笔请求都会被拒绝。Claude Code 2.1.358 经本网关发出的请求里没有这个字段。放行账号的记录里 `refused` 一列会显示哪些请求带了它；出现之后，要么先为 `usage.iterations` 计费，要么从名单里拿掉这一项。
-
-钱包付费的请求不走原生网关自带的搜索代答（管理端的“网页搜索模拟”）。代答不计用量，而且会让客户端自己那个名叫 `web_search` 的工具收不到调用。
+钱包付费的请求不走原生网关自带的搜索代答（管理端的“网页搜索模拟”）。代答不计用量，而且会让客户端自己那个名叫 `web_search` 的工具收不到调用。上游的网页搜索工具照常转给上游。
 
 入口另外改写两处：Codex 的 `client_metadata` 不论什么形状都去掉，不转给上游；Responses 请求一律改为 `store: false`。
 
 功能门不检查文件引用（`file_id`）。这条路径没有上传文件的接口，引用的文件在上游不存在，由上游拒绝。
 
-两份名单按 2026-12-25 的 Anthropic 和 OpenAI 接口文档写成，默认值在 `backend/internal/config/onebridge_native_gate.go`，判断在 `backend/internal/clientbridge/native_gate.go`。接口新增功能或客户端升级之后要重读一遍：新增的顶层字段默认放行，新增的工具类型默认拒绝。
-
 ### 名单在配置里
 
-上表是默认值。名单本身是配置项 `onebridge.native_gate`，按协议分成 `messages` 和 `responses` 两组，每组四个名单：
+名单是配置项 `onebridge.native_gate`，按协议分成 `messages` 和 `responses` 两组，每组六个名单。默认值在 `backend/internal/config/onebridge_native_gate.go`，判断在 `backend/internal/clientbridge/native_gate.go`。
 
-| 名单 | 条目的写法 | 含义 |
+| 名单 | 条目的写法 | 含义 | 默认 |
+|---|---|---|---|
+| `refuse` | 字段路径，键之间用点分隔，如 `compaction`、`output_config.task_budget` | 请求里这个字段有值就拒绝。`null` 和 `false` 算没有 | [留在上游的状态](#默认拒绝的) |
+| `only` | `字段路径=取值`，如 `speed=standard` | 列了取值的字段只能取这些值，同一个字段可以写多条。没有条目的字段不限制 | 空 |
+| `refuse_tools` | 工具类型的族名，如 `web_search` | 拒绝的工具类型，比 `tools` 优先。Responses 另有两个条目 `shell@supplier` 和 `tool_search@supplier`，只拒绝在上游运行的 `shell` 和由上游执行的 `tool_search`，客户端执行的照常放行 | 空 |
+| `refuse_context_edits` | 上下文编辑的族名，如 `compact` | 拒绝的上下文编辑，比 `context_edits` 优先，只用于 Messages | 空 |
+| `tools` | 工具类型的族名；`*` 表示所有类型 | 放行的工具类型。Responses 的 `shell@supplier` 和 `tool_search@supplier` 在这里是放行在上游执行的那一种 | `*` |
+| `context_edits` | 上下文编辑的族名；`*` 表示所有 | 放行的上下文编辑，只用于 Messages | `*` |
+
+Messages 的族名也涵盖带版本日期的类型：`web_search` 涵盖 `web_search_20260318`，写成 `web_search_20260318` 就只指这一个版本；只是开头相同不算，`web_search` 不涵盖 `web_search_tool_20260318`。Responses 的工具类型没有日期，条目就是完整的类型名。Messages 里没有 `type` 或 `type` 为 `custom` 的工具由客户端自己定义和执行，哪个名单都不拒绝它。
+
+配置里写了某个名单，就整个替换那个名单的默认值；没写的名单保持默认。所以往 `refuse` 里加一条时，要把默认的那几条照抄上。空名单要写在配置文件里（如 `refuse: []`）；环境变量的形式是逗号分隔的一串，如 `ONEBRIDGE_NATIVE_GATE_MESSAGES_REFUSE_TOOLS=web_search,code_execution`，不能用来清空。
+
+路径只能由小写字母、数字、下划线和点组成，不能穿过数组。`refuse_tools` 和 `refuse_context_edits` 里不能写 `*`。写错的条目什么也拦不住，所以 `onebridge.enabled` 打开时启动就会报错并指出是哪一条。改名单要重启服务。
+
+### 禁掉一项功能
+
+在对应的名单里写上它，重启后这一项就被挡在入口，其余的照常放行。要再放开时删掉那一条。
+
+| 要禁的功能 | Messages | Responses |
 |---|---|---|
-| `refuse` | 字段路径，键之间用点分隔，如 `container`、`output_config.task_budget` | 请求里这个字段有值就拒绝。`null` 和 `false` 算没有 |
-| `only` | `字段路径=取值`，如 `speed=standard` | 列了取值的字段只能取这些值，同一个字段可以写多条。没有条目的字段不限制 |
-| `tools` | 工具类型的族名，如 `bash`；`*` 表示所有类型 | 放行的工具类型。Responses 另有两个条目 `shell@supplier` 和 `tool_search@supplier`，分别放行在上游运行的 `shell` 和由上游执行的 `tool_search` |
-| `context_edits` | 上下文编辑的族名，如 `clear_thinking`；`*` 表示所有 | 放行的上下文编辑，只用于 Messages |
+| 网页搜索 | `refuse_tools: [web_search]` | `refuse_tools: [web_search, web_search_preview]` |
+| 网页抓取 | `refuse_tools: [web_fetch]` | |
+| 代码执行 | `refuse_tools: [code_execution]`，`refuse` 加 `container` | `refuse_tools: [code_interpreter, "shell@supplier"]` |
+| advisor | `refuse_tools: [advisor]` | |
+| 上游连接的 MCP | `refuse` 加 `mcp_servers`，`refuse_tools: [mcp_toolset]` | `refuse_tools: [mcp]` |
+| 服务端压缩 | `refuse_context_edits: [compact]` | `refuse` 加 `context_management` |
+| 按需压缩 | `refuse` 加 `compaction` | |
+| 被拒绝后换模型重跑 | `refuse` 加 `fallbacks` | |
+| 快速模式 | `only: ["speed=standard"]` | |
+| 优先档等价格档 | `only: ["service_tier=auto", "service_tier=standard_only"]` | `only: ["service_tier=auto", "service_tier=default"]` |
+| 指定推理地区 | `only: ["inference_geo=global"]` | |
+| 图片生成、文件搜索 | | `refuse_tools: [image_generation, file_search]` |
 
-配置里写了某个名单，就整个替换那个名单的默认值，所以要拿掉一条就把其余的照抄一遍。没写的名单保持默认。空名单要写在配置文件里（如 `only: []`）；环境变量的形式是逗号分隔的一串，如 `ONEBRIDGE_NATIVE_GATE_MESSAGES_TOOLS=bash,text_editor`，不能用来清空。
+例如禁掉 Claude Code 请求里的网页搜索和按需压缩：
 
-路径只能由小写字母、数字、下划线和点组成，不能穿过数组。写错的条目什么也拦不住，所以 `onebridge.enabled` 打开时启动就会报错并指出是哪一条。改名单要重启服务。
+```yaml
+onebridge:
+  native_gate:
+    messages:
+      refuse: [thread, compaction]
+      refuse_tools: [web_search]
+```
 
-两种用法：
+同一文件里的 `StrictNativeGate` 是“只按 Token 收费时该拒绝什么”的完整清单，每一条都注明它多收的是什么，按 2026-12-25 的 Anthropic 和 OpenAI 接口文档写成。它不是任何安装的默认值，用来查条目的写法，功能门的测试也拿它来跑。把 `tools` 或 `context_edits` 从 `*` 改成具体名单，就回到“名单外一律拒绝”，以后新出的类型也会被拒绝；一般用不着，禁一项用 `refuse_tools` 就够了。
 
-- **放开一项。** 原生网关学会为某种功能计费，或者确认上游不为它另收钱之后，把它从 `refuse` 里拿掉，或者把工具族名加进 `tools`。例如为网页搜索计费之后，在 Messages 的 `tools` 里加上 `web_search`；决定放行 `fallbacks` 时，把 Messages 的 `refuse` 照抄一遍并去掉它。价格档有了报价之后在 `only` 里加一条取值，例如 `speed=fast`。
-- **加一道刹车。** 上游新出了一项另外收费的功能时，在 `refuse` 里写上它的字段路径，重启后就被挡在入口，不用等发版。
-
-`previous_response_id` 即使从名单里拿掉也用不了：原生网关自己会核对这个响应是不是由同一个账号经它创建的，而这条路径上的响应都不留存。
+要留意的是客户端可能开始在每个请求里带上某个字段。那时禁掉这个字段，等于拒绝那个版本的每一笔请求。
 
 ### 放行账号
 
-`ob_native_accounts.ungated` 为 `true` 的账号不受功能门限制：名单里拒绝的功能照样转给上游。它用来在内部试用还没计费的功能，看上游实际怎么回报、怎么收钱，再决定如何定价。这张表现在只有这一个用途：账号不在表里照常走这条路径，迁移不标记任何账号。
+`ob_native_accounts.ungated` 为 `true` 的账号不受功能门限制：名单里拒绝的功能照样转给上游，上游回报的用量分项逐笔记下来。它用来在内部试用被禁掉的功能，看上游实际怎么回报、怎么收钱。这张表现在只有这一个用途：账号不在表里照常走这条路径，迁移不标记任何账号。
 
 ```sql
 INSERT INTO ob_native_accounts(user_id, ungated) VALUES (1001, true)
 ON CONFLICT (user_id) DO UPDATE SET ungated = true;
 ```
 
-**只标记内部账号。** 放行账号的钱包仍然只按用量合计扣费，上游另收的搜索费、代码执行费、压缩和回退的模型调用都由运营方承担。
+**只标记内部账号。** 放行账号的钱包和别的账号一样只按用量合计扣费，名单禁掉的功能对它不起作用。
 
 其余规则对放行账号照常生效：最低余额、从未付过费时的输出上限和并发、`store: false`、去掉 `client_metadata`，以及键名只差大小写的请求返回 `ambiguous_request`。
 
@@ -150,7 +184,7 @@ Codex 0.180.0 按桌面端写入的配置（自定义供应商、`wire_api` 为 
 1. 钱包余额（实付加赠额）低于 `onebridge.native_minimum_balance` 时返回 402，`reason` 为 `insufficient_budget`。默认 1 元。
 2. 从未付过费的账号，Messages 请求的 `max_tokens` 改写为不超过 `onebridge.native_unpaid_output_tokens`，默认 16000。已收现金（已入账的充值订单）大于已退款的账号视为付过费，第 2 步和第 4 步都不做。
 3. 网关给不出这个模型的价格时返回 503。没有价格的模型放行后只能按 0 元记账，所以对所有账号都拒绝。
-4. 从未付过费的账号，请求的花费上限不得超过余额，超过时返回 402。
+4. 从未付过费的账号，请求的花费上限不得超过余额，超过时返回 402。请求要的是快速模式或优先档时，上限按那一档的价格估。
 
 ### 从未付过费账号的输出上限
 
@@ -227,8 +261,8 @@ Claude Code 2.1.358 对现行模型每次都带 `max_tokens: 128000`。按这个
 | `onebridge.native_concurrency` | `ONEBRIDGE_NATIVE_CONCURRENCY` | `10` | 付过费账号的并发上限，至少为 1 |
 | `onebridge.native_unpaid_concurrency` | `ONEBRIDGE_NATIVE_UNPAID_CONCURRENCY` | `2` | 从未付过费账号的并发上限，至少为 1，不得大于 `native_concurrency` |
 | `onebridge.native_unpaid_output_tokens` | `ONEBRIDGE_NATIVE_UNPAID_OUTPUT_TOKENS` | `16000` | 从未付过费账号的 Messages 请求的 `max_tokens` 上限，单位 Token，至少为 1024 |
-| `onebridge.native_gate.messages.refuse`、`.only`、`.tools`、`.context_edits` | `ONEBRIDGE_NATIVE_GATE_MESSAGES_REFUSE` 等 | 见[功能门](#功能门) | Messages 请求的功能门名单，写法见[名单在配置里](#名单在配置里) |
-| `onebridge.native_gate.responses.refuse`、`.only`、`.tools` | `ONEBRIDGE_NATIVE_GATE_RESPONSES_REFUSE` 等 | 同上 | Responses 请求的功能门名单 |
+| `onebridge.native_gate.messages.refuse`、`.only`、`.refuse_tools`、`.refuse_context_edits`、`.tools`、`.context_edits` | `ONEBRIDGE_NATIVE_GATE_MESSAGES_REFUSE` 等 | 全部放行，只拒绝留在上游的状态 | Messages 请求的功能门名单，写法见[名单在配置里](#名单在配置里) |
+| `onebridge.native_gate.responses.refuse`、`.only`、`.refuse_tools`、`.tools` | `ONEBRIDGE_NATIVE_GATE_RESPONSES_REFUSE` 等 | 同上 | Responses 请求的功能门名单 |
 
 配置项 `onebridge.native_billing` 和 `onebridge.blocked_anthropic_betas` 已经删除，配置文件和环境变量里留着的旧值不起作用。
 
@@ -288,8 +322,8 @@ GROUP BY r.state;
 
 功能门建立在原生网关的两处行为上，同步后一并核对：
 
-- 计费只读上游回报的用量合计。原生网关新增了某种上游工具的按次计费之后，功能门名单里对应的条目才可以拿掉；它开始读 `usage.iterations` 之类的分项之后，压缩和回退同理。
-- `/responses/compact` 的请求体归一化保留 `previous_response_id` 和 `service_tier`，这两个字段靠功能门在它之前拦下。归一化保留的字段有变化时，对照功能门的清单看一遍。它开始保留 `max_output_tokens` 之后，从未付费账号的压缩请求可以改回按请求里的上限估算。
+- 计费只读上游回报的用量合计，[放行的代价](#放行的代价)列的四样因此不在用户的账单里。原生网关开始为其中某一样计费之后（按搜索次数计、读 `usage.iterations` 等），把它从那一节里拿掉，对账的口径跟着改。
+- `/responses/compact` 的请求体归一化保留 `previous_response_id` 和 `service_tier`。前者靠功能门在它之前拦下，后者默认放行。归一化保留的字段有变化时，对照功能门默认拒绝的那几项看一遍。它开始保留 `max_output_tokens` 之后，从未付费账号的压缩请求可以改回按请求里的上限估算。
 - 放行账号的记录靠原生网关把上游的 `usage` 和内容块原样带给客户端。整链路测试里有一个场景核对这一点；它失败时说明网关开始改写这些内容，读取的位置要跟着改。
 
 上游的测试改了六处：`usage_billing_repo_unit_test.go` 里三处多了一次查钱包的预期，`gateway_record_usage_test.go` 和 `openai_gateway_record_usage_test.go` 里扣款失败的调用次数从 1 改为重试次数，`async_video_billing_test.go` 里假扣款仓库的通道容量从 2 加到 8。上游新写的测试只要假设“扣款失败只调用一次仓库”，同步后就会数不对或卡到超时，照这个办法改。
@@ -332,7 +366,7 @@ GROUP BY r.state;
 - `time_prices` 列出加价时段：时区、是否只在工作日、各时段的起止和系数。落在时段内的请求整笔乘这个系数，时段按扣款时刻判断。
 - 金额是十进制字符串，至少两位、至多六位小数。
 
-准入和目录问的是同一个函数（`nativeBilling.retail`）。目录写不出价格的模型，这条路径上的请求一律返回 503，不会出现“放行了却按目录之外的价格扣款”：
+准入和目录问的是同一个函数（`nativeBilling.retail`）。目录写不出价格的模型，这条路径上的请求一律返回 503，不会出现“模型放行了却按目录之外的价格扣款”：
 
 - 引擎取不到价，或者取到的价不完整（某一档缺输入价或输出价，价格或系数越界）。
 - 零售分组不存在或不可用。
@@ -348,6 +382,7 @@ profile 和 `GET /api/v1/onebridge/prices` 的 `routes` 按同一条规则列出
 
 要留意的几点：
 
+- 目录列的是标准档的价格。快速模式和优先档按引擎的档位倍率扣款，这个倍率目录里还没有字段可写，价目页也没有说明。对外提供这两档之前要补上，或者照[禁掉一项功能](#禁掉一项功能)先把它们禁掉。
 - 目录只有一份。同一个模型若还开给 WorkBuddy，WorkBuddy 的请求不走这条路径，仍按发布时手填的价目冻结和结算，目录里展示的却是引擎价。这样的模型发布时，手填价要填成引擎的第一档价格，否则 WorkBuddy 的扣款与公开价不一致。
 - 价格变化不推进目录版本号，SSE 不会通知。客户端按 ETag 轮询（官网和控制台每 10 分钟一次）时能看到。
 - 只看分组倍率。给单个账号设的专属倍率会让它的扣款与公开价不同，OneBridge 的零售分组不应设专属倍率。
@@ -389,7 +424,7 @@ cd backend && ONEBRIDGE_TEST_DATABASE_URL=postgresql://... go test -count=1 -tag
 cd backend && ONEBRIDGE_TEST_DATABASE_URL=postgresql://... go test -count=1 -tags=integration ./internal/handler/ -run '^TestManagedGatewayNative'
 ```
 
-余额读取、花费上限估算（含没带输出上限时按最大输出估）、扣款重试和配置项的取值检查是单元测试，随 `make -C backend test-unit` 执行。功能门的每一项拒绝和放行、名单改动后的效果也是单元测试，在 `backend/internal/clientbridge/native_gate_test.go`，用两个工具真实请求的形状做样例。名单的默认值、整表替换和写错条目时的启动报错在 `backend/internal/config/onebridge_native_gate_test.go`，响应的旁路读取在 `backend/internal/handler/clientbridge_ungated_test.go`：
+余额读取、花费上限估算（含没带输出上限时按最大输出估）、扣款重试和配置项的取值检查是单元测试，随 `make -C backend test-unit` 执行。功能门的判断也是单元测试，在 `backend/internal/clientbridge/native_gate_test.go`，用两个工具真实请求的形状做样例：默认名单放行什么、仍拒绝什么，从默认名单禁掉一项之后的效果，以及严格名单的每一项拒绝。名单的默认值、整表替换和写错条目时的启动报错在 `backend/internal/config/onebridge_native_gate_test.go`，响应的旁路读取在 `backend/internal/handler/clientbridge_ungated_test.go`：
 
 ```bash
 cd backend && go test -count=1 ./internal/clientbridge/ -run '^(TestNativeGate|TestGateFollowsItsLists)'
@@ -401,9 +436,11 @@ cd backend && go test -count=1 ./internal/config/ ./internal/handler/ -run 'OneB
 
 ## 还没有做的
 
-- 功能门默认拒绝的功能都还没有计费，其中 Claude Code 自带的网页搜索工具最常用到：它用到 `web_search` 这类上游工具，请求会被拒绝。对所有账号放开它之前，原生网关得先按搜索次数计费，或者确认上游不另收钱。放行账号可以先试用。
-- `usage.iterations` 里的分项还没有计费：服务端压缩另起的模型调用、`fallbacks` 被拒绝的那一次、advisor 的子调用都在这里。按需压缩（顶层 `compaction`）的响应里合计为零，用量全在分项里。这几项因此都在拒绝名单里，计费做好之前不对付费账号放开。
-- 快速模式、优先档和指定推理地区要等上游报价之后才能放开。
+- [放行的代价](#放行的代价)列的四样成本还没有算进用户的账单，现在由毛利覆盖。其中按需压缩（顶层 `compaction`）对用户的收费是零。
+- 对账还没有做。上游回报的搜索次数和 `usage.iterations` 只对放行账号逐笔记录，其余账号没有记录，也没有每天拿供应商实扣对照成本合计的任务。
+- 放开的这些功能只对本地桩跑过，还没有对真实上游验证供应商是否提供、怎样回报用量。
+- 快速模式和优先档的档位价还没有写进公开价目，见[公开价目](#公开价目)的“要留意的几点”。
+- 留在上游的状态（`thread`、`previous_response_id`、`conversation`、存储的 `prompt`、后台响应）还用不了。放开它们要让出站不再固定 `store: false`，并让会话粘在创建它的上游账号上。
 - `count_tokens` 和 `/responses/compact` 只用本地桩验证过，还没有对真实上游确认是否支持、用量如何回报。上线前要各发一笔核对；压缩接口不回报用量的上游不能开这条路径。
 - Responses 的 WebSocket、`/responses/input_tokens` 和文件上传接口都还没有提供。
 - 客户端自带的会话标识仍会到达上游：Claude Code 的 `metadata.user_id` 和 `x-claude-code-session-id`，Codex 的 `x-codex-turn-metadata` 和 `x-codex-window-id`。入口目前只去掉 Codex 请求体里的 `client_metadata`。

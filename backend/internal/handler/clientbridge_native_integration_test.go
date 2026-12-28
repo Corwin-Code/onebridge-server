@@ -59,8 +59,10 @@ type nativeEntry struct {
 	answer func(*gin.Context)
 }
 
-func defaultNativeGate() *clientbridge.Gate {
-	lists := config.DefaultNativeGate()
+// strictNativeGate keeps out everything the token totals do not cover. The
+// entry of these tests runs with it, so that they see the gate refuse.
+func strictNativeGate() *clientbridge.Gate {
+	lists := config.StrictNativeGate()
 	return clientbridge.NewGate(clientbridge.GateRules(lists.Messages), clientbridge.GateRules(lists.Responses))
 }
 
@@ -85,7 +87,7 @@ func newNativeEntry(t *testing.T) *nativeEntry {
 		concurrency:       10,
 		unpaidConcurrency: 2,
 		unpaidOutput:      16000,
-		gate:              defaultNativeGate(),
+		gate:              strictNativeGate(),
 		group: func(_ context.Context, id int64) (*service.Group, error) {
 			e.groups++
 			if e.groupOK != nil {
@@ -612,8 +614,9 @@ func TestNewNativeBillingReadsTheConfiguration(t *testing.T) {
 	require.NoError(t, err)
 }
 
-// The gate is built from the lists of the configuration, so an operator opens
-// a feature or keeps a new one out without a release.
+// The gate is built from the lists of the configuration. Those an installation
+// starts with let a client have what it asks for, and an operator keeps one
+// feature out again without a release.
 func TestManagedGatewayNativeGateFollowsTheConfiguration(t *testing.T) {
 	e := newNativeEntry(t)
 	d := e.device(1, "claude_code")
@@ -631,28 +634,72 @@ func TestManagedGatewayNativeGateFollowsTheConfiguration(t *testing.T) {
 	status, _ = e.post("/v1/messages", d.Key, budgeted)
 	require.Equal(t, http.StatusTeapot, status)
 
-	// One feature the gateway has learned to charge for is opened, one that
-	// clients have begun to send is opened, and a new one is kept out.
-	lists := config.DefaultNativeGate()
-	lists.Messages.Tools = append(append([]string(nil), lists.Messages.Tools...), "web_search")
-	var refuse []string
-	for _, entry := range lists.Messages.Refuse {
-		if entry != "fallbacks" {
-			refuse = append(refuse, entry)
-		}
+	// With the lists an installation starts with, both are handed to the
+	// native gateway as the client wrote them.
+	e.h.native.gate = newNativeBilling(config.OneBridgeConfig{NativeGate: config.DefaultNativeGate()}, nil, nil).gate
+	for _, body := range []string{searching, falling, budgeted} {
+		status, _ = e.post("/v1/messages", d.Key, body)
+		require.Equal(t, http.StatusTeapot, status)
+		require.Equal(t, body, e.seen.body)
 	}
-	lists.Messages.Refuse = append(refuse, "output_config.task_budget")
+	// What this path keeps no state for is refused all the same.
+	status, reason = e.post("/v1/messages", d.Key, `{"model":"native-claude","max_tokens":2048,"thread":{"type":"create"},"messages":[{"role":"user","content":"hi"}]}`)
+	require.Equal(t, http.StatusUnprocessableEntity, status)
+	require.Equal(t, "unsupported_feature", reason)
+	require.Contains(t, e.reply, "field thread is not available")
+
+	// An operator keeps one tool type and one new field out again, and the
+	// rest stays open.
+	lists := config.DefaultNativeGate()
+	lists.Messages.RefuseTools = []string{"web_search"}
+	lists.Messages.Refuse = append(append([]string(nil), lists.Messages.Refuse...), "output_config.task_budget")
 	e.h.native.gate = newNativeBilling(config.OneBridgeConfig{NativeGate: lists}, nil, nil).gate
-	status, _ = e.post("/v1/messages", d.Key, searching)
-	require.Equal(t, http.StatusTeapot, status)
-	require.Equal(t, searching, e.seen.body)
-	status, _ = e.post("/v1/messages", d.Key, falling)
-	require.Equal(t, http.StatusTeapot, status)
-	require.Equal(t, falling, e.seen.body)
+	status, reason = e.post("/v1/messages", d.Key, searching)
+	require.Equal(t, http.StatusUnprocessableEntity, status)
+	require.Equal(t, "unsupported_feature", reason)
+	require.Contains(t, e.reply, "tool type web_search_20260318 is not available")
+	require.False(t, e.seen.reached)
 	status, reason = e.post("/v1/messages", d.Key, budgeted)
 	require.Equal(t, http.StatusUnprocessableEntity, status)
 	require.Equal(t, "unsupported_feature", reason)
 	require.Contains(t, e.reply, "field output_config.task_budget is not available")
+	require.False(t, e.seen.reached)
+	status, _ = e.post("/v1/messages", d.Key, falling)
+	require.Equal(t, http.StatusTeapot, status)
+	require.Equal(t, falling, e.seen.body)
+}
+
+// A request for a price level above the standard one is estimated at that
+// level, so that an account that has never paid cannot start one whose worst
+// case its balance does not cover.
+func TestManagedGatewayNativeEstimatesThePriceLevel(t *testing.T) {
+	e := newNativeEntry(t)
+	e.h.native.gate = newNativeBilling(config.OneBridgeConfig{NativeGate: config.DefaultNativeGate()}, nil, nil).gate
+	claude, codex := e.device(1, "claude_code"), e.device(1, "codex_cli")
+	message := func(rest string) string {
+		return `{"model":"native-claude","max_tokens":2048` + rest + `,"messages":[{"role":"user","content":"hi"}]}`
+	}
+	for _, tc := range []struct{ path, key, body, tier string }{
+		{"/v1/messages", claude.Key, message(`,"speed":"fast"`), "fast"},
+		{"/v1/messages", claude.Key, message(`,"speed":"fast","service_tier":"standard_only"`), "fast"},
+		{"/v1/messages", claude.Key, message(`,"speed":"standard"`), ""},
+		{"/v1/messages", claude.Key, message(``), ""},
+		{"/v1/responses", codex.Key, `{"model":"native-gpt","input":"hi","service_tier":"priority"}`, "priority"},
+		{"/v1/responses", codex.Key, `{"model":"native-gpt","input":"hi","service_tier":"flex"}`, "flex"},
+		{"/v1/responses", codex.Key, `{"model":"native-gpt","input":"hi","speed":"fast"}`, ""},
+		{"/v1/responses", codex.Key, `{"model":"native-gpt","input":"hi"}`, ""},
+	} {
+		e.asked = nil
+		status, _ := e.post(tc.path, tc.key, tc.body)
+		require.Equal(t, http.StatusTeapot, status, tc.body)
+		require.Len(t, e.asked, 1, tc.body)
+		require.Equal(t, tc.tier, e.asked[0].ServiceTier, tc.body)
+	}
+	// The worst case of an account that has never paid is judged at that level.
+	e.ceiling = 4
+	status, reason := e.post("/v1/messages", claude.Key, message(`,"speed":"fast"`))
+	require.Equal(t, http.StatusPaymentRequired, status)
+	require.Equal(t, "insufficient_budget", reason)
 	require.False(t, e.seen.reached)
 }
 

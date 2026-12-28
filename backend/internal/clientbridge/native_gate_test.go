@@ -15,6 +15,13 @@ func defaultGate() *Gate {
 	return NewGate(GateRules(lists.Messages), GateRules(lists.Responses))
 }
 
+// strictGate keeps out everything the token totals do not cover. The tests of
+// what the gate can refuse run against it.
+func strictGate() *Gate {
+	lists := config.StrictNativeGate()
+	return NewGate(GateRules(lists.Messages), GateRules(lists.Responses))
+}
+
 func gateWith(t *testing.T, g *Gate, protocol, body string) (int64, error) {
 	t.Helper()
 	obj, err := decodeObject([]byte(body))
@@ -27,7 +34,7 @@ func gateWith(t *testing.T, g *Gate, protocol, body string) (int64, error) {
 
 func gate(t *testing.T, protocol, body string) (int64, error) {
 	t.Helper()
-	return gateWith(t, defaultGate(), protocol, body)
+	return gateWith(t, strictGate(), protocol, body)
 }
 
 // The shapes below are those Claude Code 2.1.358 and Codex 0.180.0 send by
@@ -132,14 +139,16 @@ func TestNativeGateLetsTokenPricedFeaturesThrough(t *testing.T) {
 	}
 }
 
-// What the gateway would serve without charging for all of it is refused, and
-// the error says which part of the request it was.
-func TestNativeGateRefusesWhatIsNotCharged(t *testing.T) {
+type gateCase struct{ protocol, body, detail string }
+
+// costly lists requests for what the token totals do not cover, or for state
+// kept at the supplier, each with what the strict lists say to it.
+func costly() []gateCase {
 	message := func(rest string) string {
 		return `{"model":"m","max_tokens":8,"messages":[{"role":"user","content":"hi"}]` + rest + `}`
 	}
 	response := func(rest string) string { return `{"model":"m","input":"hi"` + rest + `}` }
-	for _, tc := range []struct{ protocol, body, detail string }{
+	return []gateCase{
 		{"messages", message(`,"container":"cnt_1"`), "field container is not available"},
 		{"messages", message(`,"container":{"skills":[]}`), "field container is not available"},
 		{"messages", message(`,"mcp_servers":[]`), "field mcp_servers is not available"},
@@ -222,13 +231,67 @@ func TestNativeGateRefusesWhatIsNotCharged(t *testing.T) {
 		{"responses", `{"model":"m","input":[{"type":"item_reference","id":"msg_1"}]}`, "stored input item is not available"},
 		{"responses", `{"model":"m","input":[{"id":"msg_1"}]}`, "stored input item is not available"},
 		{"responses", `{"model":"m","input":[{"role":"user","content":"hi"},{"id":"rs_1","role":"assistant"}]}`, "stored input item is not available"},
-	} {
+	}
+}
+
+// With the strict lists, what the gateway would serve without charging for all
+// of it is refused, and the error says which part of the request it was.
+func TestNativeGateRefusesWhatIsNotCharged(t *testing.T) {
+	for _, tc := range costly() {
 		_, err := gate(t, tc.protocol, tc.body)
 		var f *Fault
 		require.True(t, errors.As(err, &f), tc.body)
 		require.Equal(t, 422, f.Status, tc.body)
 		require.Equal(t, "unsupported_feature", f.Reason, tc.body)
 		require.Equal(t, tc.detail, f.Detail, tc.body)
+	}
+}
+
+// The gate an installation starts with lets all of that through: what a
+// feature costs beyond its tokens is the price's to cover, and the supplier
+// says what it serves. State kept at the supplier is still refused, since this
+// path keeps none there.
+func TestNativeGateStartsOpen(t *testing.T) {
+	stored := []string{"field thread is not available", "field previous_response_id is not available", "field conversation is not available",
+		"field prompt is not available", "field background is not available", "field background_options is not available",
+		"stored input item is not available"}
+	var open, kept int
+	for _, tc := range costly() {
+		_, err := gateWith(t, defaultGate(), tc.protocol, tc.body)
+		if !has(stored, tc.detail) {
+			require.NoError(t, err, tc.body)
+			open++
+			continue
+		}
+		var f *Fault
+		require.True(t, errors.As(err, &f), tc.body)
+		require.Equal(t, 422, f.Status, tc.body)
+		require.Equal(t, "unsupported_feature", f.Reason, tc.body)
+		require.Equal(t, tc.detail, f.Detail, tc.body)
+		kept++
+	}
+	require.Equal(t, 10, kept)
+	require.Greater(t, open, 60)
+
+	for protocol, body := range map[string]string{"messages": claudeCodeRequest, "responses": codexRequest} {
+		_, err := gateWith(t, defaultGate(), protocol, body)
+		require.NoError(t, err, body)
+	}
+	// A request that reads two ways, and one the gate cannot read, are refused
+	// as before: the gateway writes into the body and has to read what the
+	// supplier reads.
+	for body, reason := range map[string]string{
+		`{"model":"m","messages":[],"Speed":"fast"}`:                           "ambiguous_request",
+		`{"model":"m","messages":[],"tools":[{"Type":"web_search_20260318"}]}`: "ambiguous_request",
+		`{"model":"m","messages":[],"tools":{"type":"web_search_20260318"}}`:   "invalid_tools",
+		`{"model":"m","messages":[],"context_management":"compact"}`:           "invalid_request",
+		`{"model":"m","messages":[],"thinking":{"budget_tokens":"many"}}`:      "invalid_thinking",
+	} {
+		_, err := gateWith(t, defaultGate(), "messages", body)
+		var f *Fault
+		require.True(t, errors.As(err, &f), body)
+		require.Equal(t, 422, f.Status, body)
+		require.Equal(t, reason, f.Reason, body)
 	}
 }
 
@@ -387,9 +450,9 @@ func TestNativeGateDropsClientMetadata(t *testing.T) {
 // to charge for something new.
 func TestGateFollowsItsLists(t *testing.T) {
 	changed := func(change func(messages, responses *GateRules)) *Gate {
-		lists := config.DefaultNativeGate()
+		lists := config.StrictNativeGate()
 		messages, responses := GateRules(lists.Messages), GateRules(lists.Responses)
-		// The default lists are shared, so a change is made to a copy.
+		// The lists are shared, so a change is made to a copy.
 		for _, list := range []*[]string{&messages.Refuse, &messages.Only, &messages.Tools, &messages.ContextEdits,
 			&responses.Refuse, &responses.Only, &responses.Tools} {
 			*list = append([]string(nil), *list...)
@@ -494,8 +557,54 @@ func TestGateFollowsItsLists(t *testing.T) {
 
 	// Items the supplier stored go with previous_response_id.
 	stored := `{"model":"m","previous_response_id":"resp_1","input":[{"type":"item_reference","id":"msg_1"},{"id":"rs_1"}]}`
-	fails(defaultGate(), "responses", `{"model":"m","input":[{"type":"item_reference","id":"msg_1"}]}`, refused, "stored input item is not available")
+	fails(strictGate(), "responses", `{"model":"m","input":[{"type":"item_reference","id":"msg_1"}]}`, refused, "stored input item is not available")
 	passes(changed(func(_, r *GateRules) { r.Refuse = without(r.Refuse, "previous_response_id") }), "responses", stored)
+
+	// From the lists an installation starts with, one feature is kept out by
+	// naming it, and the rest stays open, a type nobody has heard of included.
+	braked := func(change func(messages, responses *GateRules)) *Gate {
+		lists := config.DefaultNativeGate()
+		messages, responses := GateRules(lists.Messages), GateRules(lists.Responses)
+		messages.Refuse = append([]string(nil), messages.Refuse...)
+		responses.Refuse = append([]string(nil), responses.Refuse...)
+		change(&messages, &responses)
+		return NewGate(messages, responses)
+	}
+	g = braked(func(m, r *GateRules) {
+		m.RefuseTools = []string{"web_search", "advisor_20260301"}
+		m.RefuseContextEdits = []string{"compact"}
+		m.Refuse = append(m.Refuse, "compaction")
+		m.Only = []string{"speed=standard"}
+		r.RefuseTools = []string{"web_search", "shell@supplier"}
+	})
+	fails(g, "messages", message(`,"tools":[{"name":"a","input_schema":{}},{"type":"web_search_20260318","name":"web_search"}]`), refused, "tool type web_search_20260318 is not available")
+	fails(g, "messages", message(`,"tools":[{"type":"web_search","name":"w"}]`), refused, "tool type web_search is not available")
+	fails(g, "messages", `{"model":"m","messages":[{"role":"system","content":[{"type":"tool_addition","tool":{"type":"tool_definition","definition":{"type":"web_search_20260318","name":"w"}}}]}]}`, refused, "tool type web_search_20260318 is not available")
+	// A family is named for every version, or one version by its date.
+	fails(g, "messages", message(`,"tools":[{"type":"advisor_20260301","name":"advisor","model":"m"}]`), refused, "tool type advisor_20260301 is not available")
+	passes(g, "messages", message(`,"tools":[{"type":"advisor_20270101","name":"advisor","model":"m"}]`))
+	// A type that only begins like a refused one is not one of them.
+	passes(g, "messages", message(`,"tools":[{"type":"web_fetch_20260318","name":"web_fetch"},{"type":"code_execution_20260521","name":"c"},
+	  {"type":"web_search_tool_20260318","name":"w"},{"type":"some_future_tool_20270101","name":"a"},{"type":"custom","name":"web_search"},{"name":"web_search","input_schema":{}}]`))
+	fails(g, "messages", message(`,"context_management":{"edits":[{"type":"clear_thinking_20251015"},{"type":"compact_20260112"}]}`), refused, "context edit compact_20260112 is not available")
+	passes(g, "messages", message(`,"context_management":{"edits":[{"type":"clear_thinking_20251015"},{"type":"some_future_edit"}]}`))
+	fails(g, "messages", message(`,"compaction":{"type":"summarize"}`), refused, "field compaction is not available")
+	fails(g, "messages", message(`,"speed":"fast"`), refused, "speed fast is not available")
+	passes(g, "messages", message(`,"speed":"standard","service_tier":"priority","inference_geo":"us","mcp_servers":[{}],"fallbacks":"default","container":"c"`))
+	fails(g, "responses", response(`,"tools":[{"type":"function","name":"a"},{"type":"web_search"}]`), refused, "tool type web_search is not available")
+	fails(g, "responses", `{"model":"m","input":[{"type":"additional_tools","role":"developer","tools":[{"type":"namespace","name":"n","tools":[{"type":"web_search"}]}]}]}`, refused, "tool type web_search is not available")
+	fails(g, "responses", response(`,"tools":[{"type":"shell","environment":{"type":"container_auto"}}]`), refused, "a shell tool outside a local environment is not available")
+	passes(g, "responses", response(`,"service_tier":"priority","tools":[{"type":"shell","environment":{"type":"local"}},{"type":"tool_search","execution":"server"},
+	  {"type":"code_interpreter","container":{"type":"auto"}},{"type":"web_search_preview"},{"type":"some_future_tool"}]`))
+	// A type named in both lists is refused.
+	g = NewGate(GateRules{Tools: []string{"bash", "web_search"}, RefuseTools: []string{"web_search"}, ContextEdits: []string{"compact"}, RefuseContextEdits: []string{"compact"}},
+		GateRules{Tools: []string{"function", "web_search", "tool_search", "tool_search@supplier"}, RefuseTools: []string{"web_search", "tool_search@supplier"}})
+	passes(g, "messages", message(`,"tools":[{"type":"bash_20250124","name":"bash"}]`))
+	fails(g, "messages", message(`,"tools":[{"type":"web_search_20260318","name":"w"}]`), refused, "tool type web_search_20260318 is not available")
+	fails(g, "messages", message(`,"context_management":{"edits":[{"type":"compact_20260112"}]}`), refused, "context edit compact_20260112 is not available")
+	passes(g, "responses", response(`,"tools":[{"type":"function","name":"a"},{"type":"tool_search","execution":"client"}]`))
+	fails(g, "responses", response(`,"tools":[{"type":"web_search"}]`), refused, "tool type web_search is not available")
+	fails(g, "responses", response(`,"tools":[{"type":"tool_search","execution":"server"}]`), refused, "a tool search run by the supplier is not available")
 
 	// With every list open nothing is refused for what it asks for. A request
 	// that reads two ways still is.

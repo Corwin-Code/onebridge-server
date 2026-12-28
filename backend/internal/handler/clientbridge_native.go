@@ -66,6 +66,17 @@ func walletYuan(units int64) float64 {
 	return float64(units) / float64(clientbridge.UnitsPerYuan)
 }
 
+// pricedTier names the price level a request asks for. Fast output and the
+// priority tier are charged above the standard price, and the estimate of what
+// the request may cost has to cover that. The estimate reads the levels it
+// knows and takes any other for the standard one.
+func pricedTier(protocol string, body []byte) string {
+	if protocol == "messages" && gjson.GetBytes(body, "speed").String() == "fast" {
+		return "fast"
+	}
+	return gjson.GetBytes(body, "service_tier").String()
+}
+
 // admit hands a device key request of Claude Code or Codex to the native
 // gateway, or refuses it. It reports false with no error, and the request
 // untouched, for a request the prepaid path keeps.
@@ -148,9 +159,10 @@ func (n *nativeBilling) admit(c *gin.Context, store *clientbridge.Store, d clien
 			limit = 0
 		}
 		ceiling, priced := n.ceiling(ctx, key, service.InflightEstimateRequest{
-			Model:     admission.Model,
-			BodyBytes: len(admission.Body),
-			MaxTokens: limit,
+			Model:       admission.Model,
+			BodyBytes:   len(admission.Body),
+			MaxTokens:   limit,
+			ServiceTier: pricedTier(protocol, admission.Body),
 		})
 		// A model the gateway cannot price would be served and then charged
 		// nothing. That is a fault in the route, whoever is asking.

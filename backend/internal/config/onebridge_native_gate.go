@@ -7,11 +7,13 @@ import (
 	"github.com/spf13/viper"
 )
 
-// NativeGateConfig lists what the feature gate of the native path does with
-// the requests of each protocol. The native gateway charges from the token
-// totals the supplier reports, and the lists keep out what costs more than
-// those cover. An entry is taken out when the gateway has learned to charge
-// for it, and one is added when a supplier starts to charge for something new.
+// NativeGateConfig lists what the feature gate of the native path keeps out of
+// the requests of each protocol. The native gateway charges from the usage the
+// supplier reports. What a feature costs beyond that is covered by the retail
+// price and watched in the supplier's bill, so the lists start open and a
+// client gets what its tool asks for. They stay as the brake: an entry is
+// added when a feature turns out to cost more than the price covers, and
+// taken out again when the gateway has learned to charge for it.
 type NativeGateConfig struct {
 	Messages  NativeGateRules `mapstructure:"messages"`
 	Responses NativeGateRules `mapstructure:"responses"`
@@ -28,14 +30,55 @@ type NativeGateRules struct {
 	Only []string `mapstructure:"only"`
 	// Tools are the tool types let through, and * lets every type through.
 	Tools []string `mapstructure:"tools"`
-	// ContextEdits are the context edits of a messages request let through.
+	// RefuseTools are tool types refused whatever Tools lets through. It keeps
+	// one type out while the others, and the ones not yet invented, stay open.
+	RefuseTools []string `mapstructure:"refuse_tools"`
+	// ContextEdits are the context edits of a messages request let through,
+	// and * lets every edit through.
 	ContextEdits []string `mapstructure:"context_edits"`
+	// RefuseContextEdits are context edits refused whatever ContextEdits lets
+	// through.
+	RefuseContextEdits []string `mapstructure:"refuse_context_edits"`
 }
 
-// DefaultNativeGate is the gate of a gateway that charges for tokens and for
-// nothing else. It follows the two APIs as documented on 2026-12-25 and has to
-// be read again when either adds a feature.
+// DefaultNativeGate lets through whatever a client asks for. The supplier
+// decides what it serves, and the wallet is charged from the usage it reports.
+//
+// What stays refused is state kept at the supplier. Requests go out with store
+// off and the gateway serves no request that reads such state back, so there
+// is nothing of the account's to refer to, and a client is told so here
+// instead of by an error of the supplier. These entries go when the gateway
+// keeps conversations at the supplier.
 func DefaultNativeGate() NativeGateConfig {
+	return NativeGateConfig{
+		Messages: NativeGateRules{
+			// The conversation is kept at the supplier between requests.
+			Refuse:       []string{"thread"},
+			Tools:        []string{"*"},
+			ContextEdits: []string{"*"},
+		},
+		Responses: NativeGateRules{
+			Refuse: []string{
+				// The conversation is kept at the supplier.
+				"previous_response_id", "conversation",
+				// A stored prompt is an object at the supplier too.
+				"prompt",
+				// A background response is stored, and fetched later by a
+				// request this gateway does not serve.
+				"background_options", "background",
+			},
+			Tools: []string{"*"},
+		},
+	}
+}
+
+// StrictNativeGate is the gate of a gateway that charges for tokens and for
+// nothing else: it keeps out everything the token totals do not cover. No
+// installation starts with it. It is the record of what each feature costs
+// beyond its tokens, as the two APIs documented them on 2026-12-25, for an
+// operator who has to keep one of them out, and the lists the tests of the
+// gate run against.
+func StrictNativeGate() NativeGateConfig {
 	return NativeGateConfig{
 		Messages: NativeGateRules{
 			Refuse: []string{
@@ -108,19 +151,24 @@ func DefaultNativeGate() NativeGateConfig {
 func setNativeGateDefaults() {
 	gate := DefaultNativeGate()
 	viper.SetDefault("onebridge.native_gate.messages.refuse", gate.Messages.Refuse)
-	viper.SetDefault("onebridge.native_gate.messages.only", gate.Messages.Only)
+	viper.SetDefault("onebridge.native_gate.messages.only", []string{})
 	viper.SetDefault("onebridge.native_gate.messages.tools", gate.Messages.Tools)
+	viper.SetDefault("onebridge.native_gate.messages.refuse_tools", []string{})
 	viper.SetDefault("onebridge.native_gate.messages.context_edits", gate.Messages.ContextEdits)
+	viper.SetDefault("onebridge.native_gate.messages.refuse_context_edits", []string{})
 	viper.SetDefault("onebridge.native_gate.responses.refuse", gate.Responses.Refuse)
-	viper.SetDefault("onebridge.native_gate.responses.only", gate.Responses.Only)
+	viper.SetDefault("onebridge.native_gate.responses.only", []string{})
 	viper.SetDefault("onebridge.native_gate.responses.tools", gate.Responses.Tools)
+	viper.SetDefault("onebridge.native_gate.responses.refuse_tools", []string{})
 	viper.SetDefault("onebridge.native_gate.responses.context_edits", []string{})
+	viper.SetDefault("onebridge.native_gate.responses.refuse_context_edits", []string{})
 }
 
 var (
 	nativeGatePath     = regexp.MustCompile(`^[a-z0-9_]+(\.[a-z0-9_]+)*$`)
 	nativeGateValue    = regexp.MustCompile(`^[a-z0-9_]+(\.[a-z0-9_]+)*=[A-Za-z0-9_.-]+$`)
 	nativeGateType     = regexp.MustCompile(`^(\*|[a-z0-9_]+)$`)
+	nativeGateName     = regexp.MustCompile(`^[a-z0-9_]+$`)
 	nativeGateSupplier = regexp.MustCompile(`^(shell|tool_search)@supplier$`)
 )
 
@@ -137,8 +185,16 @@ func (g NativeGateConfig) validate() error {
 			"tools": {rules.Tools, func(entry string) bool {
 				return nativeGateType.MatchString(entry) || (protocol == "responses" && nativeGateSupplier.MatchString(entry))
 			}},
+			// A list of what is refused names each type. To refuse every
+			// type, the list of what is let through is left empty.
+			"refuse_tools": {rules.RefuseTools, func(entry string) bool {
+				return nativeGateName.MatchString(entry) || (protocol == "responses" && nativeGateSupplier.MatchString(entry))
+			}},
 			"context_edits": {rules.ContextEdits, func(entry string) bool {
 				return protocol == "messages" && nativeGateType.MatchString(entry)
+			}},
+			"refuse_context_edits": {rules.RefuseContextEdits, func(entry string) bool {
+				return protocol == "messages" && nativeGateName.MatchString(entry)
 			}},
 		} {
 			for _, entry := range check.entries {
