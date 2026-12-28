@@ -4,7 +4,7 @@ import { buildCodexApiKeyAuthConfig } from '@/utils/codexAuthConfig'
 export const OPENAI_ONEBRIDGE_CODEX_MODEL = 'gpt-6.1-sol'
 export const GROK_ONEBRIDGE_MODEL = 'grok-4.5'
 
-export type OneBridgeClientType = 'claude' | 'gemini'
+export type OneBridgeClientType = 'claude' | 'gemini' | 'codex-http' | 'codex-websocket'
 
 export interface OneBridgeImportConfig {
   app: string
@@ -74,6 +74,26 @@ export function resolveOneBridgeImportConfig(
         endpoint: withoutTrailingSlashes(baseUrl),
         model: OPENAI_ONEBRIDGE_CODEX_MODEL
       }
+    case 'composite':
+      // Composite keys serve /v1/messages, /v1/responses and /v1beta, so the
+      // client chosen in the import dialog decides the CC Switch app.
+      if (clientType === 'gemini') {
+        return {
+          app: 'gemini',
+          endpoint: baseUrl
+        }
+      }
+      if (clientType === 'codex-http' || clientType === 'codex-websocket') {
+        return {
+          app: 'codex',
+          endpoint: withoutTrailingSlashes(baseUrl),
+          model: OPENAI_ONEBRIDGE_CODEX_MODEL
+        }
+      }
+      return {
+        app: 'claude',
+        endpoint: baseUrl
+      }
     case 'gemini':
       return {
         app: 'gemini',
@@ -115,6 +135,9 @@ export function buildOneBridgeImportDeeplink(input: OneBridgeImportDeeplinkInput
   if (config.app === 'codex') {
     // OneBridge's embedded-config import preserves provider auth and headers.
     // It deliberately leaves global [features] settings to the user.
+    const transport = input.clientType === 'codex-http' || input.clientType === 'codex-websocket'
+      ? `supports_websockets = ${input.clientType === 'codex-websocket'}\n`
+      : ''
     const codexConfig = `model_provider = "onebridge"
 model = ${JSON.stringify(config.model)}
 web_search = "live"
@@ -123,7 +146,7 @@ web_search = "live"
 name = "OneBridge"
 base_url = ${JSON.stringify(config.endpoint)}
 wire_api = "responses"
-${buildCodexApiKeyAuthConfig(input.apiKey)}
+${transport}${buildCodexApiKeyAuthConfig(input.apiKey)}
 `
     const payload = JSON.stringify({ config: codexConfig })
     const bytes = new TextEncoder().encode(payload)

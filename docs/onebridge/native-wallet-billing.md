@@ -292,7 +292,9 @@ GROUP BY r.state;
 - `/responses/compact` 的请求体归一化保留 `previous_response_id` 和 `service_tier`，这两个字段靠功能门在它之前拦下。归一化保留的字段有变化时，对照功能门的清单看一遍。它开始保留 `max_output_tokens` 之后，从未付费账号的压缩请求可以改回按请求里的上限估算。
 - 放行账号的记录靠原生网关把上游的 `usage` 和内容块原样带给客户端。整链路测试里有一个场景核对这一点；它失败时说明网关开始改写这些内容，读取的位置要跟着改。
 
-上游的测试改了五处断言：`usage_billing_repo_unit_test.go` 里三处多了一次查钱包的预期，`gateway_record_usage_test.go` 和 `openai_gateway_record_usage_test.go` 里扣款失败的调用次数从 1 改为重试次数。
+上游的测试改了六处：`usage_billing_repo_unit_test.go` 里三处多了一次查钱包的预期，`gateway_record_usage_test.go` 和 `openai_gateway_record_usage_test.go` 里扣款失败的调用次数从 1 改为重试次数，`async_video_billing_test.go` 里假扣款仓库的通道容量从 2 加到 8。上游新写的测试只要假设“扣款失败只调用一次仓库”，同步后就会数不对或卡到超时，照这个办法改。
+
+`routes` 包里上游的健康检查测试会置上进程级的排空标记，这个标记不能复位，之后 `/health` 一直返回 503。OneBridge 的健康检查测试放在 `common_onebridge_test.go`，文件名排在上游那个测试前面，先核对正常应答；两种状态下都核对 `Cache-Control: no-store`。
 
 ## 账户页、导出和运营报表
 
