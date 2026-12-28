@@ -89,6 +89,19 @@ class NativeBillingContract(unittest.TestCase):
         data = operations["content"]["application/json"]["schema"]["properties"]["data"]["properties"]
         self.assertLessEqual({"arrears_units", "arrears", "revenue_units"}, set(data))
 
+    def test_daily_reconciliation(self):
+        operations = SPEC["paths"]["/api/v1/admin/onebridge/operations"]["get"]["responses"]["200"]
+        report = Draft202012Validator(operations["content"]["application/json"]["schema"])
+        day = dict(day="2026-12-28", requests=2, charged_units="10000000", cost_units="7500000", extra_requests=2, searches=2,
+                   code_runs=3, other_tools=1, side_input_tokens=5000, side_output_tokens=90, regional_requests=1)
+        self.assertTrue(report.is_valid({"code": 0, "data": {"reconciliation": [day]}}))
+        # A day with a charge that has no usage record has no cost to state.
+        self.assertTrue(report.is_valid({"code": 0, "data": {"reconciliation": [{**day, "cost_units": None}]}}))
+        self.assertFalse(report.is_valid({"code": 0, "data": {"reconciliation": [{**day, "searches": -1}]}}))
+        self.assertFalse(report.is_valid({"code": 0, "data": {"reconciliation": [{"day": "2026-12-28"}]}}))
+        # An answer of a gateway that does not report it yet is still valid.
+        self.assertTrue(report.is_valid({"code": 0, "data": {"revenue_units": "0"}}))
+
     def test_model_catalog(self):
         OpenAPIV31SpecValidator(CATALOG).validate()
         self.assertEqual(CATALOG["info"]["version"], "2.0.0")

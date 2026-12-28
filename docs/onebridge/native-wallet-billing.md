@@ -43,7 +43,7 @@ Claude Code 的 `/v1/messages`、`/v1/messages/count_tokens` 和 Codex 的 Respo
 - `usage.iterations` 里另起的模型调用：服务端压缩、`fallbacks` 里没被采用的那一次、advisor 的调用。其中按需压缩（顶层 `compaction`）整笔请求的合计是零，用量全在分项里，对用户等于不收费。
 - 指定推理地区（`inference_geo`）的加价。
 
-这部分成本由零售价的毛利覆盖，靠对账来看：拿供应商的实扣对照用量记录里的成本合计。哪一项的差额超出预期，就照[禁掉一项功能](#禁掉一项功能)把它禁掉。
+这部分成本由零售价的毛利覆盖，靠[对账](#对账)来看：用到这四样的请求每笔留一行记录，运营报表按天列出，拿去对照供应商的实扣。哪一项的差额超出预期，就照[禁掉一项功能](#禁掉一项功能)把它禁掉。
 
 ### 默认拒绝的
 
@@ -146,7 +146,7 @@ ON CONFLICT (user_id) DO UPDATE SET ungated = true;
 | `status` | 返回给客户端的状态码 |
 | `reported` | 响应里与计费有关的内容，JSON，见下 |
 
-`reported` 的字段：`usage` 是响应最后给出的用量对象，原样保存，包括合计之外的分项（如 `server_tool_use.web_search_requests`、`iterations`）；`usage_at_start` 是 Messages 流式响应开头的用量；`parts` 是内容块或输出项按类型的计数，能看出上游执行了哪些工具（如 `web_search_tool_result`、`web_search_call`、`code_interpreter_call`）；`service_tier` 是 Responses 实际使用的档位；`error` 是上游报错信息的前 300 字节；`stream` 说明是否流式；`cut` 为 `true` 表示有一段响应超过 8 MB 没有读。
+`reported` 的字段：`usage` 是响应最后给出的用量对象，原样保存，包括合计之外的分项（如 `server_tool_use.web_search_requests`、`iterations`）；`usage_at_start` 是 Messages 流式响应开头的用量；`parts` 是内容块或输出项按类型的计数，能看出上游执行了哪些工具（如 `web_search_tool_result`、`web_search_call`、`code_interpreter_call`）；`tools` 是 Messages 响应里上游执行的工具按名字的计数，MCP 服务器的工具合计为 `mcp`；`service_tier` 是 Responses 实际使用的档位；`error` 是上游报错信息的前 300 字节；`stream` 说明是否流式；`cut` 为 `true` 表示有一段响应超过 8 MB 没有读。
 
 这张表不存请求和回复的正文。它不会自动清理，试用结束后按需删除。
 
@@ -162,6 +162,8 @@ GROUP BY protocol, model;
 ```
 
 入口是在响应写给客户端的同时旁路读取这些内容的，不改动客户端收到的任何字节。记录在响应结束后写入，写入失败只丢这一行，不影响请求和扣费。
+
+用到[放行的代价](#放行的代价)那四样的请求，另有一张对所有账号都记的表，见[对账](#对账)。放行账号的这张表比它多三样：没用到那四样的请求也留一行，记下功能门本来会拒绝的理由，记下状态码和上游的报错。
 
 ### count_tokens
 
@@ -320,11 +322,13 @@ GROUP BY r.state;
 | `backend/migrations/274_onebridge_native_usage.sql` | 视图 `ob_native_usage` 读上游的 `usage_logs` 表 | 上游迁移有没有改名或删除视图用到的列（`api_key_id`、`request_id`、`model`、`requested_model`、`inbound_endpoint`、四个 Token 数、四个分项成本、`total_cost`、`actual_cost`、`account_stats_cost`、`account_rate_multiplier`、`first_token_ms`）。有的话那条迁移会在启动时失败，要先加一条迁移重建视图 |
 | `backend/internal/service/onebridge_prices.go` | 公开价目从计费引擎取价 | 计费有没有新增公开价目写不出来的收费方式（像推理强度系数那样按请求内容改价的）。有的话在这里一并拒绝，或者给目录加字段 |
 
-功能门建立在原生网关的两处行为上，同步后一并核对：
+功能门和对账建立在原生网关的几处行为上，同步后一并核对：
 
 - 计费只读上游回报的用量合计，[放行的代价](#放行的代价)列的四样因此不在用户的账单里。原生网关开始为其中某一样计费之后（按搜索次数计、读 `usage.iterations` 等），把它从那一节里拿掉，对账的口径跟着改。
 - `/responses/compact` 的请求体归一化保留 `previous_response_id` 和 `service_tier`。前者靠功能门在它之前拦下，后者默认放行。归一化保留的字段有变化时，对照功能门默认拒绝的那几项看一遍。它开始保留 `max_output_tokens` 之后，从未付费账号的压缩请求可以改回按请求里的上限估算。
-- 放行账号的记录靠原生网关把上游的 `usage` 和内容块原样带给客户端。整链路测试里有一个场景核对这一点；它失败时说明网关开始改写这些内容，读取的位置要跟着改。
+- 对账记录和放行账号的记录靠原生网关把上游的 `usage` 和内容块原样带给客户端。整链路测试里有两个场景核对这一点；它们失败时说明网关开始改写这些内容，读取的位置要跟着改。
+- 对账记录靠客户端请求号和用量记录配对：入口记下的是请求上下文里的请求号，`usage_logs.request_id` 是 `client:` 加上它。整链路测试核对两边能配上；上游改了用量记录的请求号写法时，[对账](#对账)里那条逐笔查询的连接条件要跟着改。
+- 上游接口新增按次或按时长另收费的工具、新的 `usage.iterations` 类型或新的用量字段时，对照 `backend/internal/handler/clientbridge_native_tap.go` 里的提取规则看一遍。认不出的工具和内容块会计入“其他工具”，不会漏；要单列一栏的在那里加。
 
 上游的测试改了六处：`usage_billing_repo_unit_test.go` 里三处多了一次查钱包的预期，`gateway_record_usage_test.go` 和 `openai_gateway_record_usage_test.go` 里扣款失败的调用次数从 1 改为重试次数，`async_video_billing_test.go` 里假扣款仓库的通道容量从 2 加到 8。上游新写的测试只要假设“扣款失败只调用一次仓库”，同步后就会数不对或卡到超时，照这个办法改。
 
@@ -339,7 +343,7 @@ GROUP BY r.state;
 | 账户汇总 `GET /api/v1/client/billing/summary` | 计入 `today_spent_units` 和 `cache_savings_units`，列入 `recent_usage`，状态为 `settled`，没有 `tariff_version`。新增 `arrears_units`：欠费额，没有欠费时为 `"0"`。三个契约版本的应答都带这个字段 |
 | 活动统计 `GET /api/v1/client/billing/activity` | 计入本月请求数、消费、缓存节省、缓存命中率和近 7 日的每日消费 |
 | 用量导出（CSV） | 每笔一行，`tariff_version` 一栏为空 |
-| 运营报表 `GET /api/v1/admin/onebridge/operations` | 收入、成本、毛利、活跃和付费用户、模型分布都计入。新增 `arrears_units`（欠费合计）和 `arrears`（欠费账号清单，欠得多的在前，最多 100 个，带邮箱、金额和最近一次扣款时间） |
+| 运营报表 `GET /api/v1/admin/onebridge/operations` | 收入、成本、毛利、活跃和付费用户、模型分布都计入。新增 `arrears_units`（欠费合计）和 `arrears`（欠费账号清单，欠得多的在前，最多 100 个，带邮箱、金额和最近一次扣款时间）。`reconciliation` 是按天的对账，见[对账](#对账) |
 
 口径：
 
@@ -354,6 +358,70 @@ GROUP BY r.state;
 扣款成功而用量记录没写进去时（网关先扣款后写记录，写记录失败时有一次同步重试），这笔扣款照常计入消费和收入，在明细里的模型名是 `unknown`，不带 Token；它的成本和缓存节省未知，所在统计范围的成本、毛利和缓存节省随之显示为未知。
 
 用量记录过期被清理后也是这样。`usage_logs` 默认保留 90 天（`dashboard_aggregation.retention.usage_logs_days`），钱包流水不清理。早于保留期的扣款在明细和导出里只剩金额和时间；统计范围跨过保留期时，成本、毛利和缓存节省显示为未知。账户页和运营报表的统计范围都在近一个月之内，受影响的是导出更早的用量。
+
+## 对账
+
+对账要回答两个问题：供应商实扣的钱和网关记的成本对不对得上；对不上的部分是不是[放行的代价](#放行的代价)列的那四样。前一个数在用量记录里，后四样记在 `ob_native_extras`（迁移 275）。
+
+### 逐笔记下的四样
+
+入口在把响应写给客户端的同时旁路读取它，不改动客户端收到的任何字节。响应里报告了 Token 合计之外的用量时，请求结束后在 `ob_native_extras` 留一行；只用了 Token 的请求不留。所有账号都记。`count_tokens`、在入口被拒绝的请求和上游报错的请求没有可记的内容。
+
+| 列 | 内容 | 从响应的哪里读 |
+|---|---|---|
+| `searches` | 上游执行的网页搜索次数 | Messages：`usage.server_tool_use.web_search_requests`；用量里没有这个数时，数内容里的 `web_search` 调用。Responses：`web_search_call` 输出项的个数 |
+| `code_runs` | 上游执行代码的次数 | Messages：`usage.server_tool_use.code_execution_requests`；没有时数 `code_execution`、`bash_code_execution`、`text_editor_code_execution` 调用。Responses：`code_interpreter_call`，以及带着输出一起回来的 shell 调用 |
+| `other_tools` | 上游执行的其他工具次数 | Messages：`server_tool_use` 里其余以 `_requests` 结尾的计数（如 `web_fetch_requests`）、MCP 工具调用，以及读取认不出的工具和内容块。Responses：其余由上游执行的输出项（`file_search_call`、`image_generation_call`、`mcp_call` 等），以及认不出的输出项 |
+| `side_input_tokens`、`side_output_tokens` | 另起的模型调用用掉的 Token，输入含缓存读取和写入 | Messages 的 `usage.iterations` 里不属于作答那一次的各项：`compaction`、`advisor_message`，以及有 `fallback_message` 时被放弃的那几次 `message`。Responses 没有这一项 |
+| `inference_geo` | 请求指定并实际使用的推理地区；默认的 `global` 记为空 | Messages 的 `usage.inference_geo`，流式响应里在开头的用量里 |
+| `request_id` | 客户端请求号。`usage_logs.request_id` 是 `client:` 加上它，靠这个把一行对账记录和它的扣款配起来 | 请求上下文 |
+| `reported` | 读到的原始内容，字段同[放行账号](#放行账号)的 `reported` | — |
+
+几点口径：
+
+- 搜索次数以用量里的计数为准。上游对失败的搜索不收费：内容里有这次调用，计数里没有。
+- 代码执行只有次数。上游按容器时长收费，时长不在响应里，这一栏只能说明有多少次调用用到了它。
+- 工具搜索（`tool_search_tool_regex`、`tool_search_tool_bm25`）不另收费，不计入任何一栏。advisor 的成本在另起调用的 Token 里，它的工具调用不另计。
+- 认不出的工具和内容块一律计入“其他工具”。多记一行没有代价，漏记的成本没处找。
+- 这张表只记次数和 Token，不折算成钱：这几样的单价在供应商那里，不在网关里。
+- 流式响应的单个事件、非流式响应的整体超过 8 MB 时不读，`reported.cut` 为 `true`。读取出错同样只标记 `cut`，响应照常发给客户端。记录在响应结束后写入，写入失败只丢这一行，不影响请求和扣费。
+- 表不存请求和回复的正文，不会自动清理。
+
+### 每天一份
+
+运营报表 `GET /api/v1/admin/onebridge/operations` 的 `reconciliation` 按天列出近 31 天里有数据的日子，新的在前。管理员控制台“营收与毛利”页的“每日对账”卡片显示的就是它。日期按东八区切分，与报表其余部分一致。
+
+| 字段 | 内容 |
+|---|---|
+| `requests`、`charged_units` | 当天扣款的笔数和向用户扣的金额，扣赠额和扣实付的都算 |
+| `cost_units` | 当天各笔用量记录里的成本合计，口径见[账户页、导出和运营报表](#账户页导出和运营报表)。当天有扣款找不到用量记录时为 `null`，控制台显示“待核对” |
+| `extra_requests` | 当天有多少笔请求用到了四样里的至少一样 |
+| `searches`、`code_runs`、`other_tools` | 三种次数的合计 |
+| `side_input_tokens`、`side_output_tokens` | 另起调用的 Token 合计 |
+| `regional_requests` | 指定了推理地区的请求数 |
+
+对账的做法：
+
+1. 取供应商后台同一天的实扣金额，换算成人民币。
+2. 与 `cost_units` 比。差额是没算进成本的部分，应当能用后面几栏解释：搜索次数乘供应商的每次单价，另起调用的 Token 乘对应模型的单价，指定地区的请求乘加价比例，代码执行按供应商账单里的容器时长。
+3. 解释不了的差额逐笔看：
+
+   ```sql
+   -- 某一天用到四样的请求，连同它的扣款和网关记的成本
+   SELECT x.created_at, x.model, x.searches, x.code_runs, x.other_tools,
+          x.side_input_tokens, x.side_output_tokens, x.inference_geo,
+          u.actual_cost AS charged, COALESCE(u.account_stats_cost, u.total_cost) AS cost
+   FROM ob_native_extras x
+   LEFT JOIN usage_logs u ON u.user_id = x.user_id AND u.request_id = 'client:' || x.request_id
+   WHERE (x.created_at AT TIME ZONE 'Asia/Shanghai')::date = DATE '2026-12-28'
+   ORDER BY x.created_at;
+   ```
+
+4. 哪一样的差额超出预期，照[禁掉一项功能](#禁掉一项功能)把它禁掉。
+
+供应商的实扣现在靠人去后台看，自动取数和差额告警还没有做。
+
+页面随网关发布，渲染它的脚本随官网静态站发布。只发了其中一个时卡片是空的或不出现，其余部分照常；两边都发布后才有数据。
 
 ## 公开价目
 
@@ -392,7 +460,7 @@ profile 和 `GET /api/v1/onebridge/prices` 的 `routes` 按同一条规则列出
 
 ## 契约
 
-设备契约 [draft.5](../../contracts/onebridge/v1/draft.5/openapi.json) 在 draft.4 上写入这条路径的规则：`x-usage-policy`（准入、欠费、从未付过费账号的限制）、`arrears_units`、明细里没有 `tariff_version` 的记录、`/v1/messages/count_tokens` 和 `/v1/responses/compact` 两个地址，以及 403、`unsupported_feature`、`ambiguous_request` 这几种拒绝。预付请求的规则原样保留在 `x-prepaid-policy`，适用于 WorkBuddy 和独享线路。`x-usage-policy.scope` 写明这条路径对所有账号适用；`Route` 的说明写明 Claude Code 和 Codex 的条目不带 `retail_token_bands`。
+设备契约 [draft.5](../../contracts/onebridge/v1/draft.5/openapi.json) 在 draft.4 上写入这条路径的规则：`x-usage-policy`（准入、欠费、从未付过费账号的限制）、`arrears_units`、明细里没有 `tariff_version` 的记录、`/v1/messages/count_tokens` 和 `/v1/responses/compact` 两个地址，以及 403、`unsupported_feature`、`ambiguous_request` 这几种拒绝。预付请求的规则原样保留在 `x-prepaid-policy`，适用于 WorkBuddy 和独享线路。运营报表的 `reconciliation` 是后来加的可选属性，不带它的应答仍然合法。`x-usage-policy.scope` 写明这条路径对所有账号适用；`Route` 的说明写明 Claude Code 和 Codex 的条目不带 `retail_token_bands`。
 
 服务端同时接受 `OneBridge-Contract: 0.1.0-draft.5` 和 `0.1.0-draft.4`，profile 回显请求的版本；其他取值按 draft.2 处理。两个版本读到的应答相同，已发布的桌面端不用改。桌面端更新锁定版本是它自己的一次发版。
 
@@ -404,7 +472,7 @@ profile 和 `GET /api/v1/onebridge/prices` 的 `routes` 按同一条规则列出
 cd backend && go test -count=1 -tags=integration ./cmd/server/ -run TestOneBridgeNativeGateway
 ```
 
-它覆盖：赠额先扣、流式与非流式金额一致、欠费后下一次请求被拒绝、从未付费账号按花费上限拦截、从未付费账号的 `max_tokens` 上限写进转给上游的请求而付费后原样转发、没带输出上限的请求按最大输出估算且转发时不加上限、在途请求的预留计入余额、未定价模型不放行、扣款失败后重试且只扣一次、并行请求各扣一次、付过费与从未付费账号各自的并发上限、通用 Key 两种协议共用一个身份、设备绑定的 `api_keys` 行不能当 Key 用、没有登记过的账号同样得到服务、未上架的模型不提供、两个工具的默认请求原样转给上游并扣费、功能门拒绝的请求不到达上游也不留下任何记录（含配置文件里加的一道刹车）、放行账号用到上游搜索工具时按 Token 扣费并留下上游回报的搜索次数、`count_tokens` 转发且不计费、压缩请求按上游回报的用量扣费。
+它覆盖：赠额先扣、流式与非流式金额一致、欠费后下一次请求被拒绝、从未付费账号按花费上限拦截、从未付费账号的 `max_tokens` 上限写进转给上游的请求而付费后原样转发、没带输出上限的请求按最大输出估算且转发时不加上限、在途请求的预留计入余额、未定价模型不放行、扣款失败后重试且只扣一次、并行请求各扣一次、付过费与从未付费账号各自的并发上限、通用 Key 两种协议共用一个身份、设备绑定的 `api_keys` 行不能当 Key 用、没有登记过的账号同样得到服务、未上架的模型不提供、两个工具的默认请求原样转给上游并扣费、功能门拒绝的请求不到达上游也不留下任何记录（含配置文件里加的一道刹车）、任何账号用到上游搜索工具时按 Token 扣费、留下一行能与用量记录配上的对账记录并出现在按天的对账里、放行账号另留下上游回报的搜索次数、`count_tokens` 转发且不计费、压缩请求按上游回报的用量扣费。
 
 钱包扣款本身的测试也用 Testcontainers：
 
@@ -412,32 +480,32 @@ cd backend && go test -count=1 -tags=integration ./cmd/server/ -run TestOneBridg
 cd backend && go test -count=1 -tags=integration ./internal/repository/ -run 'TestOneBridgeWalletUsage|TestUsageBillingRepository'
 ```
 
-其中 `TestOneBridgeWalletUsage_ReportView` 用真实的扣款和真实的用量记录核对视图。账户汇总、活动统计、导出和运营报表的数字在 `TestNativeUsageInReports`（`internal/clientbridge`），目录价格在 `TestManagedGatewayNativeCatalogPrices`（`internal/handler`）；取价函数用仓内的定价样例和真实计费引擎核对，是单元测试 `TestOneBridgeRetailPrices`。契约由 `tools/onebridge/test_native_billing_contract.py` 校验。
+其中 `TestOneBridgeWalletUsage_ReportView` 用真实的扣款和真实的用量记录核对视图。账户汇总、活动统计、导出和运营报表的数字在 `TestNativeUsageInReports`（`internal/clientbridge`），对账记录的写入和按天的对账在同一个包的 `TestRecordExtras` 和 `TestNativeReconciliationByDay`，入口对各种账号留不留记录在 `TestManagedGatewayNativeKeepsWhatAResponseUsedBesideItsTokens`（`internal/handler`），目录价格在 `TestManagedGatewayNativeCatalogPrices`（`internal/handler`）；取价函数用仓内的定价样例和真实计费引擎核对，是单元测试 `TestOneBridgeRetailPrices`。契约由 `tools/onebridge/test_native_billing_contract.py` 校验。
 
 入口的判断和交接用一个现成的 PostgreSQL，通过 `ONEBRIDGE_TEST_DATABASE_URL` 指给测试，每个测试在自己的 schema 里建表。没有这个变量时测试会跳过。CI 里的连接串见 [OneBridge 专项 CI](../../.github/workflows/onebridge-contract.yml)。
 
 ```bash
-cd backend && ONEBRIDGE_TEST_DATABASE_URL=postgresql://... go test -count=1 -tags=integration ./internal/clientbridge/ -run '^TestNative'
+cd backend && ONEBRIDGE_TEST_DATABASE_URL=postgresql://... go test -count=1 -tags=integration ./internal/clientbridge/ -run '^(TestNative|TestRecord)'
 ```
 
 ```bash
 cd backend && ONEBRIDGE_TEST_DATABASE_URL=postgresql://... go test -count=1 -tags=integration ./internal/handler/ -run '^TestManagedGatewayNative'
 ```
 
-余额读取、花费上限估算（含没带输出上限时按最大输出估）、扣款重试和配置项的取值检查是单元测试，随 `make -C backend test-unit` 执行。功能门的判断也是单元测试，在 `backend/internal/clientbridge/native_gate_test.go`，用两个工具真实请求的形状做样例：默认名单放行什么、仍拒绝什么，从默认名单禁掉一项之后的效果，以及严格名单的每一项拒绝。名单的默认值、整表替换和写错条目时的启动报错在 `backend/internal/config/onebridge_native_gate_test.go`，响应的旁路读取在 `backend/internal/handler/clientbridge_ungated_test.go`：
+余额读取、花费上限估算（含没带输出上限时按最大输出估）、扣款重试和配置项的取值检查是单元测试，随 `make -C backend test-unit` 执行。功能门的判断也是单元测试，在 `backend/internal/clientbridge/native_gate_test.go`，用两个工具真实请求的形状做样例：默认名单放行什么、仍拒绝什么，从默认名单禁掉一项之后的效果，以及严格名单的每一项拒绝。名单的默认值、整表替换和写错条目时的启动报错在 `backend/internal/config/onebridge_native_gate_test.go`，响应的旁路读取和四样用量的提取规则在 `backend/internal/handler/clientbridge_native_tap_test.go`：
 
 ```bash
 cd backend && go test -count=1 ./internal/clientbridge/ -run '^(TestNativeGate|TestGateFollowsItsLists)'
 ```
 
 ```bash
-cd backend && go test -count=1 ./internal/config/ ./internal/handler/ -run 'OneBridgeNativeGate|^TestUngatedTap'
+cd backend && go test -count=1 ./internal/config/ ./internal/handler/ -run 'OneBridgeNativeGate|^TestNativeTap'
 ```
 
 ## 还没有做的
 
 - [放行的代价](#放行的代价)列的四样成本还没有算进用户的账单，现在由毛利覆盖。其中按需压缩（顶层 `compaction`）对用户的收费是零。
-- 对账还没有做。上游回报的搜索次数和 `usage.iterations` 只对放行账号逐笔记录，其余账号没有记录，也没有每天拿供应商实扣对照成本合计的任务。
+- [对账](#对账)里供应商的实扣要人去后台看：没有自动取数，也没有差额告警。代码执行的容器时长不在响应里，只能看供应商的账单。
 - 放开的这些功能只对本地桩跑过，还没有对真实上游验证供应商是否提供、怎样回报用量。
 - 快速模式和优先档的档位价还没有写进公开价目，见[公开价目](#公开价目)的“要留意的几点”。
 - 留在上游的状态（`thread`、`previous_response_id`、`conversation`、存储的 `prompt`、后台响应）还用不了。放开它们要让出站不再固定 `store: false`，并让会话粘在创建它的上游账号上。

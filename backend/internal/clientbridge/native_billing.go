@@ -280,3 +280,38 @@ func (s *Store) RecordUngated(ctx context.Context, r UngatedRequest) error {
 		r.User, r.Protocol, r.Model, r.Refused, r.Status, r.Reported)
 	return e
 }
+
+// NativeExtras is what the response to a request says it used beyond the
+// tokens the wallet is charged for. The supplier charges for each of these,
+// and the retail price is set to cover them.
+type NativeExtras struct {
+	User int64
+	// RequestID is the request ID of the client, if it gave one.
+	RequestID       string
+	Protocol, Model string
+	// Searches are the web searches the supplier ran, CodeRuns the code it ran
+	// in a container of its own, and OtherTools whatever else it ran.
+	Searches, CodeRuns, OtherTools int64
+	// SideInput and SideOutput are the tokens of model calls the supplier made
+	// beside the one that answered.
+	SideInput, SideOutput int64
+	// Region is the region of a request that was not served at the global
+	// price.
+	Region string
+	// Reported is what the numbers were read from.
+	Reported []byte
+}
+
+// Any reports whether the response used anything beyond its tokens.
+func (x NativeExtras) Any() bool {
+	return x.Searches > 0 || x.CodeRuns > 0 || x.OtherTools > 0 || x.SideInput > 0 || x.SideOutput > 0 || x.Region != ""
+}
+
+// RecordExtras keeps what a request used beyond its tokens. Nothing is charged
+// from it: the row is read next to the bill of the supplier.
+func (s *Store) RecordExtras(ctx context.Context, x NativeExtras) error {
+	_, e := s.db.ExecContext(ctx, `INSERT INTO ob_native_extras(user_id,request_id,protocol,model,searches,code_runs,other_tools,side_input_tokens,side_output_tokens,inference_geo,reported)
+        VALUES ($1,NULLIF($2,''),$3,$4,$5,$6,$7,$8,$9,NULLIF($10,''),$11)`,
+		x.User, x.RequestID, x.Protocol, x.Model, x.Searches, x.CodeRuns, x.OtherTools, x.SideInput, x.SideOutput, x.Region, x.Reported)
+	return e
+}

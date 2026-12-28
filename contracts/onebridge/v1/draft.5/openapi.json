@@ -2141,6 +2141,74 @@
                               }
                             }
                           }
+                        },
+                        "reconciliation": {
+                          "type": "array",
+                          "description": "The device-key routes by day, the last 31 days that have anything, newest first: what the wallets were charged, what the gateway recorded as the cost of the supplier, and what the responses of the day reported beyond that cost. The supplier bills those, and neither figure holds them.",
+                          "items": {
+                            "type": "object",
+                            "required": [
+                              "day",
+                              "requests",
+                              "charged_units",
+                              "cost_units"
+                            ],
+                            "properties": {
+                              "day": {
+                                "type": "string",
+                                "format": "date"
+                              },
+                              "requests": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "description": "Requests charged on the day."
+                              },
+                              "charged_units": {
+                                "type": "string"
+                              },
+                              "cost_units": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ],
+                                "description": "Null while a charge of the day has no usage record."
+                              },
+                              "extra_requests": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "description": "Requests whose response reported something beyond tokens."
+                              },
+                              "searches": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "description": "Web searches the supplier ran."
+                              },
+                              "code_runs": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "description": "Code executions the supplier ran. Their container time is not reported."
+                              },
+                              "other_tools": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "description": "Other tools the supplier ran."
+                              },
+                              "side_input_tokens": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "description": "Input tokens of model calls beside the one that answered: summaries, advisors, attempts another model answered in place of. Cache reads and writes are counted in."
+                              },
+                              "side_output_tokens": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "regional_requests": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "description": "Requests answered in a region asked for by name."
+                              }
+                            }
+                          }
                         }
                       }
                     }

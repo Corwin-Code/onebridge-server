@@ -276,6 +276,22 @@ const operatorUI = (() => {
         <td class="py-3 px-4 text-right font-mono-num font-medium text-[#B4532A]">${money(row.arrears_units)}</td>
         <td class="py-3 pl-4 text-right text-xs text-[#6E6D68] whitespace-nowrap">${row.last_charged_at ? date(row.last_charged_at, true) : '—'}</td>
       </tr>`).join('') || `<tr><td colspan="3" class="py-8 text-center text-xs text-[#8A8882]">${t('没有欠费账号','No account owes anything')}</td></tr>`;
+    // The page is served with the gateway and this script with the site, so
+    // either may be the older of the two.
+    const reconciliation = q('#reconciliation-body');
+    const count = v => Number(v || 0).toLocaleString('en-US');
+    if (reconciliation) reconciliation.innerHTML = (ops.reconciliation || []).map(row => `
+      <tr class="hover:bg-[#FAF9F5]/80">
+        <td class="py-3 pr-4 font-mono-num text-xs text-[#141413] whitespace-nowrap">${esc(row.day)}</td>
+        <td class="py-3 px-4 text-right font-mono-num text-xs text-[#5A5954]">${count(row.requests)}</td>
+        <td class="py-3 px-4 text-right font-mono-num font-medium text-[#141413]">${money(row.charged_units)}</td>
+        <td class="py-3 px-4 text-right font-mono-num text-[#6E6D68]">${money(row.cost_units)}</td>
+        <td class="py-3 px-4 text-right font-mono-num text-xs text-[#5A5954]">${count(row.searches)}</td>
+        <td class="py-3 px-4 text-right font-mono-num text-xs text-[#5A5954]">${count(row.code_runs)}</td>
+        <td class="py-3 px-4 text-right font-mono-num text-xs text-[#5A5954]">${count(row.other_tools)}</td>
+        <td class="py-3 px-4 text-right font-mono-num text-xs text-[#5A5954] whitespace-nowrap">${count(row.side_input_tokens)} / ${count(row.side_output_tokens)}</td>
+        <td class="py-3 pl-4 text-right font-mono-num text-xs text-[#5A5954]">${count(row.regional_requests)}</td>
+      </tr>`).join('') || `<tr><td colspan="9" class="py-8 text-center text-xs text-[#8A8882]">${t('近 31 日设备 Key 线路没有用量','No usage on the device-key routes in the last 31 days')}</td></tr>`;
     const days = ops.daily || [];
     const income = days.map(x => Number(x.spent_units)/1e8);
     const cost = days.map(x => x.cost_units == null ? null : Number(x.cost_units)/1e8);
