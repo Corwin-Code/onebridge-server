@@ -160,6 +160,10 @@ func (t *nativeTap) failed(message gjson.Result) {
 // the answer and nothing the tap keeps, so an event is parsed only when its
 // type is one of those that do.
 func (t *nativeTap) event(data []byte) {
+	if t.protocol == "chat" {
+		t.chunk(data)
+		return
+	}
 	kind := gjson.GetBytes(data, "type").String()
 	if t.protocol == "messages" {
 		switch kind {
@@ -205,6 +209,24 @@ func (t *nativeTap) event(data []byte) {
 			t.failed(event.Get("message"))
 		}
 	}
+}
+
+// chunk reads one chunk of a chat stream. A chunk has no type: the one that
+// closes the stream carries the usage, and one that reports a failure carries
+// an error.
+func (t *nativeTap) chunk(data []byte) {
+	if !bytes.Contains(data, []byte(`"usage"`)) && !bytes.Contains(data, []byte(`"error"`)) {
+		return
+	}
+	if !gjson.ValidBytes(data) {
+		return
+	}
+	chunk := gjson.ParseBytes(data)
+	if usage := nativeUsage(chunk.Get("usage")); usage != nil {
+		t.report.Usage = usage
+		t.report.ServiceTier = chunk.Get("service_tier").String()
+	}
+	t.failed(chunk.Get("error.message"))
 }
 
 // result is what the response said, once all of it is written.
@@ -267,6 +289,12 @@ var nativePlainItems = map[string]bool{
 // run by the supplier: a row too many costs nothing, and a cost that no row
 // shows cannot be found.
 func (r nativeReport) extras(protocol string) (x clientbridge.NativeExtras) {
+	// A chat completion states its tokens and nothing of what the supplier
+	// ran to answer, so there is nothing to count from it. A search it asked
+	// for shows in the bill of the supplier alone.
+	if protocol == "chat" {
+		return x
+	}
 	if protocol == "responses" {
 		for kind, n := range r.Parts {
 			switch {

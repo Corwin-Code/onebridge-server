@@ -157,6 +157,103 @@ func TestNativeAdmissionRouting(t *testing.T) {
 	wantFault(t, err, "invalid_device_key")
 }
 
+// WorkBuddy speaks chat completions. A model listed for the native path is
+// served there to its devices, and one that is not listed yet stays on the
+// prepaid path, so the models of the tool move over one at a time.
+func TestNativeAdmissionServesWorkBuddy(t *testing.T) {
+	ctx := context.Background()
+	s := integrationStore(t)
+	seedFunds(t, s, 1, 0, 5*UnitsPerYuan)
+	nativeFixture(t, s)
+	_, err := s.db.Exec(`INSERT INTO groups(id,platform) VALUES (903,'openai');
+ INSERT INTO public_pricing_catalog(model_id,protocol,tools,input_price_cny,cache_read_price_cny,output_price_cny,is_public,pricing_version) VALUES
+ ('native-chat','chat/completions','{workbuddy}',1,0,2,true,1),('prepaid-chat','chat/completions','{workbuddy}',1,0,2,true,1);
+ UPDATE public_pricing_catalog SET tools='{codex_cli,workbuddy}' WHERE model_id='native-gpt';
+ INSERT INTO ob_native_routes(model_id,group_id) VALUES ('native-chat',903)`)
+	require.NoError(t, err)
+	buddy, codex := testDevice(t, s, 1, "workbuddy"), testDevice(t, s, 1, "codex_cli")
+	chat := func(model, rest string) string {
+		return `{"model":"` + model + `","messages":[{"role":"user","content":"hi"}]` + rest + `}`
+	}
+
+	// The body goes on as it came. An account that has never paid keeps the
+	// output limit it asked for, or none, as on the responses protocol.
+	plain := chat("native-chat", `,"stream":true`)
+	a, err := s.AdmitNative(ctx, identity(1, buddy), "chat", []byte(plain), limits)
+	require.NoError(t, err)
+	require.NotNil(t, a)
+	require.Equal(t, "native-chat", a.Model)
+	require.EqualValues(t, 903, a.GroupID)
+	require.EqualValues(t, 5*UnitsPerYuan, a.Balance)
+	require.False(t, a.Paying)
+	require.Equal(t, plain, string(a.Body))
+	capped := chat("native-chat", `,"max_completion_tokens":64000,"max_tokens":64000`)
+	a, err = s.AdmitNative(ctx, identity(1, buddy), "chat", []byte(capped), limits)
+	require.NoError(t, err)
+	require.Equal(t, capped, string(a.Body))
+
+	// A completion is not stored at the supplier. The field is written only
+	// where the client sent it.
+	a, err = s.AdmitNative(ctx, identity(1, buddy), "chat", []byte(chat("native-chat", `,"store":true,"metadata":{"k":"v"}`)), limits)
+	require.NoError(t, err)
+	require.JSONEq(t, chat("native-chat", `,"store":false,"metadata":{"k":"v"}`), string(a.Body))
+
+	// A model offered to Codex and to WorkBuddy is served to each on its own
+	// protocol, from the one group the model is routed to.
+	b, err := s.AdmitNative(ctx, identity(1, buddy), "chat", []byte(chat("native-gpt", ``)), limits)
+	require.NoError(t, err)
+	require.NotNil(t, b)
+	require.EqualValues(t, 902, b.GroupID)
+	require.Equal(t, a.KeyID, b.KeyID)
+	c, err := s.AdmitNative(ctx, identity(1, codex), "responses", []byte(nativeGPT), limits)
+	require.NoError(t, err)
+	require.NotNil(t, c)
+	require.EqualValues(t, 902, c.GroupID)
+	require.NotEqual(t, b.KeyID, c.KeyID)
+
+	// The gate reads a chat request by the lists of its own protocol.
+	_, err = s.AdmitNative(ctx, identity(1, buddy), "chat", []byte(chat("native-chat", `,"web_search_options":{}`)), limits)
+	wantFault(t, err, "unsupported_feature")
+	_, err = s.AdmitNative(ctx, identity(1, buddy), "chat", []byte(chat("native-chat", `,"Store":true`)), limits)
+	wantFault(t, err, "ambiguous_request")
+	_, err = s.AdmitNative(ctx, identity(1, buddy), "chat", []byte(`{"messages":[]}`), limits)
+	wantFault(t, err, "invalid_model")
+
+	// The prepaid path keeps a model that is not listed here, and a request of
+	// a tool on a protocol that is not its own.
+	stays := func(name string, d DeviceIdentity, protocol, body string) {
+		t.Helper()
+		got, err := s.AdmitNative(ctx, d, protocol, []byte(body), limits)
+		require.NoError(t, err, name)
+		require.Nil(t, got, name)
+	}
+	stays("model without a native route", identity(1, buddy), "chat", chat("prepaid-chat", ``))
+	stays("model not in the catalog", identity(1, buddy), "chat", chat("unknown", ``))
+	stays("model of another tool", identity(1, buddy), "chat", chat("native-claude", ``))
+	stays("workbuddy on responses", identity(1, buddy), "responses", nativeGPT)
+	stays("codex on chat", identity(1, codex), "chat", plain)
+	for _, tc := range []struct{ name, change, restore string }{
+		{"tool not offered", `UPDATE public_pricing_catalog SET tools='{codex_cli}' WHERE model_id='native-chat'`, `UPDATE public_pricing_catalog SET tools='{workbuddy}' WHERE model_id='native-chat'`},
+		{"group disabled", `UPDATE groups SET status='inactive' WHERE id=903`, `UPDATE groups SET status='active' WHERE id=903`},
+		{"route removed", `DELETE FROM ob_native_routes WHERE model_id='native-chat'`, `INSERT INTO ob_native_routes(model_id,group_id) VALUES ('native-chat',903)`},
+	} {
+		_, err = s.db.Exec(tc.change)
+		require.NoError(t, err, tc.name)
+		stays(tc.name, identity(1, buddy), "chat", plain)
+		_, err = s.db.Exec(tc.restore)
+		require.NoError(t, err, tc.name)
+		back, err := s.AdmitNative(ctx, identity(1, buddy), "chat", []byte(plain), limits)
+		require.NoError(t, err, tc.name)
+		require.NotNil(t, back, tc.name)
+	}
+
+	// A debt stops the next request here as it does for the other tools.
+	_, err = s.db.Exec(`UPDATE ob_wallets SET available_grant=$1 WHERE user_id=1`, minimumUnits-1)
+	require.NoError(t, err)
+	_, err = s.AdmitNative(ctx, identity(1, buddy), "chat", []byte(plain), limits)
+	wantFault(t, err, "insufficient_budget")
+}
+
 // The request is held to the rules of the prepaid path, with the same faults.
 // The native path has a gate of its own. A body it cannot read is refused as
 // before, and so is what the gateway would not charge for. The rest of what
@@ -298,9 +395,10 @@ func TestRecordUngated(t *testing.T) {
 	require.NoError(t, s.db.QueryRow(`SELECT COALESCE(sum((reported#>>'{usage,server_tool_use,web_search_requests}')::int),0) FROM ob_native_ungated_requests`).Scan(&searches))
 	require.Equal(t, 2, searches)
 
-	// A row belongs to a wallet, and to one of the two protocols.
+	// A row belongs to a wallet, and to one of the protocols the path speaks.
 	require.Error(t, s.RecordUngated(ctx, UngatedRequest{User: 404, Protocol: "messages", Model: "m", Status: 200, Reported: []byte(`{}`)}))
-	require.Error(t, s.RecordUngated(ctx, UngatedRequest{User: 1, Protocol: "chat", Model: "m", Status: 200, Reported: []byte(`{}`)}))
+	require.Error(t, s.RecordUngated(ctx, UngatedRequest{User: 1, Protocol: "embeddings", Model: "m", Status: 200, Reported: []byte(`{}`)}))
+	require.NoError(t, s.RecordUngated(ctx, UngatedRequest{User: 1, Protocol: "chat", Model: "m", Status: 200, Reported: []byte(`{}`)}))
 }
 
 func TestNativeAdmissionAppliesItsOwnGate(t *testing.T) {

@@ -1,5 +1,7 @@
 # WorkBuddy 模型发布与逻辑回滚
 
+> 这份手册写的是预付路径。发布之后，一个模型在 `ob_native_routes` 里加上一行就改成按用量后付：表里的手填价不再生效，公开价变成计费引擎的价，下面“冻结、重试、结算”和思考开关的校验都不再适用。做法和要先确认的事见[原生网关钱包计费](native-wallet-billing.md#让一个模型上这条路径)。发布这一步本身没有变，后付的模型也要先发布。
+
 本手册供审核通过、另获生产发布授权后使用。以下命令不会测试真实模型。仅更新网站文件和应用镜像不能代替模型发布。
 
 ## 发布行为
@@ -20,6 +22,8 @@
 公开目录使用 `protocol=chat/completions`。设备请求带 `OneBridge-Contract: 0.1.0-draft.4` 或 `0.1.0-draft.5`，兼容既有计费协议枚举。十个模型对应十二条工具路由，Claude Code 四条、Codex 两条、WorkBuddy 六条。Claude Code 和 Codex 的六条要在模型列入原生线路之后才对客户端列出，见[原生网关钱包计费](native-wallet-billing.md#让一个模型上这条路径)。同一模型的通知已读状态跨撤回和恢复保留。
 
 ## WorkBuddy 的 DeepSeek Pro 思考开关
+
+下面的校验只在预付路径上做。模型改成后付之后，`thinking` 和其余字段一样原样转给上游。
 
 `POST /v1/chat/completions` 仅对 `deepseek-v4-pro` 的原生 Chat 路由接受可选的顶层 `thinking`。按 [DeepSeek Chat 协议](https://api-docs.deepseek.com/guides/thinking_mode/) 传 `{"type":"enabled"}` 或 `{"type":"disabled"}`。省略时保留原行为。其他模型、旧 Responses 路由、重复键、额外属性（包括 `budget_tokens`）或未知模式均在冻结前返回 422。
 

@@ -91,10 +91,11 @@ func managedQueryAllowed(protocol, raw string) bool {
 	return raw == "" || (protocol == "messages" && raw == "beta=true")
 }
 
-// ManagedGateway serves a request that carries a device key. Claude Code and
-// Codex are handed to the native gateway, which charges the wallet after the
-// response. WorkBuddy, and Codex on a private route of its binding, are served
-// here on the prepaid path: a hold before the send, settled from the receipt.
+// ManagedGateway serves a request that carries a device key. It is handed to
+// the native gateway, which charges the wallet after the response. Two kinds of
+// request are served here on the prepaid path instead, with a hold before the
+// send that is settled from the receipt: one on a private route of its
+// binding, and one of WorkBuddy for a model not yet listed for the native path.
 //
 // Legacy OAuth transforms, protocol conversion and rejected-field retries are
 // never run on a prepaid send.
@@ -162,8 +163,14 @@ func (h *ClientBridgeHandler) ManagedGateway(c *gin.Context) {
 		bridgeNativeError(c, &clientbridge.Fault{Status: 413, Reason: "request_too_large"})
 		return
 	}
+	// The prepaid path converts a chat completion to the responses protocol.
+	// The native gateway takes it as it is.
+	spoken := protocol
+	if chat {
+		spoken = "chat"
+	}
 	var after func()
-	if native, after, err = h.native.admit(c, h.store, identity, protocol, raw, counting); native || err != nil {
+	if native, after, err = h.native.admit(c, h.store, identity, spoken, raw, counting); native || err != nil {
 		if err != nil {
 			native = false
 			bridgeNativeError(c, err)

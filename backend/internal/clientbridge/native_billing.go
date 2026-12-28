@@ -44,13 +44,18 @@ type NativeLimits struct {
 	Gate *Gate
 }
 
-// AdmitNative admits a device key request of Claude Code or Codex to the
-// native gateway, which serves every account of those two tools. A model that
-// is not listed for the path is refused: there is no other path to serve it.
+// AdmitNative admits a device key request to the native gateway, which serves
+// every account of the three tools, each on its protocol: Claude Code on
+// messages, Codex on responses, and WorkBuddy on chat, its chat completions.
 //
-// It returns nil for a request the prepaid path keeps: one of another tool, and
-// one of a binding that has a private route for the model. An account below
-// the minimum is refused.
+// A model of Claude Code or Codex that is not listed for the path is refused:
+// there is no other path to serve it. A model of WorkBuddy that is not listed
+// yet is left to the prepaid path, which served the tool before, so its models
+// move here one by one as they are listed.
+//
+// It returns nil for a request the prepaid path keeps: such a model of
+// WorkBuddy, and one of a binding that has a private route for the model. An
+// account below the minimum is refused.
 //
 // The body is checked by the gate, which refuses what the gateway cannot
 // charge for and lets the rest through.
@@ -63,7 +68,14 @@ type NativeLimits struct {
 // messages protocol an account that has never paid gets UnpaidOutput at most,
 // written into the body.
 func (s *Store) AdmitNative(ctx context.Context, d DeviceIdentity, protocol string, raw []byte, limits NativeLimits) (*NativeAdmission, error) {
-	if (d.Tool != "claude_code" || protocol != "messages") && (d.Tool != "codex_cli" || protocol != "responses") {
+	// The catalog lists the routes of WorkBuddy under the responses protocol,
+	// which its prepaid requests are converted to.
+	listed := protocol
+	switch {
+	case d.Tool == "claude_code" && protocol == "messages", d.Tool == "codex_cli" && protocol == "responses":
+	case d.Tool == "workbuddy" && protocol == "chat":
+		listed = "responses"
+	default:
 		return nil, nil
 	}
 	if limits.Gate == nil {
@@ -101,7 +113,7 @@ func (s *Store) AdmitNative(ctx context.Context, d DeviceIdentity, protocol stri
       (SELECT COALESCE(sum(o.amount_fen),0) FROM ob_topup_orders o WHERE o.user_id=$1 AND o.state IN ('credited','partially_refunded','refunded'))
       > (SELECT COALESCE(sum(f.amount_fen),0) FROM ob_refunds f JOIN ob_topup_orders o ON o.id=f.order_id WHERE o.user_id=$1 AND f.state<>'failed')
       FROM ob_device_bindings b LEFT JOIN ob_wallets w ON w.user_id=b.user_id WHERE b.id=$5 AND b.user_id=$1`,
-		d.User, out.Model, protocol, d.Tool, d.ID).Scan(&private, &group, &out.Ungated, &paid, &grant, &key, &out.Paying)
+		d.User, out.Model, listed, d.Tool, d.ID).Scan(&private, &group, &out.Ungated, &paid, &grant, &key, &out.Paying)
 	if errors.Is(e, sql.ErrNoRows) {
 		return nil, fault(403, "invalid_device_key")
 	}
@@ -111,8 +123,12 @@ func (s *Store) AdmitNative(ctx context.Context, d DeviceIdentity, protocol stri
 	if private {
 		return nil, nil
 	}
-	// A model without a usable route here would have nowhere else to go.
 	if !group.Valid {
+		// The prepaid path serves a model of WorkBuddy until it is listed here.
+		if d.Tool == "workbuddy" {
+			return nil, nil
+		}
+		// A model of the other two tools would have nowhere else to go.
 		return nil, fault(503, "route_unavailable")
 	}
 	out.GroupID = group.Int64
@@ -159,9 +175,18 @@ func (s *Store) AdmitNative(ctx context.Context, d DeviceIdentity, protocol stri
 			return nil, e
 		}
 	}
-	// Responses are left as they are: Codex ends its turn with an error when a
-	// reply stops at the limit, and a request without one is estimated at the
-	// most the model may produce, which the cheaper models there can afford.
+	// A chat completion is stored when the request asks for it. The field is
+	// written only where the client sent it: a supplier that does not know the
+	// field need not be sent one.
+	if _, asked := obj["store"]; asked && protocol == "chat" {
+		if out.Body, e = sjson.SetBytes(out.Body, "store", false); e != nil {
+			return nil, e
+		}
+	}
+	// Responses and chat completions are left as they are: Codex ends its turn
+	// with an error when a reply stops at the limit, and a request without one
+	// is estimated at the most the model may produce, which the cheaper models
+	// there can afford.
 	if !out.Paying && protocol == "messages" && !limits.Counting {
 		if out.Body, e = limitOutput(out.Body, thinking, limits.UnpaidOutput); e != nil {
 			return nil, e

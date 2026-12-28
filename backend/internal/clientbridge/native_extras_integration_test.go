@@ -57,7 +57,7 @@ func TestRecordExtras(t *testing.T) {
 	// An account without a wallet, a protocol the path does not speak and a
 	// count below zero are refused.
 	require.Error(t, s.RecordExtras(ctx, NativeExtras{User: 404, Protocol: "messages", Model: "m", Searches: 1, Reported: []byte(`{}`)}))
-	require.Error(t, s.RecordExtras(ctx, NativeExtras{User: 1, Protocol: "chat", Model: "m", Searches: 1, Reported: []byte(`{}`)}))
+	require.Error(t, s.RecordExtras(ctx, NativeExtras{User: 1, Protocol: "embeddings", Model: "m", Searches: 1, Reported: []byte(`{}`)}))
 	require.Error(t, s.RecordExtras(ctx, NativeExtras{User: 1, Protocol: "messages", Model: "m", Searches: -1, Reported: []byte(`{}`)}))
 }
 

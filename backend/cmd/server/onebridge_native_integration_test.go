@@ -43,8 +43,13 @@ const (
 	nativeOutputPrice = 0.00001
 	nativeClaudeRate  = 2.5
 	nativeOpenAIRate  = 0.5
+	nativeChatRate    = 1.5
 	nativeClaudeModel = "claude-sonnet-4-5"
 	nativeOpenAIModel = "gpt-5.1"
+	// Served by a supplier that speaks chat completions and nothing else.
+	nativeChatModel = "native-fixture-chat"
+	// Published for WorkBuddy and not listed for the native path.
+	nativePrepaidChatModel = "native-fixture-prepaid-chat"
 	// Routed in the catalog, but no channel prices it.
 	nativeUnpricedModel = "native-fixture-unpriced"
 	// A field the configuration of this server keeps out, beside the defaults.
@@ -52,7 +57,7 @@ const (
 	walletUnits = 100_000_000 // per CNY
 )
 
-// supplierStub answers the two supplier APIs with the usage the test sets.
+// supplierStub answers the supplier APIs with the usage the test sets.
 type supplierStub struct {
 	mu       sync.Mutex
 	input    int
@@ -204,6 +209,29 @@ func (s *supplierStub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = io.WriteString(w, completed)
+	case strings.HasSuffix(r.URL.Path, "/chat/completions"):
+		usage := fmt.Sprintf(`{"prompt_tokens":%d,"completion_tokens":%d,"total_tokens":%d}`, input, output, input+output)
+		if !req.Stream {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = fmt.Fprintf(w, `{"id":"chatcmpl-%s","object":"chat.completion","created":1,"model":%q,"choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],"usage":%s}`,
+				id, req.Model, usage)
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		chunks := []string{
+			fmt.Sprintf(`{"id":"chatcmpl-%s","object":"chat.completion.chunk","created":1,"model":%q,"choices":[{"index":0,"delta":{"role":"assistant","content":"ok"},"finish_reason":null}]}`, id, req.Model),
+			fmt.Sprintf(`{"id":"chatcmpl-%s","object":"chat.completion.chunk","created":1,"model":%q,"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}`, id, req.Model),
+		}
+		// A supplier states the usage of a stream only when the request asks.
+		if gjson.GetBytes(body, "stream_options.include_usage").Bool() {
+			chunks = append(chunks, fmt.Sprintf(`{"id":"chatcmpl-%s","object":"chat.completion.chunk","created":1,"model":%q,"choices":[],"usage":%s}`, id, req.Model, usage))
+		}
+		for _, chunk := range append(chunks, "[DONE]") {
+			_, _ = fmt.Fprintf(w, "data: %s\n\n", chunk)
+			if f, ok := w.(http.Flusher); ok {
+				f.Flush()
+			}
+		}
 	default:
 		http.NotFound(w, r)
 	}
@@ -361,19 +389,26 @@ func startNativeWorld(t *testing.T) *nativeWorld {
 	// them like any configuration it finds at boot.
 	credentials := fmt.Sprintf(`{"api_key":"supplier-fixture","base_url":%q}`, upstream.URL)
 	w.exec(`INSERT INTO groups(id,name,platform,rate_multiplier,status,subscription_type) VALUES
- (9001,'native-claude','anthropic',$1,'active','standard'),(9002,'native-openai','openai',$2,'active','standard')`, nativeClaudeRate, nativeOpenAIRate)
+ (9001,'native-claude','anthropic',$1,'active','standard'),(9002,'native-openai','openai',$2,'active','standard'),(9003,'native-chat','openai',$3,'active','standard')`,
+		nativeClaudeRate, nativeOpenAIRate, nativeChatRate)
 	w.exec(`INSERT INTO accounts(id,name,platform,type,credentials,status,schedulable,concurrency) VALUES
- (9101,'claude-supplier','anthropic','apikey',$1::jsonb,'active',true,20),(9102,'openai-supplier','openai','apikey',$1::jsonb,'active',true,20)`, credentials)
-	w.exec(`INSERT INTO account_groups(account_id,group_id,priority) VALUES (9101,9001,1),(9102,9002,1)`)
+ (9101,'claude-supplier','anthropic','apikey',$1::jsonb,'active',true,20),(9102,'openai-supplier','openai','apikey',$1::jsonb,'active',true,20),
+ (9103,'chat-supplier','openai','apikey',$1::jsonb,'active',true,20)`, credentials)
+	// The third supplier is one that has no responses API. The gateway sends
+	// it a chat completion as it came.
+	w.exec(`UPDATE accounts SET extra='{"openai_responses_mode":"force_chat_completions"}' WHERE id=9103`)
+	w.exec(`INSERT INTO account_groups(account_id,group_id,priority) VALUES (9101,9001,1),(9102,9002,1),(9103,9003,1)`)
 	w.exec(`INSERT INTO channels(id,name,status) VALUES (9201,'native-fixture','active')`)
-	w.exec(`INSERT INTO channel_groups(channel_id,group_id) VALUES (9201,9001),(9201,9002)`)
+	w.exec(`INSERT INTO channel_groups(channel_id,group_id) VALUES (9201,9001),(9201,9002),(9201,9003)`)
 	w.exec(`INSERT INTO channel_model_pricing(channel_id,platform,models,billing_mode,input_price,output_price,cache_write_price,cache_read_price) VALUES
  (9201,'anthropic',$1::jsonb,'token',$3,$4,$3,$3),(9201,'openai',$2::jsonb,'token',$3,$4,$3,$3)`,
-		`["`+nativeClaudeModel+`"]`, `["`+nativeOpenAIModel+`"]`, nativeInputPrice, nativeOutputPrice)
+		`["`+nativeClaudeModel+`"]`, `["`+nativeOpenAIModel+`","`+nativeChatModel+`"]`, nativeInputPrice, nativeOutputPrice)
 	w.exec(`INSERT INTO public_pricing_catalog(model_id,protocol,tools,input_price_cny,cache_read_price_cny,output_price_cny,is_public,pricing_version) VALUES
- ($1,'messages','{claude_code}',1,1,1,true,1),($2,'responses','{codex_cli}',1,1,1,true,1),($3,'messages','{claude_code}',1,1,1,true,1)`,
-		nativeClaudeModel, nativeOpenAIModel, nativeUnpricedModel)
-	w.exec(`INSERT INTO ob_native_routes(model_id,group_id) VALUES ($1,9001),($2,9002),($3,9001)`, nativeClaudeModel, nativeOpenAIModel, nativeUnpricedModel)
+ ($1,'messages','{claude_code}',1,1,1,true,1),($2,'responses','{codex_cli,workbuddy}',1,1,1,true,1),($3,'messages','{claude_code}',1,1,1,true,1),
+ ($4,'chat/completions','{workbuddy}',1,1,1,true,1),($5,'chat/completions','{workbuddy}',1,1,1,true,1)`,
+		nativeClaudeModel, nativeOpenAIModel, nativeUnpricedModel, nativeChatModel, nativePrepaidChatModel)
+	w.exec(`INSERT INTO ob_native_routes(model_id,group_id) VALUES ($1,9001),($2,9002),($3,9001),($4,9003)`,
+		nativeClaudeModel, nativeOpenAIModel, nativeUnpricedModel, nativeChatModel)
 	w.exec(`INSERT INTO ob_payment_channels(method,issuer,merchant_ref,provider_instance_id,enabled) VALUES ('alipay_qr','issuer','merchant',1,true)`)
 	w.exec(`INSERT INTO ob_products(id,amount_fen,paid_units,enabled) VALUES ('fixture',1000,1000000000,true)`)
 
@@ -420,6 +455,8 @@ onebridge:
     responses:
       only: ["service_tier=auto", "service_tier=default"]
       refuse_tools: [web_search, image_generation, code_interpreter]
+    chat:
+      refuse: [web_search_options]
 `, pgHost, pgPort.Int(), rdHost, rdPort.Int(), dir, fallback, refuse)
 	path := filepath.Join(dir, "config.yaml")
 	require.NoError(t, os.WriteFile(path, []byte(settings), 0o600))
@@ -706,7 +743,98 @@ func TestOneBridgeNativeGateway(t *testing.T) {
 		require.EqualValues(t, 9002, w.scalar(`SELECT group_id FROM usage_logs WHERE user_id=$1`, user))
 	})
 
-	t.Run("a console key serves both protocols from one identity", func(t *testing.T) {
+	t.Run("workbuddy is served on chat completions and charged from the usage", func(t *testing.T) {
+		user, device := w.account("workbuddy", 0, 5*walletUnits)
+		w.supplier.usage(1000, 500)
+		before := len(w.supplier.seen())
+		chat := func(model string, stream bool, rest string) string {
+			return fmt.Sprintf(`{"model":%q,"stream":%t,"messages":[{"role":"user","content":"hi"}]%s}`, model, stream, rest)
+		}
+
+		// The supplier of this model speaks chat completions, and the request
+		// goes to it as it came, except that it is not stored there.
+		reply := w.send("/v1/chat/completions", device, chat(nativeChatModel, false, `,"max_tokens":1024,"store":true`))
+		require.Equal(t, http.StatusOK, reply.Status, reply.Body)
+		require.Equal(t, "ok", gjson.Get(reply.Body, "choices.0.message.content").String())
+		require.EqualValues(t, 1000, gjson.Get(reply.Body, "usage.prompt_tokens").Int())
+		want := unitsFor(1000, 500, nativeChatRate)
+		require.EqualValues(t, 1_050_000, want)
+		require.Equal(t, want, w.charges(user, 1))
+		seen := w.supplier.seen()
+		require.Len(t, seen, before+1)
+		require.Equal(t, "/v1/chat/completions", seen[before].Path)
+		require.Equal(t, "Bearer supplier-fixture", seen[before].Auth)
+		require.NotContains(t, string(seen[before].Body), device.Key)
+		require.EqualValues(t, 1024, gjson.GetBytes(seen[before].Body, "max_tokens").Int())
+		require.Equal(t, "false", gjson.GetBytes(seen[before].Body, "store").Raw)
+
+		// A supplier states the usage of a stream only when it is asked to.
+		// WorkBuddy did not ask. The gateway does, and charges the same.
+		reply = w.send("/v1/chat/completions", device, chat(nativeChatModel, true, ``))
+		require.Equal(t, http.StatusOK, reply.Status, reply.Body)
+		require.Contains(t, reply.Body, `"content":"ok"`)
+		require.Contains(t, reply.Body, "data: [DONE]")
+		// The usage reaches the client with the rest of the stream.
+		require.Contains(t, reply.Body, `"usage":{"prompt_tokens":1000`)
+		require.Equal(t, 2*want, w.charges(user, 2))
+		seen = w.supplier.seen()
+		streamed := seen[len(seen)-1].Body
+		require.True(t, gjson.GetBytes(streamed, "stream_options.include_usage").Bool(), string(streamed))
+		// Nothing else was written into a request that named no limit and
+		// did not ask to be stored.
+		require.False(t, gjson.GetBytes(streamed, "store").Exists())
+		require.False(t, gjson.GetBytes(streamed, "max_tokens").Exists())
+		require.False(t, gjson.GetBytes(streamed, "max_completion_tokens").Exists())
+
+		// The usage is recorded under the binding's key, on the group of the
+		// model, and the reports list it under the tool.
+		require.EqualValues(t, 2, w.scalar(`SELECT count(*) FROM usage_logs WHERE user_id=$1 AND group_id=9003 AND account_id=9103
+ AND inbound_endpoint='/v1/chat/completions' AND input_tokens=1000 AND output_tokens=500`, user))
+		require.EqualValues(t, 2, w.scalar(`SELECT count(*) FROM ob_native_usage WHERE user_id=$1 AND tool='workbuddy' AND model=$2
+ AND input_tokens=1000 AND output_tokens=500 AND charged_units=$3`, user, nativeChatModel, want))
+
+		// A model offered to Codex as well comes from a supplier that speaks
+		// the responses protocol. The gateway converts the request and the
+		// answer, and the charge is that of the model's own group.
+		w.supplier.usage(4000, 200)
+		reply = w.send("/v1/chat/completions", device, chat(nativeOpenAIModel, false, `,"max_completion_tokens":2048`))
+		require.Equal(t, http.StatusOK, reply.Status, reply.Body)
+		require.Equal(t, "chat.completion", gjson.Get(reply.Body, "object").String(), reply.Body)
+		require.Equal(t, "ok", gjson.Get(reply.Body, "choices.0.message.content").String(), reply.Body)
+		require.EqualValues(t, 4000, gjson.Get(reply.Body, "usage.prompt_tokens").Int(), reply.Body)
+		require.Equal(t, 2*want+unitsFor(4000, 200, nativeOpenAIRate), w.charges(user, 3))
+		seen = w.supplier.seen()
+		converted := seen[len(seen)-1]
+		require.Equal(t, "/v1/responses", converted.Path)
+		require.Equal(t, "false", gjson.GetBytes(converted.Body, "store").Raw)
+		require.EqualValues(t, 2048, gjson.GetBytes(converted.Body, "max_output_tokens").Int())
+		require.EqualValues(t, 3, w.scalar(`SELECT count(*) FROM ob_native_usage WHERE user_id=$1 AND tool='workbuddy'`, user))
+		require.EqualValues(t, 1, w.scalar(`SELECT count(*) FROM ob_native_usage WHERE user_id=$1 AND model=$2 AND input_tokens=4000`, user, nativeOpenAIModel))
+
+		// What the lists of the chat protocol keep out does not reach a
+		// supplier, and nothing was held for any of this.
+		reached := len(w.supplier.seen())
+		reply = w.send("/v1/chat/completions", device, chat(nativeChatModel, false, `,"web_search_options":{}`))
+		require.Equal(t, http.StatusUnprocessableEntity, reply.Status, reply.Body)
+		require.Equal(t, "unsupported_feature", reply.reason())
+		require.Len(t, w.supplier.seen(), reached)
+		require.Zero(t, w.scalar(`SELECT count(*) FROM ob_reservations WHERE user_id=$1`, user))
+		require.Equal(t, 2*want+unitsFor(4000, 200, nativeOpenAIRate), w.charges(user, 3))
+	})
+
+	t.Run("a workbuddy model that is not listed is left to the prepaid path", func(t *testing.T) {
+		user, device := w.account("workbuddy", 0, 5*walletUnits)
+		before := len(w.supplier.seen())
+		// The prepaid path has no tariff for this model and says so. The
+		// native gateway was not asked.
+		reply := w.send("/v1/chat/completions", device, fmt.Sprintf(`{"model":%q,"messages":[{"role":"user","content":"hi"}]}`, nativePrepaidChatModel))
+		require.Equal(t, http.StatusServiceUnavailable, reply.Status, reply.Body)
+		require.Len(t, w.supplier.seen(), before)
+		require.Zero(t, w.scalar(`SELECT count(*) FROM usage_logs WHERE user_id=$1`, user))
+		require.Zero(t, w.scalar(`SELECT count(*) FROM ob_wallet_entries WHERE user_id=$1 AND kind='usage'`, user))
+	})
+
+	t.Run("a console key serves every protocol from one identity", func(t *testing.T) {
 		user, _ := w.account("claude_code", 0, 5*walletUnits)
 		device, created, err := w.store.IssueAPIKey(context.Background(), user, uuid.NewString(), "Development")
 		require.NoError(t, err)
@@ -716,10 +844,17 @@ func TestOneBridgeNativeGateway(t *testing.T) {
 		require.Equal(t, http.StatusOK, reply.Status, reply.Body)
 		reply = w.send("/v1/responses", device, fmt.Sprintf(`{"model":%q,"input":"hi"}`, nativeOpenAIModel))
 		require.Equal(t, http.StatusOK, reply.Status, reply.Body)
+		reply = w.send("/v1/chat/completions", device, fmt.Sprintf(`{"model":%q,"messages":[{"role":"user","content":"hi"}]}`, nativeChatModel))
+		require.Equal(t, http.StatusOK, reply.Status, reply.Body)
 
-		require.Equal(t, unitsFor(1000, 500, nativeClaudeRate)+unitsFor(1000, 500, nativeOpenAIRate), w.charges(user, 2))
+		require.Equal(t, unitsFor(1000, 500, nativeClaudeRate)+unitsFor(1000, 500, nativeOpenAIRate)+unitsFor(1000, 500, nativeChatRate), w.charges(user, 3))
 		require.EqualValues(t, 1, w.scalar(`SELECT count(DISTINCT api_key_id) FROM usage_logs WHERE user_id=$1`, user))
-		require.EqualValues(t, 2, w.scalar(`SELECT count(DISTINCT group_id) FROM usage_logs WHERE user_id=$1`, user))
+		require.EqualValues(t, 3, w.scalar(`SELECT count(DISTINCT group_id) FROM usage_logs WHERE user_id=$1`, user))
+		// The key is tied to no tool, so the reports list each request under
+		// the tool that speaks its protocol.
+		for _, tool := range []string{"claude_code", "codex_cli", "workbuddy"} {
+			require.EqualValues(t, 1, w.scalar(`SELECT count(*) FROM ob_native_usage WHERE user_id=$1 AND tool=$2`, user, tool), tool)
+		}
 		var name, status string
 		require.NoError(t, w.db.QueryRow(`SELECT k.name,k.status FROM api_keys k JOIN ob_device_bindings b ON b.api_key_id=k.id WHERE b.id=$1`, device.ID).Scan(&name, &status))
 		require.Equal(t, "OneBridge universal", name)
