@@ -54,12 +54,17 @@ type PricePeriod struct {
 	Factor string `json:"price_factor"`
 }
 
-// NativeRoutes maps each model listed for the native path to its retail group.
+// NativeRoutes maps each model the native path serves to user to the group it
+// is served from: an exclusive group the account was granted, where one is
+// listed for the model, and the retail group otherwise. User zero is nobody in
+// particular and gets the retail groups, which is what the public catalog
+// states.
+//
 // A route to a group that admission would turn down is left out, so a reader
-// sees the routes a request can take.
-func (s *Store) NativeRoutes(ctx context.Context) (map[string]int64, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT n.model_id,n.group_id FROM ob_native_routes n JOIN groups g ON g.id=n.group_id
- WHERE g.status='active' AND g.deleted_at IS NULL AND g.subscription_type='standard'`)
+// sees the routes a request can take, and the group is the one admission picks.
+func (s *Store) NativeRoutes(ctx context.Context, user int64) (map[string]int64, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT ON (r.model_id) r.model_id,r.group_id FROM (`+nativeGroups+`) r JOIN groups g ON g.id=r.group_id
+ WHERE `+nativeGroupUsable+` ORDER BY r.model_id,r.own DESC,r.group_id`, user)
 	if err != nil {
 		return nil, err
 	}

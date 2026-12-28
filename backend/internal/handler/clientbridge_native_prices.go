@@ -21,8 +21,8 @@ func nativeOnly(tool string) bool {
 	return tool == "claude_code" || tool == "codex_cli"
 }
 
-// nativeOffer is a model the native path serves: its retail group and what it
-// costs there.
+// nativeOffer is a model the native path serves: the group it is served from
+// and what it costs there.
 type nativeOffer struct {
 	group *service.Group
 	bands []clientbridge.PriceBand
@@ -35,14 +35,19 @@ type nativeOffer struct {
 // a request, so what is listed is what is served. The log says why a listed
 // model has no offer.
 //
+// The offer is the one made to user: on an exclusive group the account was
+// granted for the model, where there is one, and on the retail group
+// otherwise. User zero is nobody in particular and gets what every account
+// does.
+//
 // Not reaching a group is not the same as its model having no price. The read
 // fails then, and a client keeps what it has.
-func (h *ClientBridgeHandler) served(ctx context.Context, models []string) (map[string]*nativeOffer, error) {
+func (h *ClientBridgeHandler) served(ctx context.Context, user int64, models []string) (map[string]*nativeOffer, error) {
 	out := map[string]*nativeOffer{}
 	if h.native == nil || len(models) == 0 {
 		return out, nil
 	}
-	routes, err := h.store.NativeRoutes(ctx)
+	routes, err := h.store.NativeRoutes(ctx, user)
 	if err != nil {
 		return nil, err
 	}
@@ -93,7 +98,10 @@ func (h *ClientBridgeHandler) publicCatalog(ctx context.Context) (clientbridge.C
 	for _, item := range page.Items {
 		models = append(models, item.Model)
 	}
-	served, err := h.served(ctx, models)
+	// The catalog is read without signing in. It states the prices of the
+	// retail groups, which are what an account pays unless it was granted a
+	// group of its own.
+	served, err := h.served(ctx, 0, models)
 	if err != nil {
 		return page, err
 	}
@@ -122,12 +130,15 @@ func (h *ClientBridgeHandler) publicCatalog(ctx context.Context) (clientbridge.C
 // or Codex to any other model is left out, and so is one of WorkBuddy to a
 // model that is listed for the path and cannot be priced there. What is left
 // are the routes of WorkBuddy that the prepaid path serves, with their prices.
-func (h *ClientBridgeHandler) offered(ctx context.Context, routes []clientbridge.Route) ([]clientbridge.Route, error) {
+//
+// The routes are those of user, who is also served the models of the exclusive
+// groups the account was granted. User zero is nobody in particular.
+func (h *ClientBridgeHandler) offered(ctx context.Context, user int64, routes []clientbridge.Route) ([]clientbridge.Route, error) {
 	models := make([]string, 0, len(routes))
 	for _, route := range routes {
 		models = append(models, route.Model)
 	}
-	served, err := h.served(ctx, models)
+	served, err := h.served(ctx, user, models)
 	if err != nil {
 		return nil, err
 	}
@@ -157,11 +168,11 @@ func (o nativeOffer) state(item *clientbridge.Price) {
 	item.Hours = o.hours
 }
 
-// retail is what a model costs on its retail group, as the public catalog
-// states it: at least one band, and the hours with a price factor.
+// retail is what a model costs on a group, as the public catalog states it
+// for a retail group: at least one band, and the hours with a price factor.
 func (n *nativeBilling) retail(ctx context.Context, group *service.Group, model string) ([]clientbridge.PriceBand, *clientbridge.PriceHours, error) {
 	if !service.IsGroupContextValid(group) {
-		return nil, nil, errors.New("the retail group is not usable")
+		return nil, nil, errors.New("the group is not usable")
 	}
 	schedule, rate, err := n.prices(ctx, group, model)
 	if err != nil {

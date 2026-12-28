@@ -97,9 +97,12 @@ func outputLimit(protocol string, body []byte) int {
 //
 // The native handlers find the same things in the request that key
 // authentication leaves there: an APIKey with its user and group. The key is
-// built here for one request. Its group is the retail group of the model, so
-// one device reaches every listed model, and its user carries only what the
-// gateway reads; the account's money is in the wallet, read through the context.
+// built here for one request. Its group is the one the model is served to the
+// account from, so one device reaches every listed model: the retail group, or
+// an exclusive group the account was granted. Admission has read that grant.
+// Key authentication, which checks it for the gateway's own keys, is not run
+// for a device key. The user carries only what the gateway reads; the
+// account's money is in the wallet, read through the context.
 //
 // counting marks a count_tokens request. It is admitted by the same rules and
 // then costs nothing, so no worst case is estimated for it.
@@ -150,10 +153,11 @@ func (n *nativeBilling) admit(c *gin.Context, store *clientbridge.Store, d clien
 		Group:   group,
 		User:    user,
 	}
-	// The public catalog states what this path charges. A model whose prices
-	// it cannot state is not served here, so the two cannot differ. Counting
-	// costs nothing and is refused all the same: a model is offered or it is
-	// not.
+	// The public catalog states what this path charges on a retail group, by
+	// this reading of the engine's prices. A model whose prices cannot be
+	// stated for the group of the request is not served from it, so the two
+	// cannot differ. Counting costs nothing and is refused all the same: a
+	// model is offered or it is not.
 	if _, _, err := n.retail(ctx, group, admission.Model); err != nil {
 		slog.Warn("OneBridge native price unavailable", "model", admission.Model, "error", err.Error())
 		return false, nil, &clientbridge.Fault{Status: 503, Reason: "route_unavailable"}

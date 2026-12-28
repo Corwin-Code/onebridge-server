@@ -44,6 +44,7 @@ const (
 	nativeClaudeRate  = 2.5
 	nativeOpenAIRate  = 0.5
 	nativeChatRate    = 1.5
+	nativeOwnRate     = 4
 	nativeClaudeModel = "claude-sonnet-4-5"
 	nativeOpenAIModel = "gpt-5.1"
 	// Served by a supplier that speaks chat completions and nothing else.
@@ -398,8 +399,16 @@ func startNativeWorld(t *testing.T) *nativeWorld {
 	// it a chat completion as it came.
 	w.exec(`UPDATE accounts SET extra='{"openai_responses_mode":"force_chat_completions"}' WHERE id=9103`)
 	w.exec(`INSERT INTO account_groups(account_id,group_id,priority) VALUES (9101,9001,1),(9102,9002,1),(9103,9003,1)`)
+	// An exclusive group with a supplier and a price level of its own, for the
+	// accounts it is granted to. It serves the model the first group serves
+	// everybody.
+	w.exec(`INSERT INTO groups(id,name,platform,rate_multiplier,status,subscription_type,is_exclusive) VALUES
+ (9004,'own-claude','anthropic',$1,'active','standard',true)`, nativeOwnRate)
+	w.exec(`INSERT INTO accounts(id,name,platform,type,credentials,status,schedulable,concurrency) VALUES
+ (9104,'own-supplier','anthropic','apikey',$1::jsonb,'active',true,20)`, fmt.Sprintf(`{"api_key":"own-fixture","base_url":%q}`, upstream.URL))
+	w.exec(`INSERT INTO account_groups(account_id,group_id,priority) VALUES (9104,9004,1)`)
 	w.exec(`INSERT INTO channels(id,name,status) VALUES (9201,'native-fixture','active')`)
-	w.exec(`INSERT INTO channel_groups(channel_id,group_id) VALUES (9201,9001),(9201,9002),(9201,9003)`)
+	w.exec(`INSERT INTO channel_groups(channel_id,group_id) VALUES (9201,9001),(9201,9002),(9201,9003),(9201,9004)`)
 	w.exec(`INSERT INTO channel_model_pricing(channel_id,platform,models,billing_mode,input_price,output_price,cache_write_price,cache_read_price) VALUES
  (9201,'anthropic',$1::jsonb,'token',$3,$4,$3,$3),(9201,'openai',$2::jsonb,'token',$3,$4,$3,$3)`,
 		`["`+nativeClaudeModel+`"]`, `["`+nativeOpenAIModel+`","`+nativeChatModel+`"]`, nativeInputPrice, nativeOutputPrice)
@@ -409,6 +418,7 @@ func startNativeWorld(t *testing.T) *nativeWorld {
 		nativeClaudeModel, nativeOpenAIModel, nativeUnpricedModel, nativeChatModel, nativePrepaidChatModel)
 	w.exec(`INSERT INTO ob_native_routes(model_id,group_id) VALUES ($1,9001),($2,9002),($3,9001),($4,9003)`,
 		nativeClaudeModel, nativeOpenAIModel, nativeUnpricedModel, nativeChatModel)
+	w.exec(`INSERT INTO ob_native_exclusive_routes(model_id,group_id) VALUES ($1,9004)`, nativeClaudeModel)
 	w.exec(`INSERT INTO ob_payment_channels(method,issuer,merchant_ref,provider_instance_id,enabled) VALUES ('alipay_qr','issuer','merchant',1,true)`)
 	w.exec(`INSERT INTO ob_products(id,amount_fen,paid_units,enabled) VALUES ('fixture',1000,1000000000,true)`)
 
@@ -722,6 +732,55 @@ func TestOneBridgeNativeGateway(t *testing.T) {
 		require.Equal(t, unitsFor(1000, 500, nativeClaudeRate), w.charges(user, 1))
 		// Nothing of it went through the prepaid ledger.
 		require.Zero(t, w.scalar(`SELECT count(*) FROM ob_reservations WHERE user_id=$1`, user))
+	})
+
+	t.Run("an account granted an exclusive group is served by its supplier at its price", func(t *testing.T) {
+		user, device := w.account("claude_code", 0, 5*walletUnits)
+		other, outsider := w.account("claude_code", 0, 5*walletUnits)
+		// The grant is the one an operator makes on the user page of the
+		// admin console.
+		w.exec(`INSERT INTO user_allowed_groups(user_id,group_id) VALUES ($1,9004)`, user)
+		w.supplier.usage(1000, 500)
+		served := func(user int64, n int) (group, account int64) {
+			t.Helper()
+			require.NoError(t, w.db.QueryRow(`SELECT group_id,account_id FROM usage_logs WHERE user_id=$1 ORDER BY id DESC LIMIT 1`, user).Scan(&group, &account))
+			require.EqualValues(t, n, w.scalar(`SELECT count(*) FROM usage_logs WHERE user_id=$1`, user))
+			return group, account
+		}
+
+		before := len(w.supplier.seen())
+		reply := w.send("/v1/messages", device, messages(1024, false))
+		require.Equal(t, http.StatusOK, reply.Status, reply.Body)
+		own := unitsFor(1000, 500, nativeOwnRate)
+		require.Equal(t, own, w.charges(user, 1))
+		group, account := served(user, 1)
+		require.EqualValues(t, 9004, group)
+		require.EqualValues(t, 9104, account)
+		seen := w.supplier.seen()
+		require.Len(t, seen, before+1)
+		require.Equal(t, "own-fixture", seen[before].Auth)
+
+		// Every other account is served the model from the retail group, by
+		// the supplier of that group, at the price the catalog states.
+		reply = w.send("/v1/messages", outsider, messages(1024, false))
+		require.Equal(t, http.StatusOK, reply.Status, reply.Body)
+		retail := unitsFor(1000, 500, nativeClaudeRate)
+		require.NotEqual(t, own, retail)
+		require.Equal(t, retail, w.charges(other, 1))
+		group, account = served(other, 1)
+		require.EqualValues(t, 9001, group)
+		require.EqualValues(t, 9101, account)
+		require.Equal(t, "supplier-fixture", w.supplier.seen()[before+1].Auth)
+
+		// Withdrawing the grant puts the account back on the retail group with
+		// the next request.
+		w.exec(`DELETE FROM user_allowed_groups WHERE user_id=$1 AND group_id=9004`, user)
+		reply = w.send("/v1/messages", device, messages(1024, false))
+		require.Equal(t, http.StatusOK, reply.Status, reply.Body)
+		require.Equal(t, own+retail, w.charges(user, 2))
+		group, account = served(user, 2)
+		require.EqualValues(t, 9001, group)
+		require.EqualValues(t, 9101, account)
 	})
 
 	t.Run("codex is served on the responses protocol", func(t *testing.T) {

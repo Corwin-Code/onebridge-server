@@ -1225,3 +1225,113 @@ func TestManagedGatewayNativeCatalogPrices(t *testing.T) {
 		e.groupOK = nil
 	}
 }
+
+// An account that was granted an exclusive group listed for a model is handed
+// to the gateway on that group, and its request is estimated and priced there.
+// Every other account is served from the retail group, whose prices the public
+// catalog goes on stating.
+func TestManagedGatewayNativeExclusiveGroup(t *testing.T) {
+	e := newNativeEntry(t)
+	onebridgefixture.PublishFixture(t, e.db, "fixture")
+	_, err := e.db.Exec(`INSERT INTO groups(id,platform,is_exclusive) VALUES (911,'anthropic',true);
+ INSERT INTO ob_native_exclusive_routes(model_id,group_id) VALUES ('native-claude',911),('fixture',911);
+ INSERT INTO user_allowed_groups(group_id,user_id) VALUES (911,1)`)
+	require.NoError(t, err)
+	// The group has a multiplier of its own.
+	e.h.native.group = func(_ context.Context, id int64) (*service.Group, error) {
+		group := *e.group
+		group.ID = id
+		if id == 911 {
+			group.IsExclusive, group.RateMultiplier = true, 5
+		}
+		return &group, nil
+	}
+	var estimated []int64
+	e.h.native.ceiling = func(_ context.Context, key *service.APIKey, _ service.InflightEstimateRequest) (float64, bool) {
+		estimated = append(estimated, key.Group.ID)
+		return 0, true
+	}
+	mine, theirs := e.device(1, "claude_code"), e.device(2, "claude_code")
+
+	status, _ := e.post("/v1/messages", mine.Key, nativeMessages)
+	require.Equal(t, http.StatusTeapot, status)
+	require.True(t, e.seen.native)
+	require.EqualValues(t, 911, *e.seen.key.GroupID)
+	require.Same(t, e.seen.key.Group, e.seen.group)
+	require.True(t, e.seen.group.IsExclusive)
+	require.Equal(t, 5.0, e.seen.group.RateMultiplier)
+	status, _ = e.post("/v1/messages", theirs.Key, nativeMessages)
+	require.Equal(t, http.StatusTeapot, status)
+	require.EqualValues(t, 901, *e.seen.key.GroupID)
+	require.False(t, e.seen.group.IsExclusive)
+	require.Equal(t, []int64{911, 901}, estimated)
+
+	// A model its group cannot price is not served to the account, though the
+	// retail group could: the request is the group's or nobody's.
+	prices := e.h.native.prices
+	e.h.native.prices = func(ctx context.Context, group *service.Group, model string) (*service.ContextPricingSchedule, float64, error) {
+		if group.ID == 911 {
+			return nil, 0, service.ErrModelPricingUnavailable
+		}
+		return prices(ctx, group, model)
+	}
+	status, reason := e.post("/v1/messages", mine.Key, nativeMessages)
+	require.Equal(t, http.StatusServiceUnavailable, status)
+	require.Equal(t, "service_unavailable", reason)
+	require.False(t, e.seen.reached)
+	status, _ = e.post("/v1/messages", theirs.Key, nativeMessages)
+	require.Equal(t, http.StatusTeapot, status)
+	e.h.native.prices = prices
+
+	// The public catalog is read without signing in and states what the
+	// retail group charges, whoever goes on to be served from another. The
+	// routes of an account are its own.
+	e.router.GET("/api/v1/public/models", e.h.PublicModels)
+	item := func() gjson.Result {
+		t.Helper()
+		w := httptest.NewRecorder()
+		e.router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v1/public/models", nil))
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		return gjson.Get(w.Body.String(), `data.items.#(model_id=="fixture")`)
+	}
+	var reader int64
+	e.router.GET("/profile", func(c *gin.Context) {
+		c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: reader})
+	}, e.h.Profile)
+	tools := func(user int64) []string {
+		t.Helper()
+		reader = user
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/profile", nil)
+		req.Header.Set("OneBridge-Contract", deviceContract)
+		e.router.ServeHTTP(w, req)
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		out := []string{}
+		for _, r := range gjson.Get(w.Body.String(), `data.routes.#(model=="fixture")#`).Array() {
+			require.False(t, r.Get("retail_token_bands").Exists())
+			out = append(out, r.Get("tool").String())
+		}
+		return out
+	}
+	both := []string{"claude_code", "codex_cli"}
+	_, err = e.db.Exec(`INSERT INTO ob_native_routes(model_id,group_id) VALUES ('fixture',901)`)
+	require.NoError(t, err)
+	require.Equal(t, "2.00", item().Get("input_price_cny").String())
+	require.ElementsMatch(t, both, tools(1))
+	require.ElementsMatch(t, both, tools(2))
+
+	// A model that has no retail group is served to the accounts of its
+	// exclusive groups alone. It is not in the public catalog, and only those
+	// accounts are told of its routes.
+	_, err = e.db.Exec(`DELETE FROM ob_native_routes WHERE model_id='fixture'`)
+	require.NoError(t, err)
+	require.False(t, item().Exists())
+	require.ElementsMatch(t, both, tools(1))
+	require.Empty(t, tools(2))
+	_, err = e.db.Exec(`DELETE FROM user_allowed_groups WHERE group_id=911 AND user_id=1`)
+	require.NoError(t, err)
+	require.Empty(t, tools(1))
+	status, _ = e.post("/v1/messages", mine.Key, nativeMessages)
+	require.Equal(t, http.StatusTeapot, status)
+	require.EqualValues(t, 901, *e.seen.key.GroupID)
+}

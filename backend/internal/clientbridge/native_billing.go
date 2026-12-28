@@ -44,6 +44,25 @@ type NativeLimits struct {
 	Gate *Gate
 }
 
+// nativeGroups lists the groups that serve models to account $1 on the native
+// path: the retail group of each model, and the exclusive groups listed for it
+// that the account was granted. The grant is the gateway's own, the one its
+// key authentication checks. That check is not run for a device key, so the
+// grant is read here.
+//
+// nativeGroupUsable holds for a row r of them, joined to its group g, that a
+// request can be served from. A group listed as exclusive counts only while
+// the gateway still marks it so: one that was opened to everybody is the
+// retail group's business. Where an account has both, its own group comes
+// first: own descending, then the group id, so that the choice among several
+// grants for one model is a fixed one.
+const (
+	nativeGroups = `SELECT x.model_id,x.group_id,true AS own FROM ob_native_exclusive_routes x
+          JOIN user_allowed_groups l ON l.group_id=x.group_id AND l.user_id=$1
+        UNION SELECT n.model_id,n.group_id,false FROM ob_native_routes n`
+	nativeGroupUsable = `g.status='active' AND g.deleted_at IS NULL AND g.subscription_type='standard' AND (g.is_exclusive OR NOT r.own)`
+)
+
 // AdmitNative admits a device key request to the native gateway, which serves
 // every account of the three tools, each on its protocol: Claude Code on
 // messages, Codex on responses, and WorkBuddy on chat, its chat completions.
@@ -52,6 +71,11 @@ type NativeLimits struct {
 // there is no other path to serve it. A model of WorkBuddy that is not listed
 // yet is left to the prepaid path, which served the tool before, so its models
 // move here one by one as they are listed.
+//
+// A model is served from its retail group. An account that was granted an
+// exclusive group that is listed for the model is served from that group
+// instead, at its prices, and is served a model that has no retail group at
+// all.
 //
 // It returns nil for a request the prepaid path keeps: such a model of
 // WorkBuddy, and one of a binding that has a private route for the model. An
@@ -105,9 +129,10 @@ func (s *Store) AdmitNative(ctx context.Context, d DeviceIdentity, protocol stri
 	e = s.db.QueryRowContext(ctx, `SELECT
       EXISTS(SELECT 1 FROM ob_tariff_versions t JOIN ob_effective_routes r ON r.tariff_version=t.version
         WHERE t.model=$2 AND t.protocol=$3 AND t.tool=$4 AND r.enabled AND t.effective_at<=now() AND t.rules->>'pilot_binding'=b.id::text),
-      (SELECT n.group_id FROM ob_native_routes n JOIN public_pricing_catalog c ON c.model_id=n.model_id AND c.status='published'
-        JOIN groups g ON g.id=n.group_id
-        WHERE n.model_id=$2 AND $4=ANY(c.tools) AND g.status='active' AND g.deleted_at IS NULL AND g.subscription_type='standard'),
+      (SELECT r.group_id FROM (`+nativeGroups+`) r JOIN public_pricing_catalog c ON c.model_id=r.model_id AND c.status='published'
+        JOIN groups g ON g.id=r.group_id
+        WHERE r.model_id=$2 AND $4=ANY(c.tools) AND `+nativeGroupUsable+`
+        ORDER BY r.own DESC,r.group_id LIMIT 1),
       COALESCE((SELECT a.ungated FROM ob_native_accounts a WHERE a.user_id=$1),false),
       COALESCE(w.available_paid,0),COALESCE(w.available_grant,0),b.api_key_id,
       (SELECT COALESCE(sum(o.amount_fen),0) FROM ob_topup_orders o WHERE o.user_id=$1 AND o.state IN ('credited','partially_refunded','refunded'))

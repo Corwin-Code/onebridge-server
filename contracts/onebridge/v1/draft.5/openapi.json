@@ -18,7 +18,7 @@
     "x-usage-policy": {
       "mode": "pay_after_use",
       "scope": "Claude Code、Codex 和 WorkBuddy 的设备 Key 在 /v1/messages、/v1/messages/count_tokens、/v1/responses、/v1/responses/compact 和 /v1/chat/completions 上的请求。所有账户都适用，不需要另行开通；模型须在 profile 的 routes 中对该工具列出。WorkBuddy 的线路按模型分：routes 里不带 retail_token_bands 的按本节后付，带 retail_token_bands 的仍按 x-prepaid-policy 预付。绑定了专属线路的设备也按 x-prepaid-policy 预付。",
-      "charge": "请求结束后按上游回报的实际用量扣款，单价取扣款时模型目录的现行价，含长提示词分档、缓存写入时长档和时段价。不冻结，不按 tariff_version 锁价。先扣赠额，再扣实付。",
+      "charge": "请求结束后按上游回报的实际用量扣款，单价取扣款时模型目录的现行价，含长提示词分档、缓存写入时长档和时段价。运营方为账户单独开通了某个模型的专属分组时，该模型按专属分组的现行价扣款，可以与目录不同，以逐笔扣款金额为准。不冻结，不按 tariff_version 锁价。先扣赠额，再扣实付。",
       "minimum_available_units": "100000000",
       "arrears": "一笔请求的费用超过余额时照实扣除，差额记为欠费：available_units 为 0，arrears_units 为欠费额。欠费期间新请求返回 402，充值先抵欠费。",
       "paid_account_concurrency": 10,
