@@ -2,8 +2,8 @@
   "openapi": "3.1.1",
   "info": {
     "title": "OneBridge model catalog",
-    "version": "2.0.0",
-    "description": "Published CNY prices per million tokens. A model the gateway bills after use is listed for the tools it is served to now, at the prices the billing engine charges when the catalog is read. Its four flat prices are those of the first band outside the listed hours, and its bands, cache-write durations and hours are listed beside them. Claude Code and Codex are billed after use alone: a model the gateway does not serve that way is not listed for them. WorkBuddy is billed after use for such a model as well. A model that is not billed after use is listed for WorkBuddy alone, which is prepaid for it at the prices set when the model was published, and shows those. The catalog states what every account pays unless the operator has granted it a group of its own for a model: such an account is charged the prices of that group for the model, which the catalog does not state. Operator operations require an active administrator with catalog privileges."
+    "version": "2.1.0",
+    "description": "Published CNY prices per million tokens. Every request is billed after use. A model is listed for the tools the gateway serves it to now, at the prices the billing engine charges when the catalog is read. Its four flat prices are those of the first band outside the listed hours, and its bands, cache-write durations and hours are listed beside them. A model the gateway does not serve is not listed, for any tool, and a request for it is refused. The catalog states what every account pays unless the operator has granted it a group of its own for a model: such an account is charged the prices of that group for the model, which the catalog does not state. The prices and routes an operator enters when publishing a model are the operator's record of it: they are not what a request is charged, and they do not route it. Operator operations require an active administrator with catalog privileges."
   },
   "security": [
     {
@@ -552,57 +552,6 @@
           }
         }
       }
-    },
-    "/api/admin/models/workbuddy": {
-      "post": {
-        "operationId": "publishWorkBuddySelection",
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "additionalProperties": false,
-                  "required": [
-                    "code",
-                    "message",
-                    "data"
-                  ],
-                  "properties": {
-                    "code": {
-                      "const": 0
-                    },
-                    "message": {
-                      "type": "string"
-                    },
-                    "data": {
-                      "$ref": "#/components/schemas/Revision"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Revision or identity conflict"
-          },
-          "422": {
-            "description": "Invalid price, selection or route"
-          }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/WorkBuddyPublication"
-              }
-            }
-          }
-        },
-        "description": "Publish the WorkBuddy selection with explicitly chosen Chat Completions groups, or withdraw it at the returned revision. Changes are atomic."
-      }
     }
   },
   "components": {
@@ -668,7 +617,8 @@
             "description": "The cache write price for the shortest lifetime: five minutes on a Messages model, thirty minutes on a Responses model."
           },
           "protocol": {
-            "type": "string"
+            "type": "string",
+            "description": "How the tools reach the model: chat/completions for a model offered to WorkBuddy alone, messages for Claude Code, responses for Codex, and \"messages / responses\" for a model offered to Claude Code and another tool."
           },
           "cache_write_price_cny_by_ttl": {
             "$ref": "#/components/schemas/CacheWritePrices"
@@ -762,7 +712,8 @@
               }
             }
           }
-        }
+        },
+        "description": "The operator's record of where a model is bought and at what cost. It does not route requests: the gateway serves a model from the group the native path lists for it."
       },
       "ManagedModel": {
         "type": "object",
@@ -982,7 +933,8 @@
               "$ref": "#/components/schemas/ModelRoute"
             }
           }
-        }
+        },
+        "description": "The prices here are the operator's record, with two decimals. What an account pays is in PublicModel, taken from the billing engine."
       },
       "ModelCreate": {
         "allOf": [
@@ -1037,54 +989,6 @@
             "minItems": 1
           }
         }
-      },
-      "WorkBuddyPublication": {
-        "oneOf": [
-          {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "action",
-              "expected_version",
-              "gemini_group_id",
-              "deepseek_group_id"
-            ],
-            "properties": {
-              "action": {
-                "const": "publish"
-              },
-              "expected_version": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "gemini_group_id": {
-                "type": "integer",
-                "minimum": 1
-              },
-              "deepseek_group_id": {
-                "type": "integer",
-                "minimum": 1
-              }
-            }
-          },
-          {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "action",
-              "expected_version"
-            ],
-            "properties": {
-              "action": {
-                "const": "withdraw"
-              },
-              "expected_version": {
-                "type": "integer",
-                "minimum": 0
-              }
-            }
-          }
-        ]
       },
       "RetailPrice": {
         "type": "string",

@@ -5,208 +5,108 @@ package handler
 import (
 	"bytes"
 	"context"
-	"encoding/json"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"github.com/Wei-Shaw/sub2api/internal/clientbridge"
-	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/Wei-Shaw/sub2api/internal/testutil/onebridgefixture"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
+	"github.com/tidwall/gjson"
 )
 
-type nativeRoundTrip struct {
-	service.HTTPUpstream
-	send func(*http.Request) (*http.Response, error)
-}
-
-func (s nativeRoundTrip) Do(req *http.Request, _ string, _ int64, _ int) (*http.Response, error) {
-	return s.send(req)
-}
-func TestManagedGatewayFinalSend(t *testing.T) {
-	t.Run("tool-scoped", func(t *testing.T) { exerciseManagedGateway(t, false) })
-	t.Run("general", func(t *testing.T) { exerciseManagedGateway(t, true) })
-}
-
-func exerciseManagedGateway(t *testing.T, general bool) {
+// A request that carries a device key is handed to the native gateway or ends
+// here, with an error in the shape of its protocol. Nothing else serves it, so
+// a handler without that gateway refuses every request it would have admitted.
+func TestManagedGatewayRefusals(t *testing.T) {
 	db := onebridgefixture.Database(t)
 	ctx := context.Background()
-	store, e := clientbridge.New(db, "https://gateway.invalid", bytes.Repeat([]byte{1}, 32))
-	if e != nil {
-		t.Fatal(e)
+	store, err := clientbridge.New(db, "https://gateway.invalid", bytes.Repeat([]byte{1}, 32))
+	require.NoError(t, err)
+	h := &ClientBridgeHandler{store: store, maxBody: 512}
+	r := gin.New()
+	reached := 0
+	next := func(c *gin.Context) { reached++; c.Status(http.StatusTeapot) }
+	paths := map[string]string{"claude_code": "/v1/messages", "codex_cli": "/v1/responses", "workbuddy": "/v1/chat/completions"}
+	for _, path := range []string{"/v1/messages", "/v1/messages/count_tokens", "/v1/responses", "/v1/responses/compact", "/v1/chat/completions"} {
+		r.POST(path, h.ManagedGateway, next)
 	}
-	_, e = db.Exec(`INSERT INTO ob_wallets(user_id) VALUES(1),(2),(3);
- INSERT INTO ob_wallet_entries(user_id,operation_id,kind,available_grant_delta) VALUES(1,'fixture','trial',300000000),(2,'fixture','trial',300000000),(3,'fixture','trial',300000000);
- INSERT INTO ob_tariff_versions SELECT 'live-'||version,group_id,tool,protocol,'native',purchase_unit,source_quote,exchange_rate,multiplier,
- '[{"max_context_tokens_inclusive":null,"input_units_per_million":"1000000","output_units_per_million":"2000000","cache_read_units_per_million":"100000"}]',
- '{"maximum_output_tokens":16384,"minimum_tool_output_tokens":2048,"supports_2048":true,"verified_origin":"https://supplier.invalid","verified_account_id":9,"input_overhead_tokens":100,"input_tokens_per_wire_byte":2,"max_input_tokens":100000,"cache_disabled":true}',now()
- FROM ob_tariff_versions;
- INSERT INTO ob_tariff_versions SELECT 'live-w1',group_id,'workbuddy','responses',model,purchase_unit,source_quote,exchange_rate,multiplier,retail_bands,rules,effective_at FROM ob_tariff_versions WHERE version='live-c1';
- INSERT INTO ob_routes(tariff_version,enabled,trial_available) VALUES('live-v1',true,true),('live-c1',true,true),('live-w1',true,true)`)
-	if e != nil {
-		t.Fatal(e)
+	r.GET("/v1/responses", h.ManagedGateway, next)
+	call := func(method, target, body string, headers ...string) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(method, target, strings.NewReader(body))
+		for i := 0; i < len(headers); i += 2 {
+			req.Header.Add(headers[i], headers[i+1])
+		}
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		return w
 	}
-	onebridgefixture.PublishFixture(t, db, "native")
+	const body = `{"model":"any","messages":[{"role":"user","content":"hi"}],"input":"hi","max_tokens":8}`
+	refused := func(w *httptest.ResponseRecorder, target string, status int, reason string) {
+		t.Helper()
+		require.Equal(t, status, w.Code, "%s %s", target, w.Body.String())
+		got := gjson.Parse(w.Body.String())
+		require.Equal(t, reason, got.Get("error.reason").String(), target)
+		if strings.HasPrefix(target, "/v1/messages") {
+			require.Equal(t, "error", got.Get("type").String(), target)
+			require.False(t, got.Get("error.code").Exists(), target)
+			return
+		}
+		require.False(t, got.Get("type").Exists(), target)
+		require.Equal(t, reason, got.Get("error.code").String(), target)
+	}
+
+	// A key that is not a device key is somebody else's to answer.
+	require.Equal(t, http.StatusTeapot, call("POST", "/v1/messages", body, "x-api-key", "sk-other").Code)
+	require.Equal(t, 1, reached)
+
 	for i, tool := range []string{"claude_code", "codex_cli", "workbuddy"} {
-		t.Run(tool, func(t *testing.T) {
-			user := int64(i + 1)
-			var d clientbridge.BoundDevice
-			var err error
-			if general {
-				d, _, err = store.IssueAPIKey(ctx, user, uuid.NewString(), "Development")
-			} else {
-				d, _, err = store.Bind(ctx, user, uuid.NewString(), clientbridge.DeviceBind{Installation: uuid.NewString(), Tool: tool})
+		user := int64(i + 1)
+		d, _, err := store.Bind(ctx, user, uuid.NewString(), clientbridge.DeviceBind{Installation: uuid.NewString(), Tool: tool})
+		require.NoError(t, err)
+		auth := []string{"Authorization", "Bearer " + d.Key}
+		for other, target := range paths {
+			if other == tool {
+				refused(call("POST", target, body, auth...), target, 503, "service_unavailable")
+				continue
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			calls := 0
-			missing := false
-			var supplierRequest string
-			h := &ClientBridgeHandler{store: store, maxBody: 1 << 20, selectAccount: func(context.Context, *int64, string, string) (*service.AccountSelectionResult, error) {
-				return &service.AccountSelectionResult{Account: &service.Account{ID: 9, Type: service.AccountTypeAPIKey, Credentials: map[string]any{"base_url": "https://supplier.invalid", "api_key": "supplier-test"}}, Acquired: true}, nil
-			}}
-			if tool != "workbuddy" {
-				// Claude Code and Codex are the native gateway's. A tariff
-				// published for either holds no budget, so without that
-				// gateway nothing is held, sent or charged.
-				path, payload, want := "/v1/messages", `{"model":"native","messages":[{"role":"user","content":"hi"}],"max_tokens":12000}`, http.StatusUnprocessableEntity
-				if tool == "codex_cli" {
-					path, payload, want = "/v1/responses", `{"model":"native","input":"hi","max_output_tokens":12000}`, http.StatusServiceUnavailable
-				}
-				h.http = nativeRoundTrip{send: func(*http.Request) (*http.Response, error) {
-					t.Fatal("a request reached the supplier")
-					return nil, nil
-				}}
-				r := gin.New()
-				r.POST(path, h.ManagedGateway, func(c *gin.Context) { c.Status(418) })
-				if tool == "codex_cli" {
-					w := httptest.NewRecorder()
-					req := httptest.NewRequest("POST", path, strings.NewReader(payload))
-					req.Header.Set("x-api-key", d.Key)
-					r.ServeHTTP(w, req)
-					var body struct {
-						Type  string
-						Error struct{ Code string }
-					}
-					if w.Code != http.StatusUnauthorized || json.Unmarshal(w.Body.Bytes(), &body) != nil || body.Type != "" || body.Error.Code != "invalid_device_key" {
-						t.Fatalf("unexpected Responses authentication response: %d %s", w.Code, w.Body.String())
-					}
-				}
-				w := httptest.NewRecorder()
-				req := httptest.NewRequest("POST", path, strings.NewReader(payload))
-				req.Header.Set("authorization", "Bearer "+d.Key)
-				req.Header.Set("anthropic-version", "2023-06-01")
-				r.ServeHTTP(w, req)
-				if w.Code != want {
-					t.Fatalf("%d %s", w.Code, w.Body.String())
-				}
-				summary, err := store.Summary(ctx, user)
-				if err != nil || len(summary.Recent) != 0 || summary.Held != "0" {
-					t.Fatal(summary, err)
-				}
-				return
-			}
-			const path = "/v1/chat/completions"
-			const payload = `{"model":"native","messages":[{"role":"user","content":"hello"}],"max_tokens":12000}`
-			const reply = `{"id":"r1","object":"response","model":"native","status":"completed","usage":{"input_tokens":10,"input_tokens_details":{"cached_tokens":0},"output_tokens":5}}`
-			h.http = nativeRoundTrip{send: func(req *http.Request) (*http.Response, error) {
-				calls++
-				supplierRequest = req.Header.Get("X-Client-Request-Id")
-				if _, err := uuid.Parse(supplierRequest); err != nil {
-					t.Fatal("missing supplier reconciliation request ID")
-				}
-				if req.URL.String() != "https://supplier.invalid/v1/responses" || req.GetBody != nil {
-					t.Fatalf("unexpected final send: %v", req.URL)
-				}
-				if req.Header.Get("Authorization") != "Bearer supplier-test" || req.Header.Get("x-api-key") != "" {
-					t.Fatal("wrong supplier authentication")
-				}
-				var body map[string]any
-				if e := json.NewDecoder(req.Body).Decode(&body); e != nil || body["max_output_tokens"] != float64(4096) {
-					t.Fatal("effective cap missing", e)
-				}
-				b := reply
-				if calls == 3 {
-					b = strings.ReplaceAll(b, `"id":"r1"`, `"id":"r3"`)
-				}
-				if missing {
-					b = `{"id":"r2","object":"response","model":"native","status":"completed"}`
-				}
-				return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(b))}, nil
-			}}
-			r := gin.New()
-			r.POST(path, h.ManagedGateway, func(c *gin.Context) { c.Status(418) })
-			run := func(raw, key string) *httptest.ResponseRecorder {
-				w := httptest.NewRecorder()
-				req := httptest.NewRequest("POST", path, strings.NewReader(raw))
-				req.Header.Set("authorization", "Bearer "+key)
-				r.ServeHTTP(w, req)
-				return w
-			}
-			if w := run(payload, d.Key); w.Code != 200 || !strings.Contains(w.Body.String(), `"object":"chat.completion"`) {
-				t.Fatalf("%d %s", w.Code, w.Body.String())
-			}
-			summary, err := store.Summary(ctx, user)
-			if err != nil || len(summary.Recent) != 1 || summary.Recent[0].Charged == nil || *summary.Recent[0].Charged != "20" {
-				t.Fatal(summary, err)
-			}
-			if w := run(strings.Replace(payload, `"model":"native"`, `"model":"native","store input":true`, 1), d.Key); w.Code != 422 {
-				t.Fatal(w.Code)
-			}
-			missing = true
-			if w := run(payload, d.Key); w.Code != 503 {
-				t.Fatal(w.Code)
-			}
-			summary, err = store.Summary(ctx, user)
-			if err != nil || summary.Held == "0" {
-				t.Fatal(summary, err)
-			}
-			// A pending receipt protects its own funds, not other spendable credit.
-			pending := supplierRequest
-			missing = false
-			if w := run(payload, d.Key); w.Code != 200 {
-				t.Fatal(w.Code)
-			}
-			if pending == supplierRequest {
-				t.Fatal("physical send reused request ID")
-			}
-			// The supplier's own record of the pending request settles it.
-			row := clientbridge.ReviewedUsage{Request: pending, Version: "live-w1", Account: 9, Native: json.RawMessage(strings.Replace(reply, `"id":"r1"`, `"id":"r2"`, 1))}
-			wrong := row
-			wrong.Account++
-			if _, err := clientbridge.ReviewUsage(ctx, db, wrong, true); err == nil {
-				t.Fatal("accepted evidence from another account")
-			}
-			for _, apply := range []bool{false, true, true} {
-				receipt, err := clientbridge.ReviewUsage(ctx, db, row, apply)
-				if err != nil || receipt.RetailUnits != 20 {
-					t.Fatal("external settlement", err)
-				}
-				report, err := store.Summary(ctx, user)
-				if err != nil || (report.Held == "0") != apply {
-					t.Fatal("unexpected reservation state", err)
-				}
-			}
-			if _, e := store.ConsoleActivity(ctx, user); e != nil {
-				t.Fatal(e)
-			}
-			if _, e := store.ConsoleOperations(ctx); e != nil {
-				t.Fatal(e)
-			}
-			if err := store.Revoke(ctx, user, d.ID); err != nil {
-				t.Fatal(err)
-			}
-			if w := run(payload, d.Key); w.Code != 403 && w.Code != 401 {
-				t.Fatal(w.Code)
-			}
-			if calls != 3 {
-				t.Fatal("unexpected number of physical calls", calls)
-			}
-		})
+			// Each tool speaks one protocol.
+			refused(call("POST", target, body, auth...), target, 403, "wrong_device_tool")
+		}
+		own := paths[tool]
+		refused(call("POST", own+"?stream=true", body, auth...), own, 422, "unsupported_budget_profile")
+		refused(call("POST", own, strings.Repeat(" ", 513), auth...), own, 413, "request_too_large")
+		// A key is sent once, and is one the gateway issued.
+		if tool == "claude_code" {
+			refused(call("POST", own, body, "Authorization", "Bearer "+d.Key, "x-api-key", d.Key), own, 403, "invalid_device_key")
+		}
+		refused(call("POST", own, body, "Authorization", "Bearer ob_device_"+strings.Repeat("0", 43)), own, 403, "invalid_device_key")
+		require.NoError(t, store.Revoke(ctx, user, d.ID))
+		w := call("POST", own, body, auth...)
+		require.Contains(t, []int{401, 403}, w.Code, tool)
 	}
+
+	// A general key stands for the tool of the path it is used on.
+	general, _, err := store.IssueAPIKey(ctx, 1, uuid.NewString(), "Development")
+	require.NoError(t, err)
+	auth := []string{"Authorization", "Bearer " + general.Key}
+	for _, target := range []string{"/v1/messages", "/v1/messages/count_tokens", "/v1/responses", "/v1/responses/compact", "/v1/chat/completions"} {
+		refused(call("POST", target, body, auth...), target, 503, "service_unavailable")
+	}
+	// Claude Code sends its key in x-api-key and one query parameter. The
+	// other protocols take neither.
+	refused(call("POST", "/v1/messages?beta=true", body, "x-api-key", general.Key), "/v1/messages", 503, "service_unavailable")
+	refused(call("POST", "/v1/responses", body, "x-api-key", general.Key), "/v1/responses", 401, "invalid_device_key")
+	refused(call("POST", "/v1/chat/completions", body, "x-api-key", general.Key), "/v1/chat/completions", 401, "invalid_device_key")
+	refused(call("GET", "/v1/responses", "", auth...), "/v1/responses", 422, "unsupported_budget_profile")
+
+	require.Equal(t, 1, reached)
+	var held, holds int64
+	require.NoError(t, db.QueryRow(`SELECT coalesce(sum(held_paid+held_grant),0),(SELECT count(*) FROM ob_reservations) FROM ob_wallets`).Scan(&held, &holds))
+	require.Zero(t, held)
+	require.Zero(t, holds)
 }

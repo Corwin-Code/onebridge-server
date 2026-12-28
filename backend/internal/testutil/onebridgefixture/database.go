@@ -13,7 +13,25 @@ import (
 	"testing"
 )
 
+// Database is a schema of its own with every OneBridge migration applied.
 func Database(t *testing.T) *sql.DB {
+	t.Helper()
+	return DatabaseBefore(t, "")
+}
+
+// Apply runs one migration as the server does: all of it, or none.
+func Apply(db *sql.DB, file string) error {
+	raw, err := migrations.FS.ReadFile(file)
+	if err != nil {
+		return err
+	}
+	_, err = db.Exec(string(raw))
+	return err
+}
+
+// DatabaseBefore is the schema as it stood before the named migration, for a
+// test of what that migration does to it.
+func DatabaseBefore(t *testing.T, stop string) *sql.DB {
 	t.Helper()
 	dsn := os.Getenv("ONEBRIDGE_TEST_DATABASE_URL")
 	if dsn == "" {
@@ -68,52 +86,54 @@ CREATE TABLE groups(id BIGINT PRIMARY KEY,platform text DEFAULT 'openai',fallbac
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, file := range []string{"033_add_promo_codes.sql", "045_add_announcements.sql", "068_add_announcement_notify_mode.sql", "253_onebridge_wallet.sql", "254_onebridge_devices.sql", "255_onebridge_import.sql", "256_onebridge_native_evidence.sql", "257_onebridge_payments.sql", "258_onebridge_new_user_trial.sql", "259_onebridge_workbuddy.sql", "260_onebridge_account_services.sql", "261_onebridge_support_catalog.sql", "262_onebridge_account_preferences.sql", "263_onebridge_reference_prices.sql", "264_onebridge_console_operations.sql", "265_onebridge_console_v3.sql", "266_onebridge_admin_v3.sql", "267_onebridge_private_routes.sql", "268_onebridge_pilot_ledger.sql", "269_onebridge_model_catalog.sql", "270_onebridge_surface_sync.sql", "271_onebridge_workbuddy_models.sql", "272_onebridge_native_billing.sql", "273_onebridge_native_ungated.sql", "274_onebridge_native_usage.sql", "275_onebridge_native_extras.sql", "276_onebridge_native_workbuddy.sql", "277_onebridge_native_exclusive_routes.sql"} {
-		raw, e := migrations.FS.ReadFile(file)
-		if e != nil {
-			t.Fatal(e)
+	for _, file := range []string{"033_add_promo_codes.sql", "045_add_announcements.sql", "068_add_announcement_notify_mode.sql", "253_onebridge_wallet.sql", "254_onebridge_devices.sql", "255_onebridge_import.sql", "256_onebridge_native_evidence.sql", "257_onebridge_payments.sql", "258_onebridge_new_user_trial.sql", "259_onebridge_workbuddy.sql", "260_onebridge_account_services.sql", "261_onebridge_support_catalog.sql", "262_onebridge_account_preferences.sql", "263_onebridge_reference_prices.sql", "264_onebridge_console_operations.sql", "265_onebridge_console_v3.sql", "266_onebridge_admin_v3.sql", "267_onebridge_private_routes.sql", "268_onebridge_pilot_ledger.sql", "269_onebridge_model_catalog.sql", "270_onebridge_surface_sync.sql", "271_onebridge_workbuddy_models.sql", "272_onebridge_native_billing.sql", "273_onebridge_native_ungated.sql", "274_onebridge_native_usage.sql", "275_onebridge_native_extras.sql", "276_onebridge_native_workbuddy.sql", "277_onebridge_native_exclusive_routes.sql", "278_onebridge_retire_prepaid.sql"} {
+		if file == stop {
+			break
 		}
-		if _, e = db.Exec(string(raw)); e != nil {
+		if e := Apply(db, file); e != nil {
 			t.Fatal(file, e)
 		}
 	}
+	// Two prices as the retired prepaid path froze them. Nothing is charged at
+	// them: tests that read the history of that path hang its requests here.
 	_, err = db.Exec(`INSERT INTO ob_tariff_versions(version,group_id,tool,protocol,model,purchase_unit,source_quote,exchange_rate,multiplier,retail_bands,rules,effective_at)
       VALUES ('v1',1,'claude_code','messages','fixture','USD','{}',7.2,1,'[{"max_context_tokens_inclusive":null,"input_units_per_million":"1000000","output_units_per_million":"2000000"}]','{}',now()),
-      ('c1',1,'codex_cli','responses','fixture','USD','{}',7.2,1,'[{"max_context_tokens_inclusive":null,"input_units_per_million":"1000000","output_units_per_million":"2000000"}]','{}',now());
-      INSERT INTO ob_routes(tariff_version,enabled,trial_available) VALUES ('v1',true,true),('c1',true,true)`)
+      ('c1',1,'codex_cli','responses','fixture','USD','{}',7.2,1,'[{"max_context_tokens_inclusive":null,"input_units_per_million":"1000000","output_units_per_million":"2000000"}]','{}',now())`)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return db
 }
 
-// PublishFixture explicitly maps old test tariffs. A bare physical route no
-// longer makes a model public. Production publication uses the operator API.
-func PublishFixture(t *testing.T, db *sql.DB, model string) {
+// Hold writes a request as the retired prepaid path left it while it was in
+// flight: held against a frozen price, with the hold in the ledger. The account
+// pays out of its paid balance.
+func Hold(t *testing.T, db *sql.DB, user int64, binding, tariff string, held int64) string {
 	t.Helper()
-	_, err := db.Exec(`INSERT INTO groups(id,platform) VALUES (801,'anthropic'),(802,'openai');
- INSERT INTO accounts(id,platform,credentials) VALUES
- (801,'anthropic','{"base_url":"https://fixture.invalid","api_key":"fixture"}'),
- (802,'openai','{"base_url":"https://fixture.invalid","api_key":"fixture"}');
- INSERT INTO account_groups VALUES(801,801),(802,802);
- UPDATE ob_catalog_revision SET version=1;
- INSERT INTO ob_catalog_publications(version,published_by,entries) VALUES (1,1,'[]')`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = db.Exec(`INSERT INTO public_pricing_catalog(model_id,protocol,tools,input_price_cny,cache_read_price_cny,output_price_cny,is_public,pricing_version)
- VALUES ($1,'responses','{}',0.01,0,0.02,true,1)`, model)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = db.Exec(`WITH base AS (
- INSERT INTO ob_tariff_versions SELECT 'test/'||version,CASE WHEN protocol='messages' THEN 801 ELSE 802 END,tool,protocol,model,purchase_unit,
- source_quote,exchange_rate,multiplier,retail_bands,jsonb_build_object('verified_account_id',CASE WHEN protocol='messages' THEN 801 ELSE 802 END,
- 'verified_origin','https://fixture.invalid'),now() FROM ob_tariff_versions WHERE model=$1 RETURNING version
- ), live AS (INSERT INTO ob_routes(tariff_version,enabled,trial_available)
- SELECT version,true,true FROM base RETURNING tariff_version)
- INSERT INTO ob_catalog_tariffs SELECT tariff_version,1,substr(tariff_version,6) FROM live`, model)
-	if err != nil {
+	id := uuid.NewString()
+	run(t, db, `INSERT INTO ob_reservations(id,user_id,binding_id,request_id,fingerprint,tariff_version,output_cap,held_paid,held_grant,state,deadline)
+      VALUES ($1::uuid,$2,$3,$1::text,sha256(convert_to($1::text,'UTF8')),$4,4096,$5,0,'reserved',now()+interval '1 hour')`, id, user, binding, tariff, held)
+	run(t, db, `INSERT INTO ob_wallet_entries(user_id,operation_id,kind,reservation_id,available_paid_delta,held_paid_delta)
+      VALUES ($2,'reserve/'||$1::text,'reserve',$1::uuid,-$3::bigint,$3::bigint)`, id, user, held)
+	return id
+}
+
+// SettledHold writes a request that path sent and settled: the hold and the
+// settlement are in the ledger. The reads that still cover that history are
+// tested with it. A token count that is nil was never observed.
+func SettledHold(t *testing.T, db *sql.DB, user int64, binding, tariff string, held, charged int64, input, cacheRead, output any) string {
+	t.Helper()
+	id := Hold(t, db, user, binding, tariff, held)
+	run(t, db, `INSERT INTO ob_wallet_entries(user_id,operation_id,kind,reservation_id,available_paid_delta,held_paid_delta)
+      VALUES ($2,'terminal/'||$1::text,'settle',$1::uuid,$3::bigint-$4::bigint,-$3::bigint)`, id, user, held, charged)
+	run(t, db, `UPDATE ob_reservations SET state='settled',attempt_id=gen_random_uuid(),captured_units=$2::bigint,receipt_ref=$1::text,reported_units=$2::bigint,settled_at=now(),
+      input_tokens=$3,cache_read_tokens=$4,output_tokens=$5 WHERE id=$1::uuid`, id, charged, input, cacheRead, output)
+	return id
+}
+
+func run(t *testing.T, db *sql.DB, query string, args ...any) {
+	t.Helper()
+	if _, err := db.Exec(query, args...); err != nil {
 		t.Fatal(err)
 	}
 }

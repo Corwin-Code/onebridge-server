@@ -14,6 +14,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 	"github.com/tidwall/gjson"
+
+	"github.com/Wei-Shaw/sub2api/internal/testutil/onebridgefixture"
 )
 
 // The native gateway charges the wallet with an entry of kind 'usage' and
@@ -155,8 +157,46 @@ func TestNativeUsageInReports(t *testing.T) {
 	require.EqualValues(t, 0, report.Get("arrears.#").Int())
 }
 
-// An account that never used the native path reads as before, with no debt.
-func TestNativeUsageLeavesPrepaidAccountsAlone(t *testing.T) {
+// The requests the retired prepaid path settled stay where an account and the
+// operator read them: on the account page, in the export and in the report.
+func TestPrepaidHistoryStaysInTheReads(t *testing.T) {
+	ctx := context.Background()
+	s := integrationStore(t)
+	seedFunds(t, s, 1, 10*UnitsPerYuan, 0)
+	device := testDevice(t, s, 1, "codex_cli")
+	id := onebridgefixture.SettledHold(t, s.db, 1, device.ID, "c1", 5*UnitsPerYuan, 3*UnitsPerYuan, 1000, 400, 50)
+
+	out, err := s.Summary(ctx, 1)
+	require.NoError(t, err)
+	require.Equal(t, "700000000", out.Available)
+	require.Equal(t, "0", out.Held)
+	require.Equal(t, "300000000", out.Spent)
+	require.Len(t, out.Recent, 1)
+	used := out.Recent[0]
+	require.Equal(t, []string{id, "codex_cli", "fixture", "settled", "c1", "300000000"},
+		[]string{used.Request, used.Tool, used.Model, used.State, used.Version, *used.Charged})
+	require.EqualValues(t, 1000, *used.Input)
+
+	var sheet bytes.Buffer
+	require.NoError(t, s.ExportUsage(ctx, 1, time.Now().Add(-time.Hour), time.Now().Add(time.Hour), &sheet))
+	rows, err := csv.NewReader(&sheet).ReadAll()
+	require.NoError(t, err)
+	require.Len(t, rows, 2)
+	require.Equal(t, []string{id, "codex_cli", "fixture", "c1", "settled", "300000000", "3.00000000"}, rows[1][:7])
+
+	activity, err := s.ConsoleActivity(ctx, 1)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, gjson.GetBytes(activity, "request_count").Int())
+	require.Equal(t, "300000000", gjson.GetBytes(activity, "spent_units").String())
+
+	raw, err := s.ConsoleOperations(ctx)
+	require.NoError(t, err)
+	require.Equal(t, "300000000", gjson.GetBytes(raw, "revenue_units").String())
+	require.JSONEq(t, `["fixture"]`, gjson.GetBytes(raw, "models.#.model").Raw)
+}
+
+// An account that has spent nothing reads with no debt and no usage.
+func TestSummaryOfAnAccountThatSpentNothing(t *testing.T) {
 	s := integrationStore(t)
 	seedFunds(t, s, 1, UnitsPerYuan, 0)
 	out, err := s.Summary(context.Background(), 1)

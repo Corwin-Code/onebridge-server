@@ -30,6 +30,16 @@ var decimalAmount = regexp.MustCompile(`^(0|[1-9][0-9]{0,19})(\.[0-9]{1,12})?$`)
 
 func unitsText(n int64) string { return strconv.FormatInt(n, 10) }
 
+// wholeUnits reads an amount of wallet units as the database prints it: a
+// whole number that is not negative.
+func wholeUnits(text string) (int64, error) {
+	n, e := strconv.ParseInt(text, 10, 64)
+	if e != nil || n < 0 || strconv.FormatInt(n, 10) != text {
+		return 0, errors.New("invalid amount")
+	}
+	return n, nil
+}
+
 // ApplyImport has no HTTP entry point. Run it with legacy writers quiesced.
 // Accounts with active legacy allowances stay on the original system.
 func ApplyImport(ctx context.Context, db *sql.DB, version string, in ImportRow, apply bool) (out ImportResult, err error) {
@@ -81,12 +91,12 @@ func ApplyImport(ctx context.Context, db *sql.DB, version string, in ImportRow, 
 		out.State = "balance_or_unit_mismatch"
 		return out, nil
 	}
-	total, e := exactRate(totalText)
+	total, e := wholeUnits(totalText)
 	if e != nil {
 		out.State = "amount_out_of_range"
 		return out, nil
 	}
-	paid, e := exactRate(paidText)
+	paid, e := wholeUnits(paidText)
 	if e != nil || paid > total {
 		out.State = "amount_out_of_range"
 		return out, nil

@@ -7,9 +7,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"sync"
+	"strings"
 	"testing"
-	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/testutil/onebridgefixture"
 	"github.com/google/uuid"
@@ -46,142 +45,9 @@ func testDevice(t *testing.T, s *Store, user int64, tool string) BoundDevice {
 	}
 	return d
 }
-func TestPostgresReservationConcurrencyAndRecovery(t *testing.T) {
-	s := integrationStore(t)
-	onebridgefixture.PublishFixture(t, s.db, "fixture")
-	ctx := context.Background()
-	seedFunds(t, s, 1, 10*UnitsPerYuan, 0)
-	device := testDevice(t, s, 1, "claude_code")
-	a := Admission{UserID: 1, BindingID: device.ID, TariffVersion: "v1", BodyHash: digest("body"), OutputCap: 4096, Hold: UnitsPerYuan, EvidenceDeadline: time.Now().Add(time.Hour)}
-	results := make(chan string, 100)
-	errs := make(chan error, 100)
-	ready := make(chan struct{})
-	var wg sync.WaitGroup
-	for range 100 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			<-ready
-			req := a
-			req.RequestID = uuid.NewString()
-			id, e := s.Reserve(ctx, req)
-			if e == nil {
-				results <- id
-				return
-			}
-			var f *Fault
-			if !errors.As(e, &f) || (f.Status != 402 && f.Status != 429) {
-				errs <- e
-			}
-		}()
-	}
-	close(ready)
-	wg.Wait()
-	close(results)
-	close(errs)
-	for e := range errs {
-		t.Fatal(e)
-	}
-	if len(results) != 10 {
-		t.Fatalf("admitted %d", len(results))
-	}
-	for id := range results {
-		wantFault(t, s.Dispatch(ctx, id, digest("changed"), a.OutputCap), "dispatch_unavailable")
-		wantFault(t, s.Dispatch(ctx, id, a.BodyHash, a.OutputCap+1), "dispatch_unavailable")
-		if err := s.Dispatch(ctx, id, a.BodyHash, a.OutputCap); err != nil {
-			t.Fatal(err)
-		}
-		wantFault(t, s.Dispatch(ctx, id, a.BodyHash, a.OutputCap), "dispatch_unavailable")
-		if err := s.MarkUncertain(ctx, id); err != nil {
-			t.Fatal(err)
-		}
-		wantFault(t, s.Settle(ctx, id, nil), "awaiting_evidence")
-		r := &Receipt{Reference: "fixture/" + id, RetailUnits: UnitsPerYuan / 10}
-		if err := s.Settle(ctx, id, r); err != nil {
-			t.Fatal(err)
-		}
-		if err := s.Settle(ctx, id, r); err != nil {
-			t.Fatal(err)
-		}
-	}
-	summary, err := s.Summary(ctx, 1)
-	if err != nil || summary.Available != "900000000" || summary.Held != "0" || summary.Spent != "100000000" || summary.Savings != nil || len(summary.Recent) != 10 {
-		t.Fatalf("%+v %v", summary, err)
-	}
-	for _, stmt := range []string{"UPDATE ob_wallet_entries SET kind='trial'", "DELETE FROM ob_tariff_versions", "TRUNCATE ob_wallet_entries"} {
-		if _, err := s.db.Exec(stmt); err == nil {
-			t.Fatal("expected immutable history")
-		}
-	}
-	var matches bool
-	err = s.db.QueryRow(`SELECT (w.available_paid,w.available_grant,w.held_paid,w.held_grant)=(SUM(e.available_paid_delta),SUM(e.available_grant_delta),SUM(e.held_paid_delta),SUM(e.held_grant_delta))
-      FROM ob_wallets w JOIN ob_wallet_entries e USING(user_id) WHERE w.user_id=1 GROUP BY w.user_id`).Scan(&matches)
-	if err != nil || !matches {
-		t.Fatal("ledger projection mismatch", err)
-	}
-}
 
-// A hold that never led to a dispatch is released once its handler is certainly
-// gone. A dispatched one waits for its deadline, and a hold that cannot be
-// released does not keep the others waiting.
-func TestPostgresIdleAndBlockedHolds(t *testing.T) {
+func TestPostgresBindingRotation(t *testing.T) {
 	s := integrationStore(t)
-	onebridgefixture.PublishFixture(t, s.db, "fixture")
-	ctx := context.Background()
-	seedFunds(t, s, 1, 10*UnitsPerYuan, 0)
-	device := testDevice(t, s, 1, "claude_code")
-	a := Admission{UserID: 1, BindingID: device.ID, TariffVersion: "v1", BodyHash: digest("body"), OutputCap: 4096, Hold: UnitsPerYuan, EvidenceDeadline: time.Now().Add(24 * time.Hour)}
-	reserve := func() string {
-		t.Helper()
-		a.RequestID = uuid.NewString()
-		id, err := s.Reserve(ctx, a)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return id
-	}
-	exec := func(query string, args ...any) {
-		t.Helper()
-		if _, err := s.db.Exec(query, args...); err != nil {
-			t.Fatal(err)
-		}
-	}
-	state := func(id string) (out string) {
-		t.Helper()
-		if err := s.db.QueryRow("SELECT state FROM ob_reservations WHERE id=$1", id).Scan(&out); err != nil {
-			t.Fatal(err)
-		}
-		return out
-	}
-	abandoned, recent, sent := reserve(), reserve(), reserve()
-	if err := s.Dispatch(ctx, sent, a.BodyHash, a.OutputCap); err != nil {
-		t.Fatal(err)
-	}
-	exec("UPDATE ob_reservations SET created_at=now()-interval '16 minutes' WHERE id IN ($1,$2)", abandoned, sent)
-	// The dispatched hold is due first and must not take the only place in
-	// the batch.
-	exec("UPDATE ob_reservations SET deadline=now()+interval '1 hour' WHERE id=$1", sent)
-	if err := s.ReleaseExpired(ctx, 1); err != nil {
-		t.Fatal(err)
-	}
-	if got := []string{state(abandoned), state(recent), state(sent)}; got[0] != "released" || got[1] != "reserved" || got[2] != "dispatching" {
-		t.Fatalf("abandoned, recent, sent: %v", got)
-	}
-
-	// The oldest expired hold cannot be released: its ledger entry is taken.
-	exec("UPDATE ob_reservations SET deadline=now()-interval '1 hour' WHERE id=$1", sent)
-	exec("UPDATE ob_reservations SET deadline=now() WHERE id=$1", recent)
-	exec("INSERT INTO ob_wallet_entries(user_id,operation_id,kind,available_grant_delta) VALUES(1,$1,'trial',1)", "terminal/"+sent)
-	if err := s.ReleaseExpired(ctx, 10); err == nil {
-		t.Fatal("a hold that could not be released went unreported")
-	}
-	if got := []string{state(sent), state(recent)}; got[0] != "dispatching" || got[1] != "released" {
-		t.Fatalf("blocked, next: %v", got)
-	}
-}
-func TestPostgresBindingRotationAndCrossToolTrial(t *testing.T) {
-	s := integrationStore(t)
-	onebridgefixture.PublishFixture(t, s.db, "fixture")
 	ctx := context.Background()
 	op := uuid.NewString()
 	in := DeviceBind{Installation: uuid.NewString(), Tool: "claude_code"}
@@ -217,36 +83,113 @@ func TestPostgresBindingRotationAndCrossToolTrial(t *testing.T) {
 	if _, err = s.CheckDevice(ctx, 1, next.ID, next.Key); err != nil {
 		t.Fatal(err)
 	}
-	seedFunds(t, s, 1, 0, 3*UnitsPerYuan)
-	other := testDevice(t, s, 1, "codex_cli")
-	a := Admission{UserID: 1, BindingID: next.ID, TariffVersion: "v1", RequestID: "one", BodyHash: digest("x"), Hold: 10000, OutputCap: 2048, EvidenceDeadline: time.Now().Add(time.Hour)}
-	id, err := s.Reserve(ctx, a)
-	if err != nil {
+	// The key a bind issued is kept sealed for as long as the bind can be
+	// retried, and not a moment longer.
+	if _, err = s.db.Exec("UPDATE ob_bind_operations SET replay_until=now()-interval '1 second' WHERE idempotency_key=$1", op); err != nil {
 		t.Fatal(err)
 	}
-	a.RequestID = "two"
-	a.BindingID = other.ID
-	a.TariffVersion = "c1"
-	second, err := s.Reserve(ctx, a)
-	if err != nil {
-		t.Fatal("commercial grant with enough available funds must allow independent holds", err)
-	}
-	if err = s.Settle(ctx, second, nil); err != nil {
+	if err = s.ForgetReplays(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err = s.Dispatch(ctx, id, a.BodyHash, a.OutputCap); err != nil {
+	var kept, live int
+	if err = s.db.QueryRow(`SELECT count(*) FILTER(WHERE idempotency_key=$1 AND sealed_key IS NOT NULL),
+      count(*) FILTER(WHERE idempotency_key<>$1 AND sealed_key IS NOT NULL) FROM ob_bind_operations`, op).Scan(&kept, &live); err != nil || kept != 0 || live == 0 {
+		t.Fatal("sealed keys", kept, live, err)
+	}
+}
+
+// The ledger is the record of what an account was charged. Its entries cannot
+// be rewritten, and the balances are the sum of them.
+func TestPostgresLedgerIsImmutable(t *testing.T) {
+	s := integrationStore(t)
+	seedFunds(t, s, 1, 10*UnitsPerYuan, 3*UnitsPerYuan)
+	for _, stmt := range []string{"UPDATE ob_wallet_entries SET kind='trial'", "DELETE FROM ob_wallet_entries", "TRUNCATE ob_wallet_entries", "DELETE FROM ob_tariff_versions"} {
+		if _, err := s.db.Exec(stmt); err == nil {
+			t.Fatal("expected immutable history: " + stmt)
+		}
+	}
+	var matches bool
+	err := s.db.QueryRow(`SELECT (w.available_paid,w.available_grant,w.held_paid,w.held_grant)=(SUM(e.available_paid_delta),SUM(e.available_grant_delta),SUM(e.held_paid_delta),SUM(e.held_grant_delta))
+      FROM ob_wallets w JOIN ob_wallet_entries e USING(user_id) WHERE w.user_id=1 GROUP BY w.user_id`).Scan(&matches)
+	if err != nil || !matches {
+		t.Fatal("ledger projection mismatch", err)
+	}
+}
+
+// The migration that drops what only the retired prepaid path used leaves the
+// database alone while that path has something unfinished: the server it
+// ships with could not finish it.
+func TestRetiringThePrepaidPathWaitsForItsWork(t *testing.T) {
+	const migration = "278_onebridge_retire_prepaid.sql"
+	before := func(t *testing.T) *Store {
+		t.Helper()
+		s, err := New(onebridgefixture.DatabaseBefore(t, migration), "https://gateway.invalid", bytes.Repeat([]byte{1}, 32))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	pilot := func(t *testing.T, s *Store) bool {
+		t.Helper()
+		var there bool
+		if err := s.db.QueryRow("SELECT to_regclass('ob_pilot_routes') IS NOT NULL").Scan(&there); err != nil {
+			t.Fatal(err)
+		}
+		return there
+	}
+	for name, arrange := range map[string]func(*testing.T, *Store) string{
+		"a request still held": func(t *testing.T, s *Store) string {
+			seedFunds(t, s, 1, 10*UnitsPerYuan, 0)
+			onebridgefixture.Hold(t, s.db, 1, testDevice(t, s, 1, "codex_cli").ID, "c1", UnitsPerYuan)
+			return "still held"
+		},
+		"a pilot campaign on record": func(t *testing.T, s *Store) string {
+			if _, err := s.db.Exec(`INSERT INTO ob_pilot_campaigns(id,approval_sha256,starts_at,ends_at,post_limit,total_units,account_units,five_hour_units,seven_day_units)
+              VALUES (gen_random_uuid(),repeat('a',64),now(),now()+interval '1 hour',1,1,1,1,1)`); err != nil {
+				t.Fatal(err)
+			}
+			return "pilot routes or campaigns"
+		},
+		"an account kept from the scheduler": func(t *testing.T, s *Store) string {
+			if _, err := s.db.Exec(`INSERT INTO accounts(id,credentials,extra) VALUES (77,'{}','{"onebridge_private_only":true}')`); err != nil {
+				t.Fatal(err)
+			}
+			return "onebridge_private_only"
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := before(t)
+			reason := arrange(t, s)
+			err := onebridgefixture.Apply(s.db, migration)
+			if err == nil || !strings.Contains(err.Error(), reason) {
+				t.Fatalf("want a refusal naming %q, got %v", reason, err)
+			}
+			if !pilot(t, s) {
+				t.Fatal("a refused migration changed the schema")
+			}
+		})
+	}
+	// What that path finished stays, and so does what the previous release
+	// reads: it runs against this schema if the server is rolled back.
+	s := before(t)
+	seedFunds(t, s, 1, 10*UnitsPerYuan, 0)
+	onebridgefixture.SettledHold(t, s.db, 1, testDevice(t, s, 1, "codex_cli").ID, "c1", UnitsPerYuan, UnitsPerYuan/2, 10, 0, 5)
+	if _, err := s.db.Exec(`INSERT INTO accounts(id,credentials,extra,deleted_at) VALUES (77,'{}','{"onebridge_private_only":true}',now())`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.db.Exec("UPDATE ob_reservations SET deadline=now() WHERE id=$1", id); err != nil {
+	if err := onebridgefixture.Apply(s.db, migration); err != nil {
 		t.Fatal(err)
 	}
-	wantFault(t, s.Settle(ctx, id, &Receipt{Reference: "late", RetailUnits: 1}), "settlement_conflict")
-	if err = s.ReleaseExpired(ctx, 10); err != nil {
-		t.Fatal(err)
+	if pilot(t, s) {
+		t.Fatal("the pilot tables are still there")
 	}
-	wantFault(t, s.Settle(ctx, id, &Receipt{Reference: "late", RetailUnits: 1}), "settlement_conflict")
-	out, err := s.Summary(ctx, 1)
-	if err != nil || out.Available != "300000000" || out.Held != "0" {
-		t.Fatal(out, err)
+	out, err := s.Summary(context.Background(), 1)
+	if err != nil || len(out.Recent) != 1 || out.Held != "0" || out.Available != "950000000" {
+		t.Fatalf("%+v %v", out, err)
+	}
+	for _, view := range []string{"ob_effective_routes", "ob_public_catalog_routes", "ob_model_accounts", "ob_route_accounts", "ob_workbuddy_chat_models"} {
+		if _, err := s.db.Exec("SELECT count(*) FROM " + view); err != nil {
+			t.Fatal(view, err)
+		}
 	}
 }

@@ -1820,16 +1820,14 @@ type OneBridgeRelayKey struct {
 	AllowRefund bool   `mapstructure:"allow_refund"`
 }
 type OneBridgeConfig struct {
-	BreakerFailures        int                 `mapstructure:"breaker_failures"`
-	BreakerCooldownSeconds int                 `mapstructure:"breaker_cooldown_seconds"`
-	RelayEnabled           bool                `mapstructure:"relay_enabled"`
-	RelayKeys              []OneBridgeRelayKey `mapstructure:"relay_keys"`
-	Enabled                bool                `mapstructure:"enabled"`
-	GatewayOrigin          string              `mapstructure:"gateway_origin"`
-	BindingReplayKey       string              `mapstructure:"binding_replay_key"`
-	// The device keys of Claude Code and Codex use the native gateway, which
-	// prices a request from the usage the supplier reports and charges the
-	// wallet after the response. The settings below are those of that path.
+	RelayEnabled     bool                `mapstructure:"relay_enabled"`
+	RelayKeys        []OneBridgeRelayKey `mapstructure:"relay_keys"`
+	Enabled          bool                `mapstructure:"enabled"`
+	GatewayOrigin    string              `mapstructure:"gateway_origin"`
+	BindingReplayKey string              `mapstructure:"binding_replay_key"`
+	// Device keys use the native gateway, which prices a request from the
+	// usage the supplier reports and charges the wallet after the response.
+	// The settings below are those of that path.
 	//
 	// NativeMinimumBalance is the balance in CNY (paid plus grant) below which
 	// a request on the native path is refused.
@@ -2342,8 +2340,6 @@ func setDefaults() {
 	viper.SetDefault("billing.circuit_breaker.half_open_requests", 3)
 	viper.SetDefault("billing.minimum_balance_reserve", 0.000001)
 	viper.SetDefault("onebridge.enabled", false)
-	viper.SetDefault("onebridge.breaker_failures", 3)
-	viper.SetDefault("onebridge.breaker_cooldown_seconds", 60)
 	viper.SetDefault("onebridge.relay_enabled", false)
 	viper.SetDefault("onebridge.relay_keys", []OneBridgeRelayKey{})
 	viper.SetDefault("onebridge.gateway_origin", "")

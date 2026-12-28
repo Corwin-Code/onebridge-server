@@ -312,9 +312,9 @@ func (h *ClientBridgeHandler) StartRecovery() {
 	h.done = make(chan struct{})
 	go func() {
 		defer close(h.done)
-		if h.router != nil {
+		if h.catalog != nil {
 			var watcher sync.WaitGroup
-			watcher.Go(func() { h.router.cache.WatchCatalog(ctx, h.store.CatalogPublished) })
+			watcher.Go(func() { h.catalog.WatchCatalog(ctx, h.store.CatalogPublished) })
 			defer watcher.Wait()
 		}
 		ticker := time.NewTicker(2 * time.Second)
@@ -331,8 +331,8 @@ func (h *ClientBridgeHandler) StartRecovery() {
 				if e := h.reconcileChannel(job); e != nil && ctx.Err() == nil {
 					slog.Warn("OneBridge channel evidence still pending")
 				}
-				if e := h.store.ReleaseExpired(job, 100); e != nil && ctx.Err() == nil {
-					slog.Error("OneBridge reservation recovery failed")
+				if e := h.store.ForgetReplays(job); e != nil && ctx.Err() == nil {
+					slog.Error("OneBridge bind replay cleanup failed")
 				}
 				if e := h.store.ClearOldNonces(job); e != nil && ctx.Err() == nil {
 					slog.Error("OneBridge nonce cleanup failed")

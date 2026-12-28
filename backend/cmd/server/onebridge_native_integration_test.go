@@ -50,7 +50,7 @@ const (
 	// Served by a supplier that speaks chat completions and nothing else.
 	nativeChatModel = "native-fixture-chat"
 	// Published for WorkBuddy and not listed for the native path.
-	nativePrepaidChatModel = "native-fixture-prepaid-chat"
+	nativeUnroutedChatModel = "native-fixture-unrouted-chat"
 	// Routed in the catalog, but no channel prices it.
 	nativeUnpricedModel = "native-fixture-unpriced"
 	// A field the configuration of this server keeps out, beside the defaults.
@@ -415,7 +415,7 @@ func startNativeWorld(t *testing.T) *nativeWorld {
 	w.exec(`INSERT INTO public_pricing_catalog(model_id,protocol,tools,input_price_cny,cache_read_price_cny,output_price_cny,is_public,pricing_version) VALUES
  ($1,'messages','{claude_code}',1,1,1,true,1),($2,'responses','{codex_cli,workbuddy}',1,1,1,true,1),($3,'messages','{claude_code}',1,1,1,true,1),
  ($4,'chat/completions','{workbuddy}',1,1,1,true,1),($5,'chat/completions','{workbuddy}',1,1,1,true,1)`,
-		nativeClaudeModel, nativeOpenAIModel, nativeUnpricedModel, nativeChatModel, nativePrepaidChatModel)
+		nativeClaudeModel, nativeOpenAIModel, nativeUnpricedModel, nativeChatModel, nativeUnroutedChatModel)
 	w.exec(`INSERT INTO ob_native_routes(model_id,group_id) VALUES ($1,9001),($2,9002),($3,9001),($4,9003)`,
 		nativeClaudeModel, nativeOpenAIModel, nativeUnpricedModel, nativeChatModel)
 	w.exec(`INSERT INTO ob_native_exclusive_routes(model_id,group_id) VALUES ($1,9004)`, nativeClaudeModel)
@@ -730,7 +730,7 @@ func TestOneBridgeNativeGateway(t *testing.T) {
 		require.Equal(t, http.StatusOK, reply.Status, reply.Body)
 		require.Len(t, w.supplier.seen(), before+1)
 		require.Equal(t, unitsFor(1000, 500, nativeClaudeRate), w.charges(user, 1))
-		// Nothing of it went through the prepaid ledger.
+		// Nothing was held for it.
 		require.Zero(t, w.scalar(`SELECT count(*) FROM ob_reservations WHERE user_id=$1`, user))
 	})
 
@@ -881,12 +881,11 @@ func TestOneBridgeNativeGateway(t *testing.T) {
 		require.Equal(t, 2*want+unitsFor(4000, 200, nativeOpenAIRate), w.charges(user, 3))
 	})
 
-	t.Run("a workbuddy model that is not listed is left to the prepaid path", func(t *testing.T) {
+	t.Run("a workbuddy model that is not listed is refused", func(t *testing.T) {
 		user, device := w.account("workbuddy", 0, 5*walletUnits)
 		before := len(w.supplier.seen())
-		// The prepaid path has no tariff for this model and says so. The
-		// native gateway was not asked.
-		reply := w.send("/v1/chat/completions", device, fmt.Sprintf(`{"model":%q,"messages":[{"role":"user","content":"hi"}]}`, nativePrepaidChatModel))
+		// Nothing else serves the model, and the supplier is not asked.
+		reply := w.send("/v1/chat/completions", device, fmt.Sprintf(`{"model":%q,"messages":[{"role":"user","content":"hi"}]}`, nativeUnroutedChatModel))
 		require.Equal(t, http.StatusServiceUnavailable, reply.Status, reply.Body)
 		require.Len(t, w.supplier.seen(), before)
 		require.Zero(t, w.scalar(`SELECT count(*) FROM usage_logs WHERE user_id=$1`, user))

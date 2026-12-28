@@ -1,12 +1,12 @@
 # OneBridge 服务端工程交接
 
-[统一模型目录、实时结算与离线验收](portal-support-pricing.md#统一价目表) · [独享线路与零费用验收](private-routes.md) · [渠道定价校验](native-pricing-vectors.md) · [原生网关钱包计费](native-wallet-billing.md)
+[统一模型目录与离线验收](portal-support-pricing.md#统一价目表) · [渠道定价校验](native-pricing-vectors.md) · [原生网关钱包计费](native-wallet-billing.md) · [独享线路（专属分组）](native-wallet-billing.md#专属分组)
 
 候选代码的本地验证结果和待取得的生产证据见[候选验收记录](v1-candidate-checks-2026-12-03.md)。网关、钱包、试用、收退款及每日对账的操作步骤见[邀请试点运行手册](invitation-runbook.md)。供应商实扣验收、提并发、预付余额告警及冷备切流见[新加坡部署运维手册](singapore-operations.md)。
 
 OneBridge 的网关、Web 控制台和共享契约在此仓库维护。桌面端独立构建、测试和发版。服务端使用 Go、Gin、Ent、PostgreSQL、Redis 和 Vue 3。[V1 架构决策](onebridge_v1_architecture.md) · [桌面端交接](https://github.com/Corwin-Code/onebridge-desktop/blob/main/docs/onebridge/README.md)
 
-当前官网与 API 网关部署在加州。官网、用户和管理员控制台的最新原型、双域名部署和回归入口见[官网发布手册](public-site.md)。WorkBuddy 使用专属设备绑定，模型的发布见[模型发布与撤回手册](workbuddy-models.md)。发布后的模型列入原生线路就按用量后付，没列入的仍按手填价预付（GPT 沿用 Responses 适配，Gemini 与 DeepSeek 使用原生 Chat Completions），见 [WorkBuddy 的聊天请求](native-wallet-billing.md#workbuddy-的聊天请求)。[三工具契约 draft.5](../../contracts/onebridge/v1/draft.5/openapi.json)在 draft.4 上增补按用量后付的规则，发送 draft.4 的桌面端照旧得到 draft.4。[模型目录契约 2.0](../../contracts/onebridge/model-catalog.openapi.json)
+当前官网与 API 网关部署在加州。官网、用户和管理员控制台的最新原型、双域名部署和回归入口见[官网发布手册](public-site.md)。Claude Code、Codex 和 WorkBuddy 各用专属的设备绑定，三个工具的请求都按用量后付：模型在管理端发布并列入原生线路后提供，没有列入的不提供，见[让一个模型上这条路径](native-wallet-billing.md#让一个模型上这条路径)和 [WorkBuddy 的聊天请求](native-wallet-billing.md#workbuddy-的聊天请求)。早先先冻结后结算的预付路径和独享试点线路已经删除，留下的历史记录见[预付路径留下的东西](native-wallet-billing.md#预付路径留下的东西)。[三工具契约 draft.5](../../contracts/onebridge/v1/draft.5/openapi.json)写的是按用量后付的规则，发送 draft.4 的桌面端照旧得到 draft.4。[模型目录契约 2.1](../../contracts/onebridge/model-catalog.openapi.json)
 
 官网与网页控制台的登录期限、在线咨询、模型价目发布和验收入口见[官网与控制台运行手册](portal-support-pricing.md)。
 
@@ -67,10 +67,10 @@ gh pr checks "$sync_branch" --repo Corwin-Code/onebridge-server --required --wat
 **部署脚本检查。** `shell` 在 Ubuntu 运行。Apple 容器生命周期测试沿用模拟容器，Linux 下仅为测试进程适配 BSD `stat` 参数和 `plutil -extract` 读取。文件权限来自真实文件。修改 Apple 部署脚本时，在 macOS 仓库根目录另跑 `/bin/bash deploy/tests/apple-container-test.sh`，确认系统自带命令兼容。
 
 - **原项目 CI。** Go 版本取自 `backend/go.mod`，Node 和 pnpm 版本见工作流。在仓库根执行 `pnpm --dir frontend install --frozen-lockfile`、`make -C backend test-unit`、`make -C backend test-integration` 和 `make test-frontend`。集成测试需要可用的容器环境。[原项目 CI](../../.github/workflows/backend-ci.yml) · [开发指南](../../DEV_GUIDE.md)
-- **冻结、重试与扣费。** 用真实 PostgreSQL 和供应商桩争用同一钱包，核对冻结、捕获和释放守恒。对 Messages／Responses 均检查最终物理出站的输出硬限和次数。模拟重试、断流及重复回执，验证同一预留只发送一次、待核可恢复、客户最多扣一次。独享线路的扣款不超过冻结额，回执超界时停用线路。其余线路按回执实际用量结算，超过冻结额时补扣不超过可用余额，差额记差异。[钱包并发与结算](../../backend/internal/clientbridge/store_integration_test.go) · [最终出站测试](../../backend/internal/handler/clientbridge_gateway_integration_test.go) · [独享线路封顶](../../backend/internal/clientbridge/authorized_charge_integration_test.go) · [超额结算](../../backend/internal/handler/clientbridge_models_integration_test.go)
-- **原生网关钱包计费。** Claude Code、Codex 和 WorkBuddy 的设备 Key 都走原生网关，用量在请求结束后从钱包扣。WorkBuddy 按模型迁：列入 `ob_native_routes` 的模型后付，没列入的和旧的独享试点线路仍先冻结后结算。独享线路用 Sub2API 的[专属分组](native-wallet-billing.md#专属分组)来做：被授权的账户从专属分组提供，同样后付。同步上游后核对文档列出的九处改动和网关聊天接口的两处行为，并跑整链路测试：赠额先扣、欠费后拒绝、扣款失败重试且只扣一次、并发上限、聊天请求在流式和非流式下都按用量扣费。[改动清单与测试命令](native-wallet-billing.md#同步上游时要核对的地方) · [整链路测试](../../backend/cmd/server/onebridge_native_integration_test.go)
+- **拒绝、目录与历史记录。** 设备 Key 的请求只有后付一条路径。用真实 PostgreSQL 核对：没有后付路径或模型没有列出时三个工具都返回 503，工具与接口对不上返回 403，都不留冻结；模型发布后要列入原生线路才对外列出，下架和分组停用随即生效；预付时期的记录仍能从账户汇总、导出和运营报表读出；迁移 278 在还有未了结的预付请求、试点记录或带标记的上游账号时拒绝执行。[入口的拒绝](../../backend/internal/handler/clientbridge_gateway_integration_test.go) · [目录生命周期](../../backend/internal/handler/clientbridge_models_integration_test.go) · [历史记录的读取](../../backend/internal/clientbridge/native_usage_integration_test.go) · [迁移的保护](../../backend/internal/clientbridge/store_integration_test.go)
+- **原生网关钱包计费。** Claude Code、Codex 和 WorkBuddy 的设备 Key 都走原生网关，用量在请求结束后从钱包扣，模型列入 `ob_native_routes` 才提供。独享线路用 Sub2API 的[专属分组](native-wallet-billing.md#专属分组)来做：被授权的账户从专属分组提供，同样后付。同步上游后核对文档列出的九处改动和网关聊天接口的两处行为，并跑整链路测试：赠额先扣、欠费后拒绝、扣款失败重试且只扣一次、并发上限、聊天请求在流式和非流式下都按用量扣费。[改动清单与测试命令](native-wallet-billing.md#同步上游时要核对的地方) · [整链路测试](../../backend/cmd/server/onebridge_native_integration_test.go)
 - **原生路径的功能门。** 这条路径默认全部放行：客户端要什么就原样转给上游，包括网页搜索、服务端压缩和各价格档。上游另收而没算进用户账单的成本由零售价覆盖、靠对账来看。默认只拒绝留在上游的状态（`previous_response_id` 等），拒绝时 `reason` 为 `unsupported_feature`。名单 `onebridge.native_gate` 留作刹车：某一项成本失控时写一条配置把它单独禁掉，不用发版。标记为放行的内部账号不受名单限制，上游回报的搜索次数等分项记在 `ob_native_ungated_requests`。对账：任何账号的请求用到搜索、代码执行、另起的模型调用或指定地区时在 `ob_native_extras` 留一行，运营报表和管理员控制台按天列出扣款、成本和这几样的合计，拿去对供应商的实扣。[放行的代价](native-wallet-billing.md#放行的代价) · [对账](native-wallet-billing.md#对账) · [禁掉一项功能](native-wallet-billing.md#禁掉一项功能) · [名单的写法](native-wallet-billing.md#名单在配置里) · [放行账号](native-wallet-billing.md#放行账号) · [判断代码](../../backend/internal/clientbridge/native_gate.go)
-- **币种与契约。** 以 ¥1 为对照，比较订单 100 分、钱包 100,000,000 单位，以及 Web、账单和 CSV 的 CNY 展示。旧账与采购保留原币种，按锁定的 `tariff_version` 复算。跑 OpenAPI draft.2／draft.3、离线路由及兼容样例，核对桌面锁定的契约摘要。[OneBridge 专项 CI](../../.github/workflows/onebridge-contract.yml) · [计费与契约决策](onebridge_v1_architecture.md)
+- **币种与契约。** 以 ¥1 为对照，比较订单 100 分、钱包 100,000,000 单位，以及 Web、账单和 CSV 的 CNY 展示。旧账与采购保留原币种，预付时期的记录按当时锁定的 `tariff_version` 读出。跑 OpenAPI draft.2／draft.3、离线路由及兼容样例，核对桌面锁定的契约摘要。[OneBridge 专项 CI](../../.github/workflows/onebridge-contract.yml) · [计费与契约决策](onebridge_v1_architecture.md)
 
 ## 确认数据库集成测试实际执行
 

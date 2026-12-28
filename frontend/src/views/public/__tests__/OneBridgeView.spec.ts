@@ -31,27 +31,42 @@ beforeEach(() => {
   account.isAuthenticated = false
   api.get.mockImplementation(async (path: string) => ({
     data:
-      path === '/onebridge/prices'
-        ? { routes: [] }
-        : path === '/client/devices'
-          ? { items: [] }
-          : summary
+      path === '/public/models' || path === '/client/devices' ? { items: [] } : summary
   }))
 })
 
 describe('OneBridge console', () => {
-  it('labels both native tools on the public price list', async () => {
+  it('lists what the model catalog charges, for each tool a model is offered to', async () => {
+    const band = { input_price_cny: '2.00', cache_read_price_cny: '0.20', output_price_cny: '8.00' }
     api.get.mockResolvedValue({
       data: {
-        routes: ['claude_code', 'codex_cli'].map((tool) => ({
-          tool, model: 'fixture', tariff_version: 'v1'
-        }))
+        items: [
+          { model_id: 'flat', display_name: 'Flat', tools: ['claude_code', 'codex_cli'], ...band },
+          {
+            model_id: 'banded',
+            display_name: 'Banded',
+            tools: ['workbuddy'],
+            ...band,
+            price_bands: [
+              { max_context_tokens_inclusive: 200000, ...band },
+              { ...band, max_context_tokens_inclusive: null, input_price_cny: '4.00' }
+            ]
+          }
+        ]
       }
     })
     const view = render()
     await flushPromises()
-    expect(view.text()).toContain('Claude Code')
-    expect(view.text()).toContain('Codex（CLI / 桌面端通用）')
+    const [flat, banded] = view.findAll('section')[0].findAll('div')
+    expect(flat.text()).toContain('Flat · Claude Code、Codex（CLI / 桌面端通用）')
+    expect(flat.findAll('p').map((p) => p.text())).toEqual([
+      '上下文上限 不限 · 每百万 token 输入 ¥2.00，输出 ¥8.00，缓存读取 ¥0.20'
+    ])
+    expect(banded.text()).toContain('Banded · WorkBuddy')
+    expect(banded.findAll('p').map((p) => p.text())).toEqual([
+      '上下文上限 200000 · 每百万 token 输入 ¥2.00，输出 ¥8.00，缓存读取 ¥0.20',
+      '上下文上限 不限 · 每百万 token 输入 ¥4.00，输出 ¥8.00，缓存读取 ¥0.20'
+    ])
     view.unmount()
   })
   it('retries the same refund review after the administrator verifies the session', async () => {
@@ -60,8 +75,8 @@ describe('OneBridge console', () => {
     account.isAuthenticated = true
     api.get.mockImplementation(async (path: string) => ({
       data:
-        path === '/onebridge/prices'
-          ? { routes: [] }
+        path === '/public/models'
+          ? { items: [] }
           : [
               {
                 refund_request_id: 'ticket',
@@ -93,7 +108,7 @@ describe('OneBridge console', () => {
   it('offers public prices and downloads without fetching a private wallet', async () => {
     const view = render()
     await flushPromises()
-    expect(api.get.mock.calls.map((c) => c[0])).toEqual(['/onebridge/prices'])
+    expect(api.get.mock.calls.map((c) => c[0])).toEqual(['/public/models'])
     expect(view.get('a[href="https://onebridge.site/downloads"]').exists()).toBe(true)
     view.unmount()
   })
@@ -107,7 +122,7 @@ describe('OneBridge console', () => {
         return new Promise((resolve) => {
           deliver = () => resolve({ data: summary })
         })
-      return { data: path === '/onebridge/prices' ? { routes: [] } : { items: [] } }
+      return { data: { items: [] } }
     })
     const view = render()
     await flushPromises()

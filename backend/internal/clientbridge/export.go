@@ -9,9 +9,10 @@ import (
 )
 
 // Stream a bounded time interval ordered by time and request ID. Decimal strings
-// preserve all eight digits and the immutable tariff version identifies the price.
-// Native usage is charged at the rates in force when the request ends and has no
-// tariff version.
+// preserve all eight digits. Usage is charged at the rates in force when the
+// request ends and has no tariff version. A request from before every tool was
+// billed after use was held against a frozen price, and its row names the
+// version of that price.
 func (s *Store) ExportUsage(ctx context.Context, user int64, from, to time.Time, dest io.Writer) error {
 	if !to.After(from) || to.Sub(from) > 32*24*time.Hour {
 		return fault(400, "invalid_date_range")

@@ -1,4 +1,4 @@
-// Package clientbridge implements the OneBridge prepaid account and device boundary.
+// Package clientbridge implements the OneBridge account, wallet and device boundary.
 package clientbridge
 
 import (
@@ -13,7 +13,6 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
-	"sync/atomic"
 )
 
 const UnitsPerYuan int64 = 100_000_000
@@ -32,7 +31,6 @@ func fault(status int, reason string) error { return &Fault{Status: status, Reas
 
 type Store struct {
 	feed        catalogFeed
-	prices      atomic.Pointer[priceCache]
 	priceNotify func(context.Context, int64)
 	db          *sql.DB
 	seal        cipher.AEAD

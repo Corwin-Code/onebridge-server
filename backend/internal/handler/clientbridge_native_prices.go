@@ -14,13 +14,6 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/service"
 )
 
-// nativeOnly reports whether tool is served by the native gateway alone.
-// WorkBuddy is served there for the models listed for the path, and on the
-// prepaid path for the others.
-func nativeOnly(tool string) bool {
-	return tool == "claude_code" || tool == "codex_cli"
-}
-
 // nativeOffer is a model the native path serves: the group it is served from
 // and what it costs there.
 type nativeOffer struct {
@@ -79,16 +72,11 @@ func (h *ClientBridgeHandler) served(ctx context.Context, user int64, models []s
 
 // publicCatalog is the published catalog with the prices an account pays.
 //
-// A model listed for the native path is charged by the native gateway, for
-// every tool it is offered to. It costs what the billing engine charges on its
-// retail group, so its hand-set prices are replaced with the engine's: the
-// same resolution a charge goes through, read when the catalog is. One that
-// cannot be priced there is served to no tool and is left out.
-//
-// A model that is not listed for the path is not offered to Claude Code or
-// Codex, whatever it was published with. WorkBuddy is served it on the prepaid
-// path, at the prices the operator set when publishing the model, and the
-// catalog shows those.
+// A model costs what the billing engine charges on its retail group, for
+// every tool it is offered to: the same resolution a charge goes through,
+// read when the catalog is. The prices the operator recorded with the model
+// are replaced with those. A model that has no retail group, or that cannot
+// be priced on it, is served to no tool and is left out.
 func (h *ClientBridgeHandler) publicCatalog(ctx context.Context) (clientbridge.Catalog[clientbridge.Price], error) {
 	page, err := h.store.PublicCatalog(ctx)
 	if err != nil || len(page.Items) == 0 {
@@ -107,31 +95,18 @@ func (h *ClientBridgeHandler) publicCatalog(ctx context.Context) (clientbridge.C
 	}
 	kept := page.Items[:0]
 	for _, item := range page.Items {
-		offer, listed := served[item.Model]
-		switch {
-		case offer != nil:
+		if offer := served[item.Model]; offer != nil {
 			offer.state(&item)
-		case listed:
-			continue
-		default:
-			if item.Tools = slices.DeleteFunc(item.Tools, nativeOnly); len(item.Tools) == 0 {
-				continue
-			}
+			kept = append(kept, item)
 		}
-		kept = append(kept, item)
 	}
 	page.Items = kept
 	return page, nil
 }
 
-// offered returns the routes an account can use. A route to a model the
-// native path serves is kept without the prepaid prices it was published
-// with: the path charges what the model catalog states. A route of Claude Code
-// or Codex to any other model is left out, and so is one of WorkBuddy to a
-// model that is listed for the path and cannot be priced there. What is left
-// are the routes of WorkBuddy that the prepaid path serves, with their prices.
-//
-// The routes are those of user, who is also served the models of the exclusive
+// offered returns those of routes that a request can take: the routes to
+// models the billing engine can price on the group they are served from. The
+// routes are those of user, who is also served the models of the exclusive
 // groups the account was granted. User zero is nobody in particular.
 func (h *ClientBridgeHandler) offered(ctx context.Context, user int64, routes []clientbridge.Route) ([]clientbridge.Route, error) {
 	models := make([]string, 0, len(routes))
@@ -142,18 +117,7 @@ func (h *ClientBridgeHandler) offered(ctx context.Context, user int64, routes []
 	if err != nil {
 		return nil, err
 	}
-	kept := routes[:0]
-	for _, route := range routes {
-		offer, listed := served[route.Model]
-		switch {
-		case offer != nil:
-			route.Bands = nil
-		case listed || nativeOnly(route.Tool):
-			continue
-		}
-		kept = append(kept, route)
-	}
-	return kept, nil
+	return slices.DeleteFunc(routes, func(route clientbridge.Route) bool { return served[route.Model] == nil }), nil
 }
 
 // state writes the offer's prices into item.

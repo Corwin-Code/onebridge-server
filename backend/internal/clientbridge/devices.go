@@ -174,6 +174,15 @@ func (s *Store) bind(ctx context.Context, user int64, op string, in DeviceBind) 
 	}
 	return
 }
+
+// ForgetReplays drops the sealed key of each bind operation whose replay window
+// has closed. The key is kept only so that a retried bind can be answered with
+// the key the first attempt issued.
+func (s *Store) ForgetReplays(ctx context.Context) error {
+	_, err := s.db.ExecContext(ctx, "UPDATE ob_bind_operations SET sealed_key=NULL WHERE sealed_key IS NOT NULL AND replay_until<=now()")
+	return err
+}
+
 func (s *Store) Devices(ctx context.Context, user int64, cursor string, limit int, includeWorkBuddy bool) (DevicesPage, error) {
 	return s.listDevices(ctx, user, cursor, limit, includeWorkBuddy, false)
 }

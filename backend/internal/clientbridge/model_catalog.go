@@ -4,16 +4,30 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 
-	"github.com/google/uuid"
 	"github.com/lib/pq"
 )
 
+var (
+	routeModel   = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,199}$`)
+	quoteDecimal = regexp.MustCompile(`^(0|[1-9][0-9]{0,11})(\.[0-9]{1,12})?$`)
+)
+
+func positiveQuote(s string) bool {
+	return quoteDecimal.MatchString(s) && strings.Trim(s, "0.") != ""
+}
+
 // Model is the operator representation. No field from ModelRoute is serialized
 // by the public endpoints, including on errors.
+//
+// A published model is offered to its tools once ob_native_routes points it at
+// a retail group, and is charged what the billing engine charges on that
+// group. The prices and the routes kept here are the operator's record of the
+// model: nothing is charged at these prices and nothing is sent by these
+// routes.
 type Model struct {
 	ID     string       `json:"model_id"`
 	Name   string       `json:"display_name"`
@@ -123,7 +137,7 @@ func (s *Store) Models(ctx context.Context) (out ModelList, err error) {
 	// snapshot as the editable rows so a reload never loses pending changes.
 	if err = tx.QueryRowContext(ctx, `SELECT version,
    ARRAY(SELECT model_id FROM public_pricing_catalog WHERE deleted_at IS NULL AND draft IS NOT NULL ORDER BY model_id),
-   ARRAY(SELECT model_id FROM public_pricing_catalog p WHERE p.status='published' AND `+callablePriceSQL+` ORDER BY model_id)
+   ARRAY(SELECT model_id FROM public_pricing_catalog p WHERE p.status='published' AND `+listedSQL+` ORDER BY model_id)
    FROM ob_catalog_revision`).Scan(&out.Version, pq.Array(&out.Pending), pq.Array(&out.Live)); err != nil {
 		return out, err
 	}
@@ -160,7 +174,7 @@ func (s *Store) RouteOptions(ctx context.Context) (json.RawMessage, error) {
 	var b []byte
 	e := s.db.QueryRowContext(ctx, `SELECT coalesce(jsonb_agg(q ORDER BY group_id),'[]') FROM (
  SELECT group_id,platform,count(*) AS accounts FROM ob_route_accounts
- WHERE schedulable AND NOT private_only AND NOT is_exclusive AND platform IN ('openai','anthropic')
+ WHERE schedulable AND NOT is_exclusive AND platform IN ('openai','anthropic')
  GROUP BY group_id,platform) q`).Scan(&b)
 	return b, e
 }
@@ -313,24 +327,16 @@ func publishModels(ctx context.Context, tx *sql.Tx, operator, v int64, models []
 		return err
 	}
 	for _, m := range models {
+		// The catalog names the protocol a model is spoken to on. WorkBuddy
+		// speaks chat completions, and is named only where it is the one tool.
 		protocol := "responses"
-		if slices.Contains(m.Tools, "claude_code") {
-			protocol = "messages"
-			if len(m.Tools) > 1 {
-				protocol = "messages / responses"
-			}
-		}
-		// The desktop contract keeps its existing billing protocol enum. Freeze
-		// the actual wire format alongside each version, including admin reprices.
-		var chat bool
-		if err = tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT FROM ob_workbuddy_chat_models WHERE model_id=$1)", m.ID).Scan(&chat); err != nil {
-			return err
-		}
-		if chat {
-			if !slices.Equal(m.Tools, []string{"workbuddy"}) {
-				return fault(422, "invalid_tool")
-			}
+		switch {
+		case slices.Equal(m.Tools, []string{"workbuddy"}):
 			protocol = "chat/completions"
+		case slices.Contains(m.Tools, "claude_code") && len(m.Tools) > 1:
+			protocol = "messages / responses"
+		case slices.Contains(m.Tools, "claude_code"):
+			protocol = "messages"
 		}
 		if _, err = tx.ExecContext(ctx, `UPDATE public_pricing_catalog SET display_name=$2,family=$3,tools=$4,sort_order=$5,
       input_price_cny=$6,cache_read_price_cny=$7,output_price_cny=$8,cache_write_price_cny=$9,protocol=$10,
@@ -357,65 +363,8 @@ func publishModels(ctx context.Context, tx *sql.Tx, operator, v int64, models []
      VALUES($1,$2,$3,$4,$5,$6,$7)`, m.ID, v, r.Group, r.Upstream, r.Priority, r.Enabled, quote); err != nil {
 				return err
 			}
-			if !r.Enabled || m.Status != "published" {
-				continue
-			}
-			for _, tool := range m.Tools {
-				if err = createModelTariff(ctx, tx, m, r, tool, v, quote, chat); err != nil {
-					return err
-				}
-			}
-		}
-		if m.Status == "published" {
-			var count int
-			if err = tx.QueryRowContext(ctx, `SELECT count(DISTINCT t.tool) FROM ob_effective_routes e JOIN ob_tariff_versions t ON t.version=e.tariff_version
-    WHERE t.model=$1 AND t.rules->>'catalog_version'=$2 AND e.enabled`, m.ID, strconv.FormatInt(v, 10)).Scan(&count); err != nil {
-				return err
-			}
-			if count != len(m.Tools) {
-				return fault(422, "model_unavailable")
-			}
 		}
 	}
 	_, err = tx.ExecContext(ctx, "UPDATE ob_catalog_revision SET version=$1", v)
-	return err
-}
-
-func rateUnits(p string) string {
-	whole, frac, _ := strings.Cut(p, ".")
-	return strings.TrimLeft(whole+(frac + "00000000")[:8], "0")
-}
-func createModelTariff(ctx context.Context, tx *sql.Tx, m Model, r ModelRoute, tool string, v int64, quote []byte, chat bool) error {
-	protocol := "responses"
-	if tool == "claude_code" {
-		protocol = "messages"
-	}
-	units := func(p string) string {
-		val := rateUnits(p)
-		if val == "" {
-			return "0"
-		}
-		return val
-	}
-	read, write := units(m.Read), units(m.Write)
-	bands, err := json.Marshal([]Band{{Input: units(m.Input), Output: units(m.Output), Read: &read, Writes: map[string]string{"5m": write, "1h": write}}})
-	if err != nil {
-		return err
-	}
-	overhead := int64(64)
-	rules, err := json.Marshal(NativeRules{CatalogVersion: v, ChatCompletions: chat, InputOverhead: &overhead, InputPerByte: 1, MaxInput: 1 << 25, OpaqueAllowance: 1,
-		OutputPolicy: OutputPolicy{Maximum: 65536, MinimumToolCap: 2048, Supports2048: true}})
-	if err != nil {
-		return err
-	}
-	version := "model/" + uuid.NewString()
-	if _, err = tx.ExecContext(ctx, `INSERT INTO ob_tariff_versions(version,group_id,tool,protocol,model,purchase_unit,source_quote,
- exchange_rate,multiplier,retail_bands,rules,effective_at) VALUES($1,$2,$3,$4,$5,'CNY',$6,1,1,$7,$8,now())`, version, r.Group, tool, protocol, m.ID, quote, bands, rules); err != nil {
-		return err
-	}
-	if _, err = tx.ExecContext(ctx, `INSERT INTO ob_routes(tariff_version,enabled,trial_available) VALUES($1,true,true)`, version); err != nil {
-		return err
-	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO ob_catalog_tariffs(base_version,pricing_version,tariff_version) VALUES ($1,$2,$1)`, version, v)
 	return err
 }
