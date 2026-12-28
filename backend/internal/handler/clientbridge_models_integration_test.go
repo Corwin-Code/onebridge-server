@@ -473,11 +473,13 @@ func TestModelCatalogDeviceContract(t *testing.T) {
 		return w
 	}
 	// Published for Codex and not listed for the native path: a client is not
-	// told of a route it cannot use.
+	// told of a route it cannot use. WorkBuddy is served the model on the
+	// prepaid path, and its route carries the prices it is held and settled at.
 	f.serve()
 	unserved := call("GET", "profile", "0.1.0-draft.4", "", 200)
 	require.Len(t, gjson.Get(unserved.Body.String(), "data.routes").Array(), 1)
 	require.Equal(t, "workbuddy", gjson.Get(unserved.Body.String(), "data.routes.0.tool").String())
+	require.True(t, gjson.Get(unserved.Body.String(), "data.routes.0.retail_token_bands").IsArray())
 	f.serve("demo")
 	legacy := call("GET", "profile", "", "", 200)
 	active := call("GET", "profile", "0.1.0-draft.4", "", 200)
@@ -495,9 +497,9 @@ func TestModelCatalogDeviceContract(t *testing.T) {
 		route := p.Get(`routes.#(tool=="` + tool + `")`)
 		require.Equal(t, "demo", route.Get("model").String())
 		require.NotEmpty(t, route.Get("tariff_version").String())
-		// Codex pays what the model catalog states. WorkBuddy's route carries
-		// the prices it is held and settled at.
-		require.Equal(t, tool == "workbuddy", route.Get("retail_token_bands").Exists(), tool)
+		// A model listed for the native path costs what the model catalog
+		// states, for either tool, and its routes carry no prices.
+		require.False(t, route.Get("retail_token_bands").Exists(), tool)
 		body := fmt.Sprintf(`{"tool":%q,"installation_id":%q,"label":"Fixture"}`, tool, uuid.NewString())
 		dev := call("POST", "devices/bind", deviceContract, body, 201)
 		require.Equal(t, tool, gjson.Get(dev.Body.String(), "data.tool").String())

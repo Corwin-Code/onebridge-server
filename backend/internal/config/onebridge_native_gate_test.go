@@ -29,8 +29,11 @@ func TestLoadOneBridgeNativeGateDefaults(t *testing.T) {
 	require.Equal(t, []string{"*"}, gate.Messages.ContextEdits)
 	require.Equal(t, []string{"previous_response_id", "conversation", "prompt", "background_options", "background"}, gate.Responses.Refuse)
 	require.Equal(t, []string{"*"}, gate.Responses.Tools)
+	// The chat protocol keeps no state at the supplier that a list could name.
+	require.Equal(t, []string{"*"}, gate.Chat.Tools)
 	for _, list := range [][]string{gate.Messages.Only, gate.Messages.RefuseTools, gate.Messages.RefuseContextEdits,
-		gate.Responses.Only, gate.Responses.RefuseTools, gate.Responses.ContextEdits, gate.Responses.RefuseContextEdits} {
+		gate.Responses.Only, gate.Responses.RefuseTools, gate.Responses.ContextEdits, gate.Responses.RefuseContextEdits,
+		gate.Chat.Refuse, gate.Chat.Only, gate.Chat.RefuseTools, gate.Chat.ContextEdits, gate.Chat.RefuseContextEdits} {
 		require.Empty(t, list)
 	}
 	require.Equal(t, want.Messages.Refuse, gate.Messages.Refuse)
@@ -47,6 +50,8 @@ func TestLoadOneBridgeNativeGateDefaults(t *testing.T) {
 	require.NotContains(t, strict.Messages.Tools, "*")
 	require.NotContains(t, strict.Responses.Tools, "web_search")
 	require.NotContains(t, strict.Messages.ContextEdits, "compact")
+	require.Contains(t, strict.Chat.Refuse, "web_search_options")
+	require.NotContains(t, strict.Chat.Tools, "*")
 	// Whatever the default lists refuse, the strict ones refuse too.
 	require.Subset(t, strict.Messages.Refuse, want.Messages.Refuse)
 	require.Subset(t, strict.Responses.Refuse, want.Responses.Refuse)
@@ -68,6 +73,9 @@ onebridge:
     responses:
       refuse: []
       refuse_tools: [web_search, "shell@supplier"]
+    chat:
+      refuse: [web_search_options, audio]
+      only: ["service_tier=default"]
 gateway:
   usage_record:
     overflow_policy: sync
@@ -87,6 +95,9 @@ billing:
 	require.Equal(t, want.Responses.Tools, gate.Responses.Tools)
 	require.Equal(t, []string{"web_search", "shell@supplier"}, gate.Responses.RefuseTools)
 	require.Empty(t, gate.Responses.Only)
+	require.Equal(t, []string{"web_search_options", "audio"}, gate.Chat.Refuse)
+	require.Equal(t, []string{"service_tier=default"}, gate.Chat.Only)
+	require.Equal(t, want.Chat.Tools, gate.Chat.Tools)
 
 	// The environment can replace a list too, with commas between entries.
 	resetViperWithJWTSecret(t)
@@ -95,6 +106,7 @@ billing:
 	t.Setenv("ONEBRIDGE_NATIVE_GATE_MESSAGES_REFUSE_CONTEXT_EDITS", "compact")
 	t.Setenv("ONEBRIDGE_NATIVE_GATE_RESPONSES_ONLY", "service_tier=auto")
 	t.Setenv("ONEBRIDGE_NATIVE_GATE_RESPONSES_REFUSE_TOOLS", "web_search")
+	t.Setenv("ONEBRIDGE_NATIVE_GATE_CHAT_REFUSE", "web_search_options")
 	cfg, err = Load()
 	require.NoError(t, err)
 	require.Equal(t, []string{"bash", "memory"}, cfg.OneBridge.NativeGate.Messages.Tools)
@@ -102,6 +114,7 @@ billing:
 	require.Equal(t, []string{"compact"}, cfg.OneBridge.NativeGate.Messages.RefuseContextEdits)
 	require.Equal(t, []string{"service_tier=auto"}, cfg.OneBridge.NativeGate.Responses.Only)
 	require.Equal(t, []string{"web_search"}, cfg.OneBridge.NativeGate.Responses.RefuseTools)
+	require.Equal(t, []string{"web_search_options"}, cfg.OneBridge.NativeGate.Chat.Refuse)
 	require.Equal(t, want.Messages.Refuse, cfg.OneBridge.NativeGate.Messages.Refuse)
 	require.Equal(t, want.Responses.Refuse, cfg.OneBridge.NativeGate.Responses.Refuse)
 }
@@ -134,6 +147,9 @@ onebridge:
 		"another type at the supplier": "    responses:\n      tools: [\"web_search@supplier\"]\n",
 		"an edit in capitals":          "    messages:\n      context_edits: [Compact]\n",
 		"context edits on responses":   "    responses:\n      context_edits: [compact]\n",
+		"context edits on chat":        "    chat:\n      context_edits: [compact]\n",
+		"a supplier tool on chat":      "    chat:\n      tools: [\"shell@supplier\"]\n",
+		"a chat field in capitals":     "    chat:\n      refuse: [Audio]\n",
 		"every tool type refused":      "    messages:\n      refuse_tools: [\"*\"]\n",
 		"a refused type in capitals":   "    responses:\n      refuse_tools: [Web_Search]\n",
 		"a refused supplier tool here": "    messages:\n      refuse_tools: [\"tool_search@supplier\"]\n",

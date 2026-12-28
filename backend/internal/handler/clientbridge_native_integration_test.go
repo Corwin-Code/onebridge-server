@@ -65,7 +65,7 @@ type nativeEntry struct {
 // entry of these tests runs with it, so that they see the gate refuse.
 func strictNativeGate() *clientbridge.Gate {
 	lists := config.StrictNativeGate()
-	return clientbridge.NewGate(clientbridge.GateRules(lists.Messages), clientbridge.GateRules(lists.Responses))
+	return clientbridge.NewGate(clientbridge.GateRules(lists.Messages), clientbridge.GateRules(lists.Responses), clientbridge.GateRules(lists.Chat))
 }
 
 func newNativeEntry(t *testing.T) *nativeEntry {
@@ -133,7 +133,7 @@ func newNativeEntry(t *testing.T) *nativeEntry {
 	// The routes run key authentication after ManagedGateway under this same
 	// condition; here the next handler stands in for everything after it.
 	for _, path := range []string{"/v1/messages", "/v1/messages/count_tokens", "/v1/responses", "/v1/responses/compact",
-		"/v1/responses/input_tokens", "/responses/compact", "/backend-api/codex/responses/compact"} {
+		"/v1/responses/input_tokens", "/responses/compact", "/backend-api/codex/responses/compact", "/v1/chat/completions"} {
 		// The routes name the request before the entry sees it.
 		e.router.POST(path, middleware.ClientRequestID(), e.h.ManagedGateway, next)
 	}
@@ -242,6 +242,99 @@ func TestManagedGatewayNativeResponses(t *testing.T) {
 	require.Len(t, e.asked, 1)
 	require.Equal(t, 512, e.asked[0].MaxTokens)
 	require.Equal(t, len(e.seen.body), e.asked[0].BodyBytes)
+}
+
+// WorkBuddy speaks chat completions. A request for a model that is listed for
+// the native path is handed to the native gateway as it came, on the retail
+// group of the model. One for a model that is not listed stays on the prepaid
+// path.
+func TestManagedGatewayNativeChatCompletions(t *testing.T) {
+	e := newNativeEntry(t)
+	e.group.Platform = service.PlatformOpenAI
+	_, err := e.db.Exec(`INSERT INTO groups(id,platform) VALUES (903,'openai');
+ INSERT INTO public_pricing_catalog(model_id,protocol,tools,input_price_cny,cache_read_price_cny,output_price_cny,is_public,pricing_version) VALUES
+ ('native-chat','chat/completions','{workbuddy}',1,0,2,true,1),('prepaid-chat','chat/completions','{workbuddy}',1,0,2,true,1);
+ UPDATE public_pricing_catalog SET tools='{codex_cli,workbuddy}' WHERE model_id='native-gpt';
+ INSERT INTO ob_native_routes(model_id,group_id) VALUES ('native-chat',903)`)
+	require.NoError(t, err)
+	buddy, codex := e.device(1, "workbuddy"), e.device(1, "codex_cli")
+	console, _, err := e.store.IssueAPIKey(context.Background(), 2, uuid.NewString(), "fixture")
+	require.NoError(t, err)
+	chat := func(model, rest string) string {
+		return `{"model":"` + model + `","messages":[{"role":"user","content":"hi"}]` + rest + `}`
+	}
+
+	// Either field can name the output limit. The estimate takes the larger.
+	body := chat("native-chat", `,"stream":true,"max_completion_tokens":512,"max_tokens":256`)
+	status, _ := e.post("/v1/chat/completions", buddy.Key, body)
+	require.Equal(t, http.StatusTeapot, status, e.reply)
+	require.True(t, e.seen.native)
+	require.EqualValues(t, 903, *e.seen.key.GroupID)
+	require.Equal(t, "OneBridge workbuddy", e.seen.key.Name)
+	require.EqualValues(t, 1, e.seen.key.UserID)
+	require.Equal(t, 2, e.seen.key.User.Concurrency, "an account that has never paid")
+	require.Equal(t, body, e.seen.body)
+	require.Len(t, e.asked, 1)
+	require.Equal(t, "native-chat", e.asked[0].Model)
+	require.Equal(t, 512, e.asked[0].MaxTokens)
+	require.Equal(t, len(body), e.asked[0].BodyBytes)
+
+	// A request that names no limit is estimated at the most the model may
+	// produce, at the price level it asks for. A completion is not stored.
+	status, _ = e.post("/v1/chat/completions", buddy.Key, chat("native-chat", `,"service_tier":"default","store":true`))
+	require.Equal(t, http.StatusTeapot, status, e.reply)
+	require.JSONEq(t, chat("native-chat", `,"service_tier":"default","store":false`), e.seen.body)
+	require.Zero(t, e.asked[1].MaxTokens)
+	require.Equal(t, "default", e.asked[1].ServiceTier)
+
+	// A model offered to Codex as well is served from the same group, and a
+	// console key is WorkBuddy on this endpoint.
+	status, _ = e.post("/v1/chat/completions", buddy.Key, chat("native-gpt", ``))
+	require.Equal(t, http.StatusTeapot, status, e.reply)
+	require.EqualValues(t, 902, *e.seen.key.GroupID)
+	status, _ = e.post("/v1/chat/completions", console.Key, chat("native-chat", ``))
+	require.Equal(t, http.StatusTeapot, status, e.reply)
+	require.True(t, e.seen.native)
+	require.EqualValues(t, 2, e.seen.key.UserID)
+	require.Equal(t, "OneBridge workbuddy", e.seen.key.Name)
+
+	// The gate applies the lists of the chat protocol, and an account that
+	// has never paid starts only what its balance covers.
+	status, reason := e.post("/v1/chat/completions", buddy.Key, chat("native-chat", `,"web_search_options":{}`))
+	require.Equal(t, http.StatusUnprocessableEntity, status)
+	require.Equal(t, "unsupported_feature", reason)
+	require.False(t, e.seen.reached)
+	e.ceiling = 3.01
+	status, reason = e.post("/v1/chat/completions", buddy.Key, body)
+	require.Equal(t, http.StatusPaymentRequired, status)
+	require.Equal(t, "insufficient_budget", reason)
+	require.False(t, e.seen.reached)
+	e.ceiling = 0
+	// A model the gateway cannot price is not served.
+	e.priced = false
+	status, reason = e.post("/v1/chat/completions", buddy.Key, body)
+	require.Equal(t, http.StatusServiceUnavailable, status)
+	require.Equal(t, "service_unavailable", reason)
+	require.False(t, e.seen.reached)
+	e.priced = true
+
+	// Each tool speaks its own protocol.
+	status, reason = e.post("/v1/chat/completions", codex.Key, chat("native-gpt", ``))
+	require.Equal(t, http.StatusForbidden, status)
+	require.Equal(t, "wrong_device_tool", reason)
+	status, reason = e.post("/v1/responses", buddy.Key, `{"model":"native-gpt","input":"hi"}`)
+	require.Equal(t, http.StatusForbidden, status)
+	require.Equal(t, "wrong_device_tool", reason)
+
+	// A model that is not listed for the path is left to the prepaid one,
+	// which answers for itself: this one has no tariff there. The native path
+	// estimated nothing for it.
+	estimated := len(e.asked)
+	status, _ = e.post("/v1/chat/completions", buddy.Key, chat("prepaid-chat", ``))
+	require.Equal(t, http.StatusServiceUnavailable, status, e.reply)
+	require.False(t, e.seen.reached)
+	require.Len(t, e.asked, estimated)
+	require.Equal(t, 6, estimated)
 }
 
 // The native gateway sends a compaction on without the output limit it names,
@@ -1009,8 +1102,9 @@ func TestManagedGatewayNativeCatalogPrices(t *testing.T) {
 	require.Empty(t, routes())
 	require.Empty(t, asked)
 
-	// WorkBuddy is on the prepaid path. A model published for it is listed
-	// for it alone, at the prices set by hand.
+	// The prepaid path serves WorkBuddy a model that is not listed for the
+	// native one. A model published for it is listed for it alone, at the
+	// prices set by hand.
 	_, err := e.db.Exec(`INSERT INTO ob_tariff_versions SELECT n.version,group_id,'workbuddy',protocol,model,purchase_unit,source_quote,exchange_rate,multiplier,retail_bands,rules,effective_at
    FROM ob_tariff_versions t, (VALUES ('w1'),('test/w1')) n(version) WHERE t.version='test/c1';
  INSERT INTO ob_routes(tariff_version,enabled,trial_available) VALUES ('test/w1',true,true);
@@ -1056,17 +1150,16 @@ func TestManagedGatewayNativeCatalogPrices(t *testing.T) {
 		}
 	}
 	require.Equal(t, []string{"fixture", "fixture", "fixture"}, asked)
-	// The routes of the two tools say where a model can be used. Their prices
-	// are the catalog's, so they carry none of their own; WorkBuddy's are what
-	// it is held and settled at.
+	// The routes say where a model can be used. A model listed for the native
+	// path is charged there for every tool, at the prices of the catalog, so
+	// its routes carry none of their own.
 	listed = routes()
 	require.Len(t, listed, 3)
-	for _, tool := range []string{"claude_code", "codex_cli"} {
+	for _, tool := range []string{"claude_code", "codex_cli", "workbuddy"} {
 		require.True(t, listed[tool].Exists(), tool)
 		require.NotEmpty(t, listed[tool].Get("tariff_version").String(), tool)
 		require.False(t, listed[tool].Get("retail_token_bands").Exists(), tool)
 	}
-	require.True(t, listed["workbuddy"].Get("retail_token_bands").IsArray())
 
 	// A Responses model lists the lifetimes of its own protocol.
 	e.group.Platform = service.PlatformOpenAI
@@ -1075,9 +1168,10 @@ func TestManagedGatewayNativeCatalogPrices(t *testing.T) {
 	require.JSONEq(t, `{"30m":"0.4125"}`, item.Get("cache_write_price_cny_by_ttl").Raw)
 	e.group.Platform = service.PlatformAnthropic
 
-	// A model the engine cannot price is not served, and neither is one whose
-	// retail group is gone. The two tools are no longer offered it, and what
-	// is left is WorkBuddy's, at the prices set by hand.
+	// A model that is listed for the path and that the engine cannot price is
+	// served to no tool, and neither is one whose retail group cannot be
+	// read. Admission turns its requests down, WorkBuddy's included, so the
+	// catalog and the routes leave it out.
 	priced := e.h.native.prices
 	e.h.native.prices = func(context.Context, *service.Group, string) (*service.ContextPricingSchedule, float64, error) {
 		return nil, 0, service.ErrModelPricingUnavailable
@@ -1085,21 +1179,31 @@ func TestManagedGatewayNativeCatalogPrices(t *testing.T) {
 	unserved := func() {
 		t.Helper()
 		item, _ := read("/api/v1/public/models")
-		require.JSONEq(t, `["workbuddy"]`, item.Get("tools").Raw)
-		require.Equal(t, "0.01", item.Get("input_price_cny").String())
-		require.False(t, item.Get("price_bands").Exists())
-		require.Len(t, routes(), 1)
+		require.False(t, item.Exists())
+		require.Empty(t, routes())
 	}
 	unserved()
 	e.h.native.prices = priced
 	e.groupOK = service.ErrGroupNotFound
 	unserved()
 	e.groupOK = nil
-	// A route to a group that admission turns down is no route either.
+	// A route to a group that admission turns down is no route. Claude Code
+	// and Codex are no longer offered the model, and WorkBuddy is served it
+	// on the prepaid path again, at the prices set by hand.
+	prepaid := func() {
+		t.Helper()
+		item, _ := read("/api/v1/public/models")
+		require.JSONEq(t, `["workbuddy"]`, item.Get("tools").Raw)
+		require.Equal(t, "0.01", item.Get("input_price_cny").String())
+		require.False(t, item.Get("price_bands").Exists())
+		listed := routes()
+		require.Len(t, listed, 1)
+		require.True(t, listed["workbuddy"].Get("retail_token_bands").IsArray())
+	}
 	for _, change := range []string{`status='disabled'`, `subscription_type='subscription'`, `deleted_at=now()`} {
 		_, err := e.db.Exec(`UPDATE groups SET ` + change + ` WHERE id=901`)
 		require.NoError(t, err)
-		unserved()
+		prepaid()
 		_, err = e.db.Exec(`UPDATE groups SET status='active',subscription_type='standard',deleted_at=NULL WHERE id=901`)
 		require.NoError(t, err)
 	}

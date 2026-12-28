@@ -33,6 +33,9 @@ import (
 // The lists an installation starts with refuse only conversation state kept
 // at the supplier, which this path has none of.
 //
+// There is a set of lists for each protocol a tool speaks: messages for Claude
+// Code, responses for Codex, and chat, the chat completions of WorkBuddy.
+//
 // The gate and the supplier have to read a request the same way, and the
 // supplier is unknown: it may be another gateway. So every object is read as a
 // map, which matches a key exactly, and a key that would be read differently
@@ -68,7 +71,7 @@ type GateRules struct {
 
 // Gate is the feature gate of the native path.
 type Gate struct {
-	messages, responses gateRules
+	messages, responses, chat gateRules
 }
 
 type gateRules struct {
@@ -87,7 +90,7 @@ type gateValues struct {
 
 // NewGate reads the lists. Their form is checked where the configuration is
 // loaded.
-func NewGate(messages, responses GateRules) *Gate {
+func NewGate(messages, responses, chat GateRules) *Gate {
 	read := func(in GateRules) gateRules {
 		out := gateRules{tools: in.Tools, refuseTools: in.RefuseTools, edits: in.ContextEdits, refuseEdits: in.RefuseContextEdits}
 		for _, name := range in.Refuse {
@@ -106,7 +109,7 @@ func NewGate(messages, responses GateRules) *Gate {
 		}
 		return out
 	}
-	return &Gate{messages: read(messages), responses: read(responses)}
+	return &Gate{messages: read(messages), responses: read(responses), chat: read(chat)}
 }
 
 func has(list []string, name string) bool {
@@ -256,8 +259,11 @@ func (g *Gate) check(protocol string, obj map[string]json.RawMessage) error {
 		}
 	}
 	rules := g.responses
-	if protocol == "messages" {
+	switch protocol {
+	case "messages":
 		rules = g.messages
+	case "chat":
+		rules = g.chat
 	}
 	for _, path := range rules.refuse {
 		value, err := at(obj, path)
@@ -286,8 +292,11 @@ func (g *Gate) check(protocol string, obj map[string]json.RawMessage) error {
 			return refused(strings.Join(only.path, ".") + " " + label(value))
 		}
 	}
-	if protocol == "messages" {
+	switch protocol {
+	case "messages":
 		return rules.messages(obj)
+	case "chat":
+		return rules.chatTools(obj["tools"])
 	}
 	return rules.responses(obj)
 }
@@ -511,6 +520,32 @@ func (r gateRules) responsesTools(raw json.RawMessage, depth int) error {
 		}
 		if err := r.responsesTools(tool["tools"], depth+1); err != nil {
 			return err
+		}
+	}
+	return nil
+}
+
+// The tools of a chat request are functions the client runs, each with its
+// type. A supplier may know more types than that, and runs those itself.
+func (r gateRules) chatTools(raw json.RawMessage) error {
+	if !given(raw) {
+		return nil
+	}
+	tools, ok := asArray(raw)
+	if !ok {
+		return fault(422, "invalid_tools")
+	}
+	for _, raw := range tools {
+		tool, ok, err := fields(raw, "type")
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return fault(422, "invalid_tools")
+		}
+		kind, _ := asString(tool["type"])
+		if has(r.refuseTools, kind) || (!has(r.tools, kind) && !has(r.tools, "*")) {
+			return refused("tool type " + label(kind))
 		}
 	}
 	return nil

@@ -101,6 +101,54 @@ func TestNativeTapReadsAResponsesStream(t *testing.T) {
 	require.Nil(t, tap.result().Usage)
 }
 
+// A chat stream has no event types. The chunk that closes it carries the
+// usage, and the tap keeps that as stated. Nothing in a chat completion says
+// what the supplier ran beside the answer, so nothing is counted from it.
+func TestNativeTapReadsAChatCompletion(t *testing.T) {
+	const usage = `{"prompt_tokens":1200,"completion_tokens":300,"total_tokens":1500,"prompt_tokens_details":{"cached_tokens":200},"completion_tokens_details":{"reasoning_tokens":64}}`
+	stream := events(
+		`data: {"id":"chatcmpl-1","object":"chat.completion.chunk","model":"m","choices":[{"index":0,"delta":{"role":"assistant","content":""},"finish_reason":null}],"usage":null}`,
+		`data: {"id":"chatcmpl-1","object":"chat.completion.chunk","model":"m","choices":[{"index":0,"delta":{"content":"the \"usage\" and the \"error\" of a reply"},"finish_reason":null}]}`,
+		`: keep-alive`,
+		`data: {"id":"chatcmpl-1","object":"chat.completion.chunk","model":"m","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}`,
+		`data: {"id":"chatcmpl-1","object":"chat.completion.chunk","model":"m","service_tier":"priority","choices":[],"usage":`+usage+`}`,
+		`data: [DONE]`,
+	)
+	tap, got := tapped(t, "chat", "text/event-stream", stream, 0)
+	require.Equal(t, stream, got)
+	report := tap.result()
+	require.True(t, report.Stream)
+	require.JSONEq(t, usage, string(report.Usage))
+	require.Equal(t, "priority", report.ServiceTier)
+	require.Nil(t, report.UsageAtStart)
+	require.Nil(t, report.Parts)
+	require.Nil(t, report.Tools)
+	require.Empty(t, report.Error)
+	require.False(t, report.extras("chat").Any())
+
+	// A stream that ends without usage leaves none, and one that fails says why.
+	tap, _ = tapped(t, "chat", "text/event-stream",
+		events(`data: {"id":"chatcmpl-1","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"content":"ok"},"finish_reason":"stop"}]}`, `data: [DONE]`), 0)
+	require.Nil(t, tap.result().Usage)
+	tap, _ = tapped(t, "chat", "text/event-stream", events(`data: {"error":{"message":"the model is overloaded","type":"server_error"}}`), 0)
+	require.Equal(t, "the model is overloaded", tap.result().Error)
+
+	body := `{"id":"chatcmpl-1","object":"chat.completion","model":"m","service_tier":"default","choices":[{"index":0,"message":{"role":"assistant","content":"ok",
+	 "annotations":[{"type":"url_citation","url_citation":{"url":"https://example.invalid"}}]},"finish_reason":"stop"}],"usage":` + usage + `}`
+	tap, got = tapped(t, "chat", "application/json", body, 0)
+	require.Equal(t, body, got)
+	report = tap.result()
+	require.False(t, report.Stream)
+	require.JSONEq(t, usage, string(report.Usage))
+	require.Equal(t, "default", report.ServiceTier)
+	require.Nil(t, report.Parts)
+	require.Equal(t, clientbridge.NativeExtras{}.Any(), report.extras("chat").Any())
+	// Whatever a supplier adds to the usage of a chat completion, nothing is
+	// read from it as a count.
+	odd := nativeReport{Usage: []byte(`{"prompt_tokens":1,"server_tool_use":{"web_search_requests":3},"inference_geo":"us","iterations":[{"type":"compaction","input_tokens":9}]}`)}
+	require.True(t, reflect.DeepEqual(clientbridge.NativeExtras{}, odd.extras("chat")))
+}
+
 func TestNativeTapReadsAResponseThatIsNotAStream(t *testing.T) {
 	const usage = `{"input_tokens":10,"output_tokens":20,"server_tool_use":{"web_search_requests":1}}`
 	body := `{"id":"msg_1","type":"message","content":[{"type":"server_tool_use"},{"type":"web_search_tool_result"},{"type":"text","text":"ok"}],"usage":` + usage + `}`

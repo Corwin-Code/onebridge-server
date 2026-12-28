@@ -17,6 +17,8 @@ import (
 type NativeGateConfig struct {
 	Messages  NativeGateRules `mapstructure:"messages"`
 	Responses NativeGateRules `mapstructure:"responses"`
+	// Chat are the lists of the chat completions protocol.
+	Chat NativeGateRules `mapstructure:"chat"`
 }
 
 // NativeGateRules are the lists of one protocol. A list in the configuration
@@ -67,6 +69,12 @@ func DefaultNativeGate() NativeGateConfig {
 				// request this gateway does not serve.
 				"background_options", "background",
 			},
+			Tools: []string{"*"},
+		},
+		// A chat completion is kept at the supplier only when the request asks
+		// for it, and the gateway takes that out of the request. Nothing else
+		// of the protocol refers to state there.
+		Chat: NativeGateRules{
 			Tools: []string{"*"},
 		},
 	}
@@ -145,6 +153,17 @@ func StrictNativeGate() NativeGateConfig {
 			Tools: []string{"function", "custom", "namespace", "local_shell", "shell", "apply_patch", "tool_search",
 				"computer_use_preview", "computer"},
 		},
+		// The chat protocol is spoken to more than one supplier, and each
+		// names what it charges beside tokens in its own way. These are the
+		// entries the OpenAI API has.
+		Chat: NativeGateRules{
+			// The supplier searches the web, for a fee per search.
+			Refuse: []string{"web_search_options"},
+			// The other tiers have prices of their own.
+			Only: []string{"service_tier=auto", "service_tier=default"},
+			// The types the client runs.
+			Tools: []string{"function", "custom"},
+		},
 	}
 }
 
@@ -162,6 +181,12 @@ func setNativeGateDefaults() {
 	viper.SetDefault("onebridge.native_gate.responses.refuse_tools", []string{})
 	viper.SetDefault("onebridge.native_gate.responses.context_edits", []string{})
 	viper.SetDefault("onebridge.native_gate.responses.refuse_context_edits", []string{})
+	viper.SetDefault("onebridge.native_gate.chat.refuse", []string{})
+	viper.SetDefault("onebridge.native_gate.chat.only", []string{})
+	viper.SetDefault("onebridge.native_gate.chat.tools", gate.Chat.Tools)
+	viper.SetDefault("onebridge.native_gate.chat.refuse_tools", []string{})
+	viper.SetDefault("onebridge.native_gate.chat.context_edits", []string{})
+	viper.SetDefault("onebridge.native_gate.chat.refuse_context_edits", []string{})
 }
 
 var (
@@ -175,7 +200,7 @@ var (
 // validate checks the form of every entry. An entry the gate could not read
 // would refuse nothing, and the operator who wrote it would not know.
 func (g NativeGateConfig) validate() error {
-	for protocol, rules := range map[string]NativeGateRules{"messages": g.Messages, "responses": g.Responses} {
+	for protocol, rules := range map[string]NativeGateRules{"messages": g.Messages, "responses": g.Responses, "chat": g.Chat} {
 		for list, check := range map[string]struct {
 			entries []string
 			form    func(string) bool

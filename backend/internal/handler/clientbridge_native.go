@@ -25,8 +25,8 @@ func ManagedNative(c *gin.Context) bool {
 	return c.GetBool(managedNativeKey)
 }
 
-// nativeBilling serves the device keys of Claude Code and Codex through the
-// native gateway.
+// nativeBilling serves device keys through the native gateway: those of Claude
+// Code and Codex, and those of WorkBuddy for the models listed for the path.
 type nativeBilling struct {
 	minimum     int64 // wallet units
 	concurrency int
@@ -50,7 +50,7 @@ func newNativeBilling(cfg config.OneBridgeConfig, gateway *service.GatewayServic
 		concurrency:       cfg.NativeConcurrency,
 		unpaidConcurrency: cfg.NativeUnpaidConcurrency,
 		unpaidOutput:      int64(cfg.NativeUnpaidOutputTokens),
-		gate:              clientbridge.NewGate(clientbridge.GateRules(cfg.NativeGate.Messages), clientbridge.GateRules(cfg.NativeGate.Responses)),
+		gate:              clientbridge.NewGate(clientbridge.GateRules(cfg.NativeGate.Messages), clientbridge.GateRules(cfg.NativeGate.Responses), clientbridge.GateRules(cfg.NativeGate.Chat)),
 		group:             gateway.ResolveGroupByID,
 		prices:            gateway.OneBridgeRetailPrices,
 		ceiling: func(ctx context.Context, key *service.APIKey, req service.InflightEstimateRequest) (float64, bool) {
@@ -78,9 +78,22 @@ func pricedTier(protocol string, body []byte) string {
 	return gjson.GetBytes(body, "service_tier").String()
 }
 
-// admit hands a device key request of Claude Code or Codex to the native
-// gateway, or refuses it. It reports false with no error, and the request
-// untouched, for a request the prepaid path keeps.
+// outputLimit is the most output a request asks for, and zero when it names no
+// limit. A chat completion can name it in either of two fields, and a request
+// that fills both is taken at the larger.
+func outputLimit(protocol string, body []byte) int {
+	switch protocol {
+	case "responses":
+		return int(gjson.GetBytes(body, "max_output_tokens").Int())
+	case "chat":
+		return int(max(gjson.GetBytes(body, "max_completion_tokens").Int(), gjson.GetBytes(body, "max_tokens").Int()))
+	}
+	return int(gjson.GetBytes(body, "max_tokens").Int())
+}
+
+// admit hands a device key request to the native gateway, or refuses it. It
+// reports false with no error, and the request untouched, for a request the
+// prepaid path keeps.
 //
 // The native handlers find the same things in the request that key
 // authentication leaves there: an APIKey with its user and group. The key is
@@ -146,11 +159,7 @@ func (n *nativeBilling) admit(c *gin.Context, store *clientbridge.Store, d clien
 		return false, nil, &clientbridge.Fault{Status: 503, Reason: "route_unavailable"}
 	}
 	if !counting {
-		field := "max_tokens"
-		if protocol == "responses" {
-			field = "max_output_tokens"
-		}
-		limit := int(gjson.GetBytes(admission.Body, field).Int())
+		limit := outputLimit(protocol, admission.Body)
 		// The native gateway sends a compaction on without the output limit
 		// it names. An account that has never paid cannot lower its worst case
 		// by naming one there, so its compaction is estimated as a request

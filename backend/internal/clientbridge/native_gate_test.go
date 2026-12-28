@@ -12,14 +12,14 @@ import (
 // defaultGate is the gate an installation starts with.
 func defaultGate() *Gate {
 	lists := config.DefaultNativeGate()
-	return NewGate(GateRules(lists.Messages), GateRules(lists.Responses))
+	return NewGate(GateRules(lists.Messages), GateRules(lists.Responses), GateRules(lists.Chat))
 }
 
 // strictGate keeps out everything the token totals do not cover. The tests of
 // what the gate can refuse run against it.
 func strictGate() *Gate {
 	lists := config.StrictNativeGate()
-	return NewGate(GateRules(lists.Messages), GateRules(lists.Responses))
+	return NewGate(GateRules(lists.Messages), GateRules(lists.Responses), GateRules(lists.Chat))
 }
 
 func gateWith(t *testing.T, g *Gate, protocol, body string) (int64, error) {
@@ -295,6 +295,96 @@ func TestNativeGateStartsOpen(t *testing.T) {
 	}
 }
 
+// WorkBuddy speaks the chat completions protocol, which has lists of its own.
+// The gate an installation starts with lets a chat request through whatever it
+// asks for, and the lists keep out a field, a price level or a tool type that
+// the operator names.
+func TestNativeGateReadsChatCompletions(t *testing.T) {
+	chat := func(rest string) string {
+		return `{"model":"m","messages":[{"role":"user","content":"hi"}]` + rest + `}`
+	}
+	passes := func(g *Gate, body string) {
+		t.Helper()
+		_, err := gateWith(t, g, "chat", body)
+		require.NoError(t, err, body)
+	}
+	fails := func(g *Gate, body, reason, detail string) {
+		t.Helper()
+		_, err := gateWith(t, g, "chat", body)
+		var f *Fault
+		require.True(t, errors.As(err, &f), body)
+		require.Equal(t, 422, f.Status, body)
+		require.Equal(t, reason, f.Reason, body)
+		require.Equal(t, detail, f.Detail, body)
+	}
+	const refused = "unsupported_feature"
+
+	for _, body := range []string{
+		chat(``),
+		chat(`,"stream":true,"stream_options":{"include_usage":true},"max_completion_tokens":4096,"temperature":0.2,"tool_choice":"auto","parallel_tool_calls":true,
+		  "tools":[{"type":"function","function":{"name":"read","parameters":{"type":"object","properties":{"path":{"type":"string"}}}}}]`),
+		// What costs more than its tokens goes through as well, a tool type
+		// nobody has heard of included.
+		chat(`,"web_search_options":{"search_context_size":"high"},"service_tier":"priority","audio":{"voice":"a","format":"wav"},"store":true,
+		  "tools":[{"type":"some_future_tool"},{"function":{"name":"untyped"}}]`),
+		// The lists of the other protocols say nothing of a chat request.
+		chat(`,"previous_response_id":"resp_1","thread":{"id":"t"}`),
+	} {
+		passes(defaultGate(), body)
+		// A request that names none of what the strict lists keep out passes
+		// those too.
+		if body == chat(``) {
+			passes(strictGate(), body)
+		}
+	}
+
+	strict := strictGate()
+	passes(strict, chat(`,"service_tier":"default","web_search_options":null,
+	  "tools":[{"type":"function","function":{"name":"a"}},{"type":"custom","custom":{"name":"b"}}]`))
+	fails(strict, chat(`,"web_search_options":{}`), refused, "field web_search_options is not available")
+	fails(strict, chat(`,"service_tier":"priority"`), refused, "service_tier priority is not available")
+	fails(strict, chat(`,"tools":[{"type":"function","function":{"name":"a"}},{"type":"search"}]`), refused, "tool type search is not available")
+	fails(strict, chat(`,"tools":[{"function":{"name":"a"}}]`), refused, "tool type (none) is not available")
+
+	// One type is kept out by naming it, and the rest stays open.
+	lists := config.DefaultNativeGate()
+	braked := GateRules(lists.Chat)
+	braked.Refuse, braked.RefuseTools = []string{"audio.voice"}, []string{"search"}
+	g := NewGate(GateRules(lists.Messages), GateRules(lists.Responses), braked)
+	passes(g, chat(`,"audio":{"format":"wav"},"tools":[{"type":"function","function":{"name":"a"}},{"type":"some_future_tool"}]`))
+	fails(g, chat(`,"audio":{"voice":"a"}`), refused, "field audio.voice is not available")
+	fails(g, chat(`,"tools":[{"type":"search"}]`), refused, "tool type search is not available")
+	// With the lists empty no tool goes through.
+	closed := NewGate(GateRules{}, GateRules{}, GateRules{})
+	passes(closed, chat(`,"web_search_options":{}`))
+	fails(closed, chat(`,"tools":[{"type":"function","function":{"name":"a"}}]`), refused, "tool type function is not available")
+
+	// A request that reads two ways, and one the gate cannot read, are refused
+	// whatever the lists say.
+	for body, reason := range map[string]string{
+		chat(`,"Tools":[]`):                      "ambiguous_request",
+		chat(`,"tools":[{"Type":"function"}]`):   "ambiguous_request",
+		chat(`,"tools":{"type":"function"}`):     "invalid_tools",
+		chat(`,"tools":["function"]`):            "invalid_tools",
+		chat(`,"audio":{"Voice":"a"}`):           "",
+		chat(`,"service_tier":{"name":"flex"}`):  "",
+		chat(`,"service_tier":["flex"],"n":2`):   "",
+		chat(`,"messages_extra":{"Tools":[{}]}`): "",
+	} {
+		_, err := gateWith(t, defaultGate(), "chat", body)
+		if reason == "" {
+			require.NoError(t, err, body)
+			continue
+		}
+		var f *Fault
+		require.True(t, errors.As(err, &f), body)
+		require.Equal(t, 422, f.Status, body)
+		require.Equal(t, reason, f.Reason, body)
+	}
+	fails(g, chat(`,"audio":{"Voice":"a"}`), "ambiguous_request", "")
+	fails(strict, chat(`,"service_tier":["flex"]`), "invalid_request", "")
+}
+
 // The supplier may be a gateway that reads "Tools" as tools, as a program does
 // that decodes a request into a Go struct. A key the gate reads, written in
 // other letters, would then be a feature the gate did not see. Such a request
@@ -458,7 +548,7 @@ func TestGateFollowsItsLists(t *testing.T) {
 			*list = append([]string(nil), *list...)
 		}
 		change(&messages, &responses)
-		return NewGate(messages, responses)
+		return NewGate(messages, responses, GateRules(lists.Chat))
 	}
 	without := func(list []string, gone ...string) []string {
 		var kept []string
@@ -568,7 +658,7 @@ func TestGateFollowsItsLists(t *testing.T) {
 		messages.Refuse = append([]string(nil), messages.Refuse...)
 		responses.Refuse = append([]string(nil), responses.Refuse...)
 		change(&messages, &responses)
-		return NewGate(messages, responses)
+		return NewGate(messages, responses, GateRules(lists.Chat))
 	}
 	g = braked(func(m, r *GateRules) {
 		m.RefuseTools = []string{"web_search", "advisor_20260301"}
@@ -598,7 +688,8 @@ func TestGateFollowsItsLists(t *testing.T) {
 	  {"type":"code_interpreter","container":{"type":"auto"}},{"type":"web_search_preview"},{"type":"some_future_tool"}]`))
 	// A type named in both lists is refused.
 	g = NewGate(GateRules{Tools: []string{"bash", "web_search"}, RefuseTools: []string{"web_search"}, ContextEdits: []string{"compact"}, RefuseContextEdits: []string{"compact"}},
-		GateRules{Tools: []string{"function", "web_search", "tool_search", "tool_search@supplier"}, RefuseTools: []string{"web_search", "tool_search@supplier"}})
+		GateRules{Tools: []string{"function", "web_search", "tool_search", "tool_search@supplier"}, RefuseTools: []string{"web_search", "tool_search@supplier"}},
+		GateRules{Tools: []string{"function", "search"}, RefuseTools: []string{"search"}})
 	passes(g, "messages", message(`,"tools":[{"type":"bash_20250124","name":"bash"}]`))
 	fails(g, "messages", message(`,"tools":[{"type":"web_search_20260318","name":"w"}]`), refused, "tool type web_search_20260318 is not available")
 	fails(g, "messages", message(`,"context_management":{"edits":[{"type":"compact_20260112"}]}`), refused, "context edit compact_20260112 is not available")
@@ -608,7 +699,7 @@ func TestGateFollowsItsLists(t *testing.T) {
 
 	// With every list open nothing is refused for what it asks for. A request
 	// that reads two ways still is.
-	open := NewGate(GateRules{Tools: []string{"*"}, ContextEdits: []string{"*"}}, GateRules{Tools: []string{"*"}})
+	open := NewGate(GateRules{Tools: []string{"*"}, ContextEdits: []string{"*"}}, GateRules{Tools: []string{"*"}}, GateRules{Tools: []string{"*"}})
 	passes(open, "messages", message(`,"container":"c","mcp_servers":[{}],"compaction":{},"thread":{},"speed":"fast","inference_geo":"us","service_tier":"priority",
 	  "context_management":{"edits":[{"type":"compact_20260112"}]},"tools":[{"type":"web_search_20260318","name":"w"},{"type":"code_execution_20260521","name":"c"},{"type":"mcp_toolset","mcp_server_name":"m"}]`))
 	passes(open, "messages", `{"model":"m","messages":[{"role":"system","content":[{"type":"tool_addition","tool":{"type":"mcp_tool_reference","server":"m","name":"a"}}]}]}`)
@@ -617,7 +708,7 @@ func TestGateFollowsItsLists(t *testing.T) {
 	  {"type":"shell","environment":{"type":"container_auto"}},{"type":"tool_search","execution":"server"},{"type":"namespace","name":"n","tools":[{"type":"image_generation"}]}]`))
 	fails(open, "messages", message(`,"Speed":"fast"`), "ambiguous_request", "")
 	// And with every list empty no typed tool and no context edit goes through.
-	closed := NewGate(GateRules{}, GateRules{})
+	closed := NewGate(GateRules{}, GateRules{}, GateRules{})
 	passes(closed, "messages", message(`,"tools":[{"name":"a","input_schema":{}},{"type":"custom","name":"b"}],"speed":"fast","container":"c"`))
 	fails(closed, "messages", message(`,"tools":[{"type":"bash_20250124","name":"bash"}]`), refused, "tool type bash_20250124 is not available")
 	fails(closed, "messages", message(`,"context_management":{"edits":[{"type":"clear_thinking_20251015"}]}`), refused, "context edit clear_thinking_20251015 is not available")

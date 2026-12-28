@@ -43,7 +43,8 @@ class NativeBillingContract(unittest.TestCase):
         self.assertRegex(policy["minimum_available_units"], r"^[1-9][0-9]*$")
         self.assertEqual((policy["unpaid_account"]["concurrency"], policy["unpaid_account"]["max_output_tokens"]), (2, 16000))
         # Everything outside billing is the contract the previous version had.
-        changed = {"/v1/messages", "/v1/responses", "/api/v1/client/billing/activity", "/api/v1/admin/onebridge/operations"}
+        changed = {"/v1/messages", "/v1/responses", "/v1/chat/completions", "/api/v1/client/billing/activity",
+                   "/api/v1/admin/onebridge/operations"}
         added = {"/v1/messages/count_tokens", "/v1/responses/compact"}
         self.assertEqual(set(SPEC["paths"]) - set(OLD["paths"]), added)
         for path, item in OLD["paths"].items():
@@ -52,10 +53,17 @@ class NativeBillingContract(unittest.TestCase):
             if path in ("/api/v1/client/profile", "/api/v1/client/devices"):
                 continue  # the header constant, checked above
             self.assertEqual(SPEC["paths"][path], item, path)
-        self.assertEqual(SPEC["paths"]["/v1/chat/completions"], OLD["paths"]["/v1/chat/completions"])
+        # WorkBuddy sends what it did. What changed is how a model that is billed after use answers.
+        chat, before = SPEC["paths"]["/v1/chat/completions"]["post"], OLD["paths"]["/v1/chat/completions"]["post"]
+        for part in ["operationId", "security", "requestBody"]:
+            self.assertEqual(chat[part], before[part], part)
+        self.assertEqual(chat["responses"]["200"], before["responses"]["200"])
+        scope = policy["scope"]
+        for path in ["/v1/messages", "/v1/responses", "/v1/chat/completions"]:
+            self.assertIn(path, scope)
 
     def test_native_requests(self):
-        for path in ["/v1/messages", "/v1/responses", "/v1/responses/compact"]:
+        for path in ["/v1/messages", "/v1/responses", "/v1/responses/compact", "/v1/chat/completions"]:
             responses = SPEC["paths"][path]["post"]["responses"]
             self.assertLessEqual({"200", "402", "403", "422", "429", "503", "default"}, set(responses), path)
             self.assertEqual(responses["403"], {"$ref": "#/components/responses/Reserved"})
