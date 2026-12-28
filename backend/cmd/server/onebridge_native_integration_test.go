@@ -380,9 +380,10 @@ func startNativeWorld(t *testing.T) *nativeWorld {
 	dir := t.TempDir()
 	fallback, err := filepath.Abs("../../resources/model-pricing/model_prices_and_context_window.json")
 	require.NoError(t, err)
-	// One entry is added to what the gate refuses by default, the way an
-	// operator keeps out a feature that a supplier starts to charge for.
-	refuse := strings.Join(append(config.DefaultNativeGate().Messages.Refuse, nativeBrake), ", ")
+	// The lists an installation starts with are open. The ones below add
+	// what an operator keeps out again when a feature costs more than the
+	// price covers: fields, a price level, tool types and a context edit.
+	refuse := strings.Join(append(config.DefaultNativeGate().Messages.Refuse, "mcp_servers", "fallbacks", nativeBrake), ", ")
 	// The price file comes from disk: the remote addresses point nowhere.
 	settings := fmt.Sprintf(`
 server:
@@ -413,6 +414,12 @@ onebridge:
   native_gate:
     messages:
       refuse: [%s]
+      only: ["speed=standard"]
+      refuse_tools: [code_execution, web_fetch]
+      refuse_context_edits: [compact]
+    responses:
+      only: ["service_tier=auto", "service_tier=default"]
+      refuse_tools: [web_search, image_generation, code_interpreter]
 `, pgHost, pgPort.Int(), rdHost, rdPort.Int(), dir, fallback, refuse)
 	path := filepath.Join(dir, "config.yaml")
 	require.NoError(t, os.WriteFile(path, []byte(settings), 0o600))
@@ -868,7 +875,7 @@ func TestOneBridgeNativeGateway(t *testing.T) {
 		}
 	})
 
-	t.Run("what the gateway cannot charge for does not reach the supplier", func(t *testing.T) {
+	t.Run("what the lists keep out does not reach the supplier", func(t *testing.T) {
 		claudeUser, claude := w.account("claude_code", 5*walletUnits, 0)
 		w.paying(claudeUser)
 		codexUser, codexDevice := w.account("codex_cli", 5*walletUnits, 0)
@@ -886,7 +893,6 @@ func TestOneBridgeNativeGateway(t *testing.T) {
 			body    string
 			message string
 		}{
-			{"/v1/messages?beta=true", claude, with(claudeCode, "tools.-1", `{"type":"web_search_20260318","name":"web_search"}`), "tool type web_search_20260318 is not available"},
 			{"/v1/messages?beta=true", claude, with(claudeCode, "tools.-1", `{"type":"code_execution_20260521","name":"code_execution"}`), "tool type code_execution_20260521 is not available"},
 			{"/v1/messages?beta=true", claude, with(claudeCode, "messages.1.content.-1", `{"type":"tool_addition","tool":{"type":"tool_definition","definition":{"type":"web_fetch_20260318","name":"web_fetch"}}}`), "tool type web_fetch_20260318 is not available"},
 			{"/v1/messages?beta=true", claude, with(claudeCode, "context_management.edits.-1", `{"type":"compact_20260112"}`), "context edit compact_20260112 is not available"},
@@ -926,6 +932,37 @@ func TestOneBridgeNativeGateway(t *testing.T) {
 		untouched(t, codexUser, before)
 	})
 
+	t.Run("what no list names is served to any account and charged from the usage of the supplier", func(t *testing.T) {
+		user, device := w.account("claude_code", 5*walletUnits, 0)
+		w.paying(user)
+		w.supplier.usage(1500, 60)
+		w.supplier.searching(true)
+		defer w.supplier.searching(false)
+		before := len(w.supplier.seen())
+		// Claude Code with the web search of the supplier, and a field and a
+		// tool type the gate has never heard of.
+		searching, err := sjson.SetRaw(claudeCode, "tools.-1", `{"type":"web_search_20260318","name":"web_search"}`)
+		require.NoError(t, err)
+		searching, err = sjson.SetRaw(searching, "tools.-1", `{"type":"fixture_tool_20270101","name":"fixture"}`)
+		require.NoError(t, err)
+		searching, err = sjson.SetRaw(searching, "inference_geo", `"us"`)
+		require.NoError(t, err)
+		reply := w.send("/v1/messages?beta=true", device, searching, "anthropic-beta", claudeCodeBetas)
+		require.Equal(t, http.StatusOK, reply.Status, reply.Body)
+		require.Contains(t, reply.Body, `"web_search_tool_result"`)
+		require.Contains(t, reply.Body, `"server_tool_use":`+supplierSearches)
+		seen := w.supplier.seen()
+		require.Len(t, seen, before+1)
+		require.Equal(t, "web_search_20260318", gjson.GetBytes(seen[before].Body, "tools.#(name==\"web_search\").type").String())
+		require.Equal(t, "fixture_tool_20270101", gjson.GetBytes(seen[before].Body, "tools.#(name==\"fixture\").type").String())
+		require.Equal(t, "us", gjson.GetBytes(seen[before].Body, "inference_geo").String())
+		// The wallet is charged for the tokens the supplier reports. What the
+		// searches cost is on the supplier's bill, and the price covers it.
+		require.Equal(t, unitsFor(1500, 60, nativeClaudeRate), w.charges(user, 1))
+		// Rows are kept for the accounts marked ungated, and this is not one.
+		require.Zero(t, w.scalar(`SELECT count(*) FROM ob_native_ungated_requests WHERE user_id=$1`, user))
+	})
+
 	t.Run("an ungated account is served what the gate refuses, and what the supplier reports is kept", func(t *testing.T) {
 		claudeUser, claude := w.account("claude_code", 5*walletUnits, 0)
 		w.paying(claudeUser)
@@ -959,9 +996,12 @@ func TestOneBridgeNativeGateway(t *testing.T) {
 			return out
 		}
 
-		// Claude Code with the web search of the supplier, as a stream and not.
+		// Claude Code with the web search of the supplier, as a stream and not,
+		// and with a field the operator keeps out.
 		before := len(w.supplier.seen())
 		searching, err := sjson.SetRaw(claudeCode, "tools.-1", `{"type":"web_search_20260318","name":"web_search"}`)
+		require.NoError(t, err)
+		searching, err = sjson.SetRaw(searching, nativeBrake, `{"type":"image"}`)
 		require.NoError(t, err)
 		reply := w.send("/v1/messages?beta=true", claude, searching, "anthropic-beta", claudeCodeBetas)
 		require.Equal(t, http.StatusOK, reply.Status, reply.Body)
@@ -987,7 +1027,7 @@ func TestOneBridgeNativeGateway(t *testing.T) {
 		for i, k := range rows(claudeUser, 2) {
 			require.Equal(t, "messages", k.protocol)
 			require.Equal(t, nativeClaudeModel, k.model)
-			require.Equal(t, "tool type web_search_20260318 is not available", k.refused.String)
+			require.Equal(t, "field "+nativeBrake+" is not available", k.refused.String)
 			require.Equal(t, http.StatusOK, k.status)
 			require.Equal(t, i == 0, gjson.Get(k.reported, "stream").Bool(), k.reported)
 			require.JSONEq(t, supplierSearches, gjson.Get(k.reported, "usage.server_tool_use").Raw, k.reported)

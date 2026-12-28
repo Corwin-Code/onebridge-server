@@ -50,7 +50,7 @@ const (
 	unpaidOutput = 16000
 )
 
-var limits = NativeLimits{Minimum: minimumUnits, UnpaidOutput: unpaidOutput, Gate: defaultGate()}
+var limits = NativeLimits{Minimum: minimumUnits, UnpaidOutput: unpaidOutput, Gate: strictGate()}
 
 func TestNativeAdmissionRouting(t *testing.T) {
 	ctx := context.Background()
@@ -216,7 +216,7 @@ func TestNativeAdmissionLetsAnUngatedAccountThrough(t *testing.T) {
 	require.Equal(t, "field background is not available", got.Refused)
 	require.JSONEq(t, `{"model":"native-gpt","input":"hi","store":false,"background":true}`, string(got.Body))
 	// Counting tokens is judged by no gate, for this account as for others.
-	got, err = s.AdmitNative(ctx, identity(1, claude), "messages", []byte(searching), NativeLimits{Minimum: minimumUnits, UnpaidOutput: unpaidOutput, Counting: true, Gate: defaultGate()})
+	got, err = s.AdmitNative(ctx, identity(1, claude), "messages", []byte(searching), NativeLimits{Minimum: minimumUnits, UnpaidOutput: unpaidOutput, Counting: true, Gate: strictGate()})
 	require.NoError(t, err)
 	require.True(t, got.Ungated)
 	require.Empty(t, got.Refused)
@@ -418,7 +418,7 @@ func TestNativeAdmissionCountsTokens(t *testing.T) {
 	nativeFixture(t, s, 1)
 	onebridgefixture.PublishFixture(t, s.db, "fixture")
 	claude, codex := testDevice(t, s, 1, "claude_code"), testDevice(t, s, 1, "codex_cli")
-	counting := NativeLimits{Minimum: minimumUnits, UnpaidOutput: unpaidOutput, Counting: true, Gate: defaultGate()}
+	counting := NativeLimits{Minimum: minimumUnits, UnpaidOutput: unpaidOutput, Counting: true, Gate: strictGate()}
 
 	body := `{"model":"native-claude","max_tokens":128000,"tools":[{"type":"web_search_20250305","name":"web_search"}],"messages":[{"role":"user","content":"hi"}]}`
 	got, err := s.AdmitNative(ctx, identity(1, claude), "messages", []byte(body), counting)

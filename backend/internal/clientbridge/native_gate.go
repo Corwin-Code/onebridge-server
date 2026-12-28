@@ -9,22 +9,29 @@ import (
 )
 
 // The native gateway charges from the token counts in the usage the supplier
-// reports, at the price of the model the request names. The gate refuses the
-// requests that cost more than that covers:
+// reports, at the price of the model the request names. Some requests cost
+// more than that covers:
 //
 //   - tools the supplier runs, some for a fee per use;
 //   - calls to a model on the side, whose usage is reported apart from the
 //     totals the gateway reads;
-//   - price levels the supplier has not quoted;
-//   - conversation state kept at the supplier.
+//   - price levels of their own.
 //
-// What it refuses is listed in configuration, so an entry can be taken out
-// when the gateway learns to charge for it and one can be added when a
-// supplier starts to charge for something new. What no list names is the
-// native gateway's to accept or refuse, so a new field of a client goes
-// through. Tool types are the other way round: the list names the ones let
-// through, since a type the gateway does not know cannot be told from one the
-// supplier runs.
+// The gate lets them through all the same: the retail price is set to cover
+// them, and the supplier's bill is read against what was charged. The gate is
+// the brake for the day one of them costs more than that. What it refuses is
+// listed in configuration, so an entry is added without a release and taken
+// out again when the gateway has learned to charge for it.
+//
+// A feature is kept out by naming it: a field in Refuse, a value by leaving it
+// out of Only, a tool type in RefuseTools, a context edit in
+// RefuseContextEdits. What no list names goes through, a new field or a new
+// tool type of a client included. Tools and ContextEdits are the other way
+// round and name what is let through, for an operator who would rather keep
+// out every type the gateway does not know.
+//
+// The lists an installation starts with refuse only conversation state kept
+// at the supplier, which this path has none of.
 //
 // The gate and the supplier have to read a request the same way, and the
 // supplier is unknown: it may be another gateway. So every object is read as a
@@ -47,9 +54,16 @@ type GateRules struct {
 	// are let through where the client runs them, and shell@supplier and
 	// tool_search@supplier let them through where the supplier does.
 	Tools []string
+	// RefuseTools are the tool types refused whatever Tools lets through, by
+	// the same naming. shell@supplier and tool_search@supplier refuse the two
+	// where the supplier runs them and leave them to the client.
+	RefuseTools []string
 	// ContextEdits are the context edits of a messages request let through,
 	// by the same naming as Tools.
 	ContextEdits []string
+	// RefuseContextEdits are the context edits refused whatever ContextEdits
+	// lets through.
+	RefuseContextEdits []string
 }
 
 // Gate is the feature gate of the native path.
@@ -58,10 +72,12 @@ type Gate struct {
 }
 
 type gateRules struct {
-	refuse [][]string
-	only   []gateValues
-	tools  []string
-	edits  []string
+	refuse      [][]string
+	only        []gateValues
+	tools       []string
+	refuseTools []string
+	edits       []string
+	refuseEdits []string
 }
 
 type gateValues struct {
@@ -73,7 +89,7 @@ type gateValues struct {
 // loaded.
 func NewGate(messages, responses GateRules) *Gate {
 	read := func(in GateRules) gateRules {
-		out := gateRules{tools: in.Tools, edits: in.ContextEdits}
+		out := gateRules{tools: in.Tools, refuseTools: in.RefuseTools, edits: in.ContextEdits, refuseEdits: in.RefuseContextEdits}
 		for _, name := range in.Refuse {
 			out.refuse = append(out.refuse, strings.Split(name, "."))
 		}
@@ -200,13 +216,16 @@ func at(obj map[string]json.RawMessage, path []string) (json.RawMessage, error) 
 	return obj[path[len(path)-1]], nil
 }
 
-// dated reports whether kind is one of the families, alone or followed by the
+// dated reports whether a list of what is let through covers kind. "*" covers
+// every kind, and a family covers what named says it does.
+func dated(kind string, families []string) bool {
+	return has(families, "*") || named(kind, families)
+}
+
+// named reports whether kind is one of the families, alone or followed by the
 // date of a version, as in bash_20250124. A prefix alone is not enough: a tool
 // the supplier runs may be named after one the client runs.
-func dated(kind string, families []string) bool {
-	if has(families, "*") {
-		return true
-	}
+func named(kind string, families []string) bool {
 	for _, family := range families {
 		rest, ok := strings.CutPrefix(kind, family)
 		if !ok {
@@ -338,7 +357,7 @@ func (r gateRules) contextEdits(raw json.RawMessage) error {
 		if !ok {
 			return fault(422, "invalid_request")
 		}
-		if !dated(kind, r.edits) {
+		if named(kind, r.refuseEdits) || !dated(kind, r.edits) {
 			return refused("context edit " + label(kind))
 		}
 	}
@@ -362,7 +381,7 @@ func (r gateRules) messagesTool(raw json.RawMessage) error {
 	if !ok {
 		return fault(422, "invalid_tools")
 	}
-	if kind == "custom" || dated(kind, r.tools) {
+	if kind == "custom" || (dated(kind, r.tools) && !named(kind, r.refuseTools)) {
 		return nil
 	}
 	return refused("tool type " + label(kind))
@@ -469,14 +488,14 @@ func (r gateRules) responsesTools(raw json.RawMessage, depth int) error {
 			return fault(422, "invalid_tools")
 		}
 		kind, _ := asString(tool["type"])
-		if !has(r.tools, kind) && !has(r.tools, "*") {
+		if has(r.refuseTools, kind) || (!has(r.tools, kind) && !has(r.tools, "*")) {
 			return refused("tool type " + label(kind))
 		}
 		// Two of the types run at either end. The shell runs at the client
 		// only in a local environment, and otherwise in a container at the
 		// supplier. The tool search is let through when it names the client or
 		// names nobody, which is how Codex sends it.
-		if kind == "shell" && !has(r.tools, "shell@supplier") && !has(r.tools, "*") {
+		if kind == "shell" && !r.atSupplier("shell") {
 			environment, _, err := fields(tool["environment"], "type")
 			if err != nil {
 				return err
@@ -485,7 +504,7 @@ func (r gateRules) responsesTools(raw json.RawMessage, depth int) error {
 				return refused("a shell tool outside a local environment")
 			}
 		}
-		if kind == "tool_search" && given(tool["execution"]) && !has(r.tools, "tool_search@supplier") && !has(r.tools, "*") {
+		if kind == "tool_search" && given(tool["execution"]) && !r.atSupplier("tool_search") {
 			if where, _ := asString(tool["execution"]); where != "client" {
 				return refused("a tool search run by the supplier")
 			}
@@ -495,6 +514,12 @@ func (r gateRules) responsesTools(raw json.RawMessage, depth int) error {
 		}
 	}
 	return nil
+}
+
+// atSupplier reports whether a tool type of the responses protocol that runs
+// at either end is let through where the supplier runs it.
+func (r gateRules) atSupplier(kind string) bool {
+	return (has(r.tools, kind+"@supplier") || has(r.tools, "*")) && !has(r.refuseTools, kind+"@supplier")
 }
 
 // dropClientMetadata removes the client_metadata of a responses request. Codex

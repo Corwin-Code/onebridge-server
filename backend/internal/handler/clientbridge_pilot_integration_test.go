@@ -69,7 +69,7 @@ func TestPrivateMeteredTools(t *testing.T) {
  INSERT INTO ob_native_routes(model_id,group_id) VALUES ('demo',10)`)
 	require.NoError(t, err)
 	handed := 0
-	h := &ClientBridgeHandler{store: store, maxBody: 1 << 20, native: &nativeBilling{minimum: clientbridge.UnitsPerYuan, gate: defaultNativeGate(),
+	h := &ClientBridgeHandler{store: store, maxBody: 1 << 20, native: &nativeBilling{minimum: clientbridge.UnitsPerYuan, gate: strictNativeGate(),
 		group: func(context.Context, int64) (*service.Group, error) {
 			handed++
 			return nil, service.ErrGroupNotFound

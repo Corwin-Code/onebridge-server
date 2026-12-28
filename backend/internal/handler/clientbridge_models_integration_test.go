@@ -117,7 +117,7 @@ func (f *catalogFixture) serve(models ...string) {
 		_, err := f.db.Exec(`INSERT INTO ob_native_routes(model_id,group_id) VALUES ($1,1)`, model)
 		require.NoError(f.t, err)
 	}
-	f.h.native = &nativeBilling{minimum: clientbridge.UnitsPerYuan, concurrency: 10, unpaidConcurrency: 2, unpaidOutput: 16000, gate: defaultNativeGate(),
+	f.h.native = &nativeBilling{minimum: clientbridge.UnitsPerYuan, concurrency: 10, unpaidConcurrency: 2, unpaidOutput: 16000, gate: strictNativeGate(),
 		group: func(_ context.Context, id int64) (*service.Group, error) {
 			return &service.Group{ID: id, Platform: service.PlatformOpenAI, Status: service.StatusActive, Hydrated: true, RateMultiplier: 1}, nil
 		},
