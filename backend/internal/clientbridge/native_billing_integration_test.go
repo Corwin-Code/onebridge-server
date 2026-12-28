@@ -254,6 +254,136 @@ func TestNativeAdmissionServesWorkBuddy(t *testing.T) {
 	wantFault(t, err, "insufficient_budget")
 }
 
+// An account that was granted an exclusive group listed for a model is served
+// the model from that group. Every other account is served from the retail
+// group, or not at all where the model has none. The grant and the mark are
+// the gateway's own, so withdrawing either in the admin console is enough.
+func TestNativeAdmissionServesExclusiveGroups(t *testing.T) {
+	ctx := context.Background()
+	s := integrationStore(t)
+	seedFunds(t, s, 1, 0, 5*UnitsPerYuan)
+	seedFunds(t, s, 2, 0, 5*UnitsPerYuan)
+	nativeFixture(t, s)
+	_, err := s.db.Exec(`INSERT INTO groups(id,platform,is_exclusive) VALUES (911,'openai',true),(912,'openai',true),(913,'anthropic',false);
+ INSERT INTO public_pricing_catalog(model_id,protocol,tools,input_price_cny,cache_read_price_cny,output_price_cny,is_public,pricing_version) VALUES
+ ('own-only','responses','{codex_cli,workbuddy}',1,0,2,true,1);
+ INSERT INTO ob_native_exclusive_routes(model_id,group_id) VALUES ('native-gpt',911),('own-only',911);
+ INSERT INTO user_allowed_groups(group_id,user_id) VALUES (911,1)`)
+	require.NoError(t, err)
+	mine, theirs := testDevice(t, s, 1, "codex_cli"), testDevice(t, s, 2, "codex_cli")
+	const ownOnly = `{"model":"own-only","input":"hi"}`
+	group := func(name string, user int64, d BoundDevice, body string) int64 {
+		t.Helper()
+		got, err := s.AdmitNative(ctx, identity(user, d), "responses", []byte(body), limits)
+		require.NoError(t, err, name)
+		require.NotNil(t, got, name)
+		return got.GroupID
+	}
+	refused := func(name string, user int64, d BoundDevice, body string) {
+		t.Helper()
+		got, err := s.AdmitNative(ctx, identity(user, d), "responses", []byte(body), limits)
+		require.Nil(t, got, name)
+		var f *Fault
+		require.ErrorAs(t, err, &f, name)
+		require.Equal(t, 503, f.Status, name)
+		require.Equal(t, "route_unavailable", f.Reason, name)
+	}
+	routes := func(user int64) map[string]int64 {
+		t.Helper()
+		got, err := s.NativeRoutes(ctx, user)
+		require.NoError(t, err)
+		return got
+	}
+	retail := map[string]int64{"native-claude": 901, "native-gpt": 902, "native-both": 901}
+
+	require.EqualValues(t, 911, group("own group", 1, mine, nativeGPT))
+	require.EqualValues(t, 902, group("retail group", 2, theirs, nativeGPT))
+	// A model with no retail group is served to the accounts of its exclusive
+	// groups alone.
+	require.EqualValues(t, 911, group("model of the group alone", 1, mine, ownOnly))
+	refused("model of a group the account was not granted", 2, theirs, ownOnly)
+	// The reads list for an account what admission serves it, and for nobody
+	// in particular what every account is served.
+	require.Equal(t, map[string]int64{"native-claude": 901, "native-gpt": 911, "native-both": 901, "own-only": 911}, routes(1))
+	require.Equal(t, retail, routes(2))
+	require.Equal(t, retail, routes(0))
+
+	// WorkBuddy is served from the group on its own protocol. An account
+	// without the grant is left to the prepaid path, as for any model that is
+	// not listed for it.
+	buddy, other := testDevice(t, s, 1, "workbuddy"), testDevice(t, s, 2, "workbuddy")
+	const chat = `{"model":"own-only","messages":[{"role":"user","content":"hi"}]}`
+	a, err := s.AdmitNative(ctx, identity(1, buddy), "chat", []byte(chat), limits)
+	require.NoError(t, err)
+	require.NotNil(t, a)
+	require.EqualValues(t, 911, a.GroupID)
+	a, err = s.AdmitNative(ctx, identity(2, other), "chat", []byte(chat), limits)
+	require.NoError(t, err)
+	require.Nil(t, a)
+
+	// Each condition alone takes the account off the group: it is served from
+	// the retail group again, and the model that has none is refused.
+	// Restoring the condition brings the group back.
+	for _, tc := range []struct{ name, change, restore string }{
+		{"grant withdrawn", `DELETE FROM user_allowed_groups WHERE group_id=911 AND user_id=1`, `INSERT INTO user_allowed_groups(group_id,user_id) VALUES (911,1)`},
+		{"group opened to everybody", `UPDATE groups SET is_exclusive=false WHERE id=911`, `UPDATE groups SET is_exclusive=true WHERE id=911`},
+		{"group disabled", `UPDATE groups SET status='inactive' WHERE id=911`, `UPDATE groups SET status='active' WHERE id=911`},
+		{"group deleted", `UPDATE groups SET deleted_at=now() WHERE id=911`, `UPDATE groups SET deleted_at=NULL WHERE id=911`},
+		{"subscription group", `UPDATE groups SET subscription_type='subscription' WHERE id=911`, `UPDATE groups SET subscription_type='standard' WHERE id=911`},
+		{"routes removed", `DELETE FROM ob_native_exclusive_routes WHERE group_id=911`, `INSERT INTO ob_native_exclusive_routes(model_id,group_id) VALUES ('native-gpt',911),('own-only',911)`},
+	} {
+		_, err = s.db.Exec(tc.change)
+		require.NoError(t, err, tc.name)
+		require.EqualValues(t, 902, group(tc.name, 1, mine, nativeGPT), tc.name)
+		refused(tc.name, 1, mine, ownOnly)
+		require.Equal(t, retail, routes(1), tc.name)
+		_, err = s.db.Exec(tc.restore)
+		require.NoError(t, err, tc.name)
+		require.EqualValues(t, 911, group(tc.name, 1, mine, nativeGPT), tc.name)
+		require.EqualValues(t, 911, group(tc.name, 1, mine, ownOnly), tc.name)
+	}
+	// The model is still one of the catalog, offered to the tool.
+	for _, tc := range []struct{ name, change, restore string }{
+		{"unpublished", `UPDATE public_pricing_catalog SET is_public=false WHERE model_id='own-only'`, `UPDATE public_pricing_catalog SET is_public=true WHERE model_id='own-only'`},
+		{"tool not offered", `UPDATE public_pricing_catalog SET tools='{workbuddy}' WHERE model_id='own-only'`, `UPDATE public_pricing_catalog SET tools='{codex_cli,workbuddy}' WHERE model_id='own-only'`},
+	} {
+		_, err = s.db.Exec(tc.change)
+		require.NoError(t, err, tc.name)
+		refused(tc.name, 1, mine, ownOnly)
+		_, err = s.db.Exec(tc.restore)
+		require.NoError(t, err, tc.name)
+	}
+
+	// A grant counts for the models its group is listed for and no others.
+	_, err = s.db.Exec(`INSERT INTO user_allowed_groups(group_id,user_id) VALUES (912,2)`)
+	require.NoError(t, err)
+	require.EqualValues(t, 902, group("group not listed for the model", 2, theirs, nativeGPT))
+	refused("group not listed for the model", 2, theirs, ownOnly)
+	_, err = s.db.Exec(`INSERT INTO ob_native_exclusive_routes(model_id,group_id) VALUES ('native-gpt',912)`)
+	require.NoError(t, err)
+	require.EqualValues(t, 912, group("group listed for the model", 2, theirs, nativeGPT))
+	require.EqualValues(t, 911, group("the group of another account", 1, mine, nativeGPT))
+	// An account granted two groups for one model is always served from the
+	// same one.
+	_, err = s.db.Exec(`INSERT INTO user_allowed_groups(group_id,user_id) VALUES (911,2)`)
+	require.NoError(t, err)
+	for range 3 {
+		require.EqualValues(t, 911, group("two groups for one model", 2, theirs, nativeGPT))
+	}
+	require.EqualValues(t, 911, routes(2)["native-gpt"])
+
+	// A group that is not exclusive serves nobody from this list, granted or
+	// not: opening a group to everybody is said in ob_native_routes.
+	_, err = s.db.Exec(`INSERT INTO ob_native_exclusive_routes(model_id,group_id) VALUES ('native-claude',913);
+ INSERT INTO user_allowed_groups(group_id,user_id) VALUES (913,1)`)
+	require.NoError(t, err)
+	claude := testDevice(t, s, 1, "claude_code")
+	b, err := s.AdmitNative(ctx, identity(1, claude), "messages", []byte(nativeClaude), limits)
+	require.NoError(t, err)
+	require.NotNil(t, b)
+	require.EqualValues(t, 901, b.GroupID)
+}
+
 // The request is held to the rules of the prepaid path, with the same faults.
 // The native path has a gate of its own. A body it cannot read is refused as
 // before, and so is what the gateway would not charge for. The rest of what

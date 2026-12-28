@@ -61,7 +61,7 @@ func (h *ClientBridgeHandler) AdminSummary(c *gin.Context) {
 func (h *ClientBridgeHandler) PublicPrices(c *gin.Context) {
 	routes, e := h.store.Routes(c.Request.Context(), 0)
 	if e == nil {
-		routes, e = h.offered(c.Request.Context(), routes)
+		routes, e = h.offered(c.Request.Context(), 0, routes)
 	}
 	if e != nil {
 		bridgeFailure(c, e)

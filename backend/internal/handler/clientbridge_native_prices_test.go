@@ -138,8 +138,8 @@ func TestNativePriceFillsACatalogItem(t *testing.T) {
 		"a negative multiplier":      {group: negative, want: "a price is out of range", schedule: &service.ContextPricingSchedule{Tiers: []service.ContextPricingTier{{Input: perToken(1), Output: perToken(2)}}}},
 		"a time factor out of range": {group: claude, want: "a time factor is out of range", schedule: &service.ContextPricingSchedule{Tiers: []service.ContextPricingTier{{Input: perToken(1), Output: perToken(2)}},
 			TimePricing: &service.TimePricingSchedule{Periods: []service.TimePricingPeriod{{StartTime: "09:00", EndTime: "12:00", Multiplier: -2}}}}},
-		"the group is gone":       {group: nil, schedule: schedule, want: "the retail group is not usable"},
-		"the group is not usable": {group: unusable, schedule: schedule, want: "the retail group is not usable"},
+		"the group is gone":       {group: nil, schedule: schedule, want: "the group is not usable"},
+		"the group is not usable": {group: unusable, schedule: schedule, want: "the group is not usable"},
 	} {
 		n := billing(broken.schedule, broken.err)
 		item = hand()

@@ -286,7 +286,7 @@ func (h *ClientBridgeHandler) Profile(c *gin.Context) {
 	}
 	routes, err := h.store.Routes(c.Request.Context(), user)
 	if err == nil {
-		routes, err = h.offered(c.Request.Context(), routes)
+		routes, err = h.offered(c.Request.Context(), user, routes)
 	}
 	if err != nil {
 		bridgeFailure(c, err)
