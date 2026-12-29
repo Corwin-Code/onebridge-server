@@ -397,7 +397,7 @@ INSERT INTO ob_native_exclusive_routes(model_id, group_id) VALUES ('example-mode
   - Messages 协议对普通的 5xx 不处罚账号。主账号一恢复，新会话立刻回去（实测）；它没恢复的时候，每个新会话都要先在它那里失败一次再换。
   - Responses 和聊天接口对 API Key 账号有按“账号加模型”的短冷却：连续第 2 次瞬时故障（500、502、503、504、52x）停 10 秒，第 3 次起每次停 45 秒，成功一次清零（`openai_account_model_transient.go`）。
 - 429 让账号冷却到上游给的重置时间，上游没给时按一个可配置的秒级时长回避；529 默认标记过载 10 分钟（`ratelimit_service.go` 的 `handle429`、`handle529`）。这期间直接用备用账号。
-- 401 和 402 会把 API Key 账号置为错误状态，403 视上游返回的内容而定（`ratelimit_service.go` 的 `HandleUpstreamError`）。置为错误的账号不再被调度，要在管理端手动恢复，现在没有告警。主账号这样停掉之后，所有请求都走备用账号，直到有人去恢复。
+- 401 和 402 会把 API Key 账号置为错误状态，403 视上游返回的内容而定（`ratelimit_service.go` 的 `HandleUpstreamError`）。置为错误的账号不再被调度，要在管理端手动恢复，现在没有告警。主账号这样停掉之后，所有请求都走备用账号，直到有人去恢复。上游 Key 设了来源地址白名单时，出口地址变化可能让分组里的账号一起这样停掉，切换前的步骤见[换服务器或出口地址之前](public-site.md#换服务器或出口地址之前)。
 
 **对扣款和成本的影响**
 
