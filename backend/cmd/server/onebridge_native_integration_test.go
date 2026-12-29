@@ -53,6 +53,14 @@ const (
 	nativeUnroutedChatModel = "native-fixture-unrouted-chat"
 	// Routed in the catalog, but no channel prices it.
 	nativeUnpricedModel = "native-fixture-unpriced"
+	// Each served by a group that holds two suppliers: one to ask first and
+	// one to fall back on.
+	nativePairedClaudeModel = "native-fixture-paired-claude"
+	nativePairedOpenAIModel = "native-fixture-paired-openai"
+	nativePairedChatModel   = "native-fixture-paired-chat"
+	nativePairedRate        = 3
+	// What a token read from the cache costs on the paired Claude model.
+	nativePairedCacheReadPrice = 0.0000002
 	// A field the configuration of this server keeps out, beside the defaults.
 	nativeBrake = "output_config.fixture_brake"
 	walletUnits = 100_000_000 // per CNY
@@ -70,6 +78,8 @@ type supplierStub struct {
 	// While extras is set, an answer says what a supplier says of the tools
 	// it ran itself: the searches in the usage and the parts they left.
 	extras bool
+	// While status is set, the supplier answers every request with it.
+	status int
 }
 
 type supplierRequest struct {
@@ -90,6 +100,14 @@ const (
 	supplierSearches   = `{"web_search_requests":2}`
 	supplierIterations = `[{"type":"message","input_tokens":3,"output_tokens":4}]`
 )
+
+// failing makes the supplier answer every request with the status, as one
+// that is down does. Zero puts it back.
+func (s *supplierStub) failing(status int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.status = status
+}
 
 func (s *supplierStub) usage(input, output int) {
 	s.mu.Lock()
@@ -132,7 +150,7 @@ func (s *supplierStub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Lock()
 	s.requests = append(s.requests, supplierRequest{Path: r.URL.Path, Auth: auth, Beta: strings.Join(r.Header.Values("anthropic-beta"), ","), Body: body})
-	input, output, extras := s.input, s.output, s.extras
+	input, output, extras, status := s.input, s.output, s.extras, s.status
 	gate := s.gate
 	if gate != nil {
 		s.waiting++
@@ -140,6 +158,12 @@ func (s *supplierStub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.mu.Unlock()
 	if gate != nil {
 		<-gate
+	}
+	if status != 0 {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_, _ = io.WriteString(w, `{"type":"error","error":{"type":"api_error","message":"fixture outage"}}`)
+		return
 	}
 	var req struct {
 		Model  string `json:"model"`
@@ -244,6 +268,8 @@ type nativeWorld struct {
 	store    *clientbridge.Store
 	gateway  string
 	supplier *supplierStub
+	// The two suppliers of the paired groups, in the order they are asked.
+	first, second *supplierStub
 }
 
 func (w *nativeWorld) exec(query string, args ...any) {
@@ -407,17 +433,38 @@ func startNativeWorld(t *testing.T) *nativeWorld {
 	w.exec(`INSERT INTO accounts(id,name,platform,type,credentials,status,schedulable,concurrency) VALUES
  (9104,'own-supplier','anthropic','apikey',$1::jsonb,'active',true,20)`, fmt.Sprintf(`{"api_key":"own-fixture","base_url":%q}`, upstream.URL))
 	w.exec(`INSERT INTO account_groups(account_id,group_id,priority) VALUES (9104,9004,1)`)
+	// Three groups with two suppliers each. The order they are asked in is
+	// the priority of the supplier account, the lower number first. The one
+	// asked first was entered last, so nothing but the priority orders them.
+	w.first, w.second = &supplierStub{input: 1000, output: 500}, &supplierStub{input: 1000, output: 500}
+	firstUpstream, secondUpstream := httptest.NewServer(w.first), httptest.NewServer(w.second)
+	t.Cleanup(firstUpstream.Close)
+	t.Cleanup(secondUpstream.Close)
+	w.exec(`INSERT INTO groups(id,name,platform,rate_multiplier,status,subscription_type) VALUES
+ (9005,'paired-claude','anthropic',$1,'active','standard'),(9006,'paired-openai','openai',$1,'active','standard'),(9007,'paired-chat','openai',$1,'active','standard')`,
+		nativePairedRate)
+	w.exec(`INSERT INTO accounts(id,name,platform,type,credentials,status,schedulable,concurrency,priority) VALUES
+ (9105,'claude-second','anthropic','apikey',$2::jsonb,'active',true,20,2),(9106,'claude-first','anthropic','apikey',$1::jsonb,'active',true,20,1),
+ (9107,'openai-second','openai','apikey',$2::jsonb,'active',true,20,2),(9108,'openai-first','openai','apikey',$1::jsonb,'active',true,20,1),
+ (9109,'chat-second','openai','apikey',$2::jsonb,'active',true,20,2),(9110,'chat-first','openai','apikey',$1::jsonb,'active',true,20,1)`,
+		fmt.Sprintf(`{"api_key":"first-fixture","base_url":%q}`, firstUpstream.URL), fmt.Sprintf(`{"api_key":"second-fixture","base_url":%q}`, secondUpstream.URL))
+	w.exec(`UPDATE accounts SET extra='{"openai_responses_mode":"force_chat_completions"}' WHERE id IN (9109,9110)`)
+	w.exec(`INSERT INTO account_groups(account_id,group_id,priority) VALUES (9105,9005,1),(9106,9005,1),(9107,9006,1),(9108,9006,1),(9109,9007,1),(9110,9007,1)`)
 	w.exec(`INSERT INTO channels(id,name,status) VALUES (9201,'native-fixture','active')`)
-	w.exec(`INSERT INTO channel_groups(channel_id,group_id) VALUES (9201,9001),(9201,9002),(9201,9003),(9201,9004)`)
+	w.exec(`INSERT INTO channel_groups(channel_id,group_id) VALUES (9201,9001),(9201,9002),(9201,9003),(9201,9004),(9201,9005),(9201,9006),(9201,9007)`)
 	w.exec(`INSERT INTO channel_model_pricing(channel_id,platform,models,billing_mode,input_price,output_price,cache_write_price,cache_read_price) VALUES
  (9201,'anthropic',$1::jsonb,'token',$3,$4,$3,$3),(9201,'openai',$2::jsonb,'token',$3,$4,$3,$3)`,
-		`["`+nativeClaudeModel+`"]`, `["`+nativeOpenAIModel+`","`+nativeChatModel+`"]`, nativeInputPrice, nativeOutputPrice)
+		`["`+nativeClaudeModel+`"]`, `["`+nativeOpenAIModel+`","`+nativeChatModel+`","`+nativePairedOpenAIModel+`","`+nativePairedChatModel+`"]`, nativeInputPrice, nativeOutputPrice)
+	w.exec(`INSERT INTO channel_model_pricing(channel_id,platform,models,billing_mode,input_price,output_price,cache_write_price,cache_read_price) VALUES
+ (9201,'anthropic',$1::jsonb,'token',$2,$3,$2,$4)`, `["`+nativePairedClaudeModel+`"]`, nativeInputPrice, nativeOutputPrice, nativePairedCacheReadPrice)
 	w.exec(`INSERT INTO public_pricing_catalog(model_id,protocol,tools,input_price_cny,cache_read_price_cny,output_price_cny,is_public,pricing_version) VALUES
  ($1,'messages','{claude_code}',1,1,1,true,1),($2,'responses','{codex_cli,workbuddy}',1,1,1,true,1),($3,'messages','{claude_code}',1,1,1,true,1),
- ($4,'chat/completions','{workbuddy}',1,1,1,true,1),($5,'chat/completions','{workbuddy}',1,1,1,true,1)`,
-		nativeClaudeModel, nativeOpenAIModel, nativeUnpricedModel, nativeChatModel, nativeUnroutedChatModel)
-	w.exec(`INSERT INTO ob_native_routes(model_id,group_id) VALUES ($1,9001),($2,9002),($3,9001),($4,9003)`,
-		nativeClaudeModel, nativeOpenAIModel, nativeUnpricedModel, nativeChatModel)
+ ($4,'chat/completions','{workbuddy}',1,1,1,true,1),($5,'chat/completions','{workbuddy}',1,1,1,true,1),
+ ($6,'messages','{claude_code}',1,1,1,true,1),($7,'responses','{codex_cli}',1,1,1,true,1),($8,'chat/completions','{workbuddy}',1,1,1,true,1)`,
+		nativeClaudeModel, nativeOpenAIModel, nativeUnpricedModel, nativeChatModel, nativeUnroutedChatModel,
+		nativePairedClaudeModel, nativePairedOpenAIModel, nativePairedChatModel)
+	w.exec(`INSERT INTO ob_native_routes(model_id,group_id) VALUES ($1,9001),($2,9002),($3,9001),($4,9003),($5,9005),($6,9006),($7,9007)`,
+		nativeClaudeModel, nativeOpenAIModel, nativeUnpricedModel, nativeChatModel, nativePairedClaudeModel, nativePairedOpenAIModel, nativePairedChatModel)
 	w.exec(`INSERT INTO ob_native_exclusive_routes(model_id,group_id) VALUES ($1,9004)`, nativeClaudeModel)
 	w.exec(`INSERT INTO ob_payment_channels(method,issuer,merchant_ref,provider_instance_id,enabled) VALUES ('alipay_qr','issuer','merchant',1,true)`)
 	w.exec(`INSERT INTO ob_products(id,amount_fen,paid_units,enabled) VALUES ('fixture',1000,1000000000,true)`)
@@ -781,6 +828,111 @@ func TestOneBridgeNativeGateway(t *testing.T) {
 		group, account = served(user, 2)
 		require.EqualValues(t, 9001, group)
 		require.EqualValues(t, 9101, account)
+	})
+
+	t.Run("a group with two suppliers asks the first and falls back on the second", func(t *testing.T) {
+		// A conversation is what the gateway keeps with one supplier. It
+		// tells one from another by the text of a Messages request and by
+		// the session header of the other two protocols.
+		price := unitsFor(1000, 500, nativePairedRate)
+		readPrice := nativePairedCacheReadPrice
+		priceFromCache := int64((1000*readPrice+500*nativeOutputPrice)*nativePairedRate*walletUnits + 0.5)
+		require.Less(t, priceFromCache, price)
+		cases := []struct {
+			tool, path    string
+			group         int64
+			first, second int64
+			// What the request costs that takes a conversation from the
+			// supplier it had to the other one.
+			moved int64
+			talk  func(conversation string) (body string, headers []string)
+		}{
+			// On the Messages protocol the input of that one request is
+			// charged as read from the cache: the cache the conversation
+			// had built stayed with the supplier it left.
+			{"claude_code", "/v1/messages", 9005, 9106, 9105, priceFromCache, func(conversation string) (string, []string) {
+				return fmt.Sprintf(`{"model":%q,"max_tokens":1024,"messages":[{"role":"user","content":%q}]}`, nativePairedClaudeModel, conversation), nil
+			}},
+			{"codex_cli", "/v1/responses", 9006, 9108, 9107, price, func(conversation string) (string, []string) {
+				return fmt.Sprintf(`{"model":%q,"input":"hi","max_output_tokens":1024}`, nativePairedOpenAIModel), []string{"session_id", conversation}
+			}},
+			{"workbuddy", "/v1/chat/completions", 9007, 9110, 9109, price, func(conversation string) (string, []string) {
+				return fmt.Sprintf(`{"model":%q,"max_tokens":1024,"messages":[{"role":"user","content":"hi"}]}`, nativePairedChatModel), []string{"session_id", conversation}
+			}},
+		}
+		for _, c := range cases {
+			t.Run(c.tool, func(t *testing.T) {
+				user, device := w.account(c.tool, 0, 5*walletUnits)
+				w.first.usage(1000, 500)
+				w.second.usage(1000, 500)
+				asked := func() [2]int { return [2]int{len(w.first.seen()), len(w.second.seen())} }
+				sent, charged := 0, int64(0)
+				// say sends a request of the conversation and returns the
+				// supplier account that answered it and what it cost.
+				say := func(conversation string) (account, units int64) {
+					t.Helper()
+					body, headers := c.talk(conversation + " of " + c.tool)
+					reply := w.send(c.path, device, body, headers...)
+					require.Equal(t, http.StatusOK, reply.Status, reply.Body)
+					sent++
+					total := w.charges(user, sent)
+					units, charged = total-charged, total
+					var group int64
+					require.NoError(t, w.db.QueryRow(`SELECT group_id,account_id FROM usage_logs WHERE user_id=$1 ORDER BY id DESC LIMIT 1`, user).Scan(&group, &account))
+					require.Equal(t, c.group, group)
+					return account, units
+				}
+
+				// While the first supplier answers, the second is never asked.
+				start := asked()
+				for range 3 {
+					account, units := say("one")
+					require.Equal(t, c.first, account)
+					require.Equal(t, price, units)
+				}
+				require.Equal(t, [2]int{start[0] + 3, start[1]}, asked())
+
+				// The first supplier is down. It is asked, the answer comes
+				// from the second, and the account pays for one request at
+				// the price of the group.
+				w.first.failing(http.StatusServiceUnavailable)
+				account, units := say("two")
+				require.Equal(t, c.second, account)
+				require.Equal(t, price, units)
+				require.Equal(t, [2]int{start[0] + 4, start[1] + 1}, asked())
+
+				// The first supplier is back. A new conversation goes to it
+				// at once; the one that started on the second stays there.
+				w.first.failing(0)
+				account, units = say("three")
+				require.Equal(t, c.first, account)
+				require.Equal(t, price, units)
+				account, units = say("two")
+				require.Equal(t, c.second, account)
+				require.Equal(t, price, units)
+				require.Equal(t, [2]int{start[0] + 5, start[1] + 2}, asked())
+
+				// A conversation that had the first supplier and loses it
+				// moves to the second with the request that found it down.
+				w.first.failing(http.StatusServiceUnavailable)
+				account, units = say("one")
+				require.Equal(t, c.second, account)
+				require.Equal(t, c.moved, units)
+
+				// With both down the client gets an error and pays nothing.
+				// The status is not the one the gateway waits out: when every
+				// supplier of a group answers 503, the Messages protocol asks
+				// them again every two seconds until its switches run out.
+				w.first.failing(http.StatusBadGateway)
+				w.second.failing(http.StatusBadGateway)
+				body, headers := c.talk("four of " + c.tool)
+				reply := w.send(c.path, device, body, headers...)
+				require.GreaterOrEqual(t, reply.Status, http.StatusInternalServerError, reply.Body)
+				w.first.failing(0)
+				w.second.failing(0)
+				require.Equal(t, charged, w.charges(user, sent))
+			})
+		}
 	})
 
 	t.Run("codex is served on the responses protocol", func(t *testing.T) {
