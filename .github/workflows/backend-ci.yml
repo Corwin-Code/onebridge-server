@@ -28,11 +28,20 @@ jobs:
           /bin/sh deploy/tests/docker-runtime-resources-test.sh
           /bin/sh deploy/test-caddyfile-cache.sh
 
-  test:
+  # OneBridge：原来单元测试和集成测试在一个任务里一前一后跑，每个 PR 要等 15 分钟多。
+  # 现在拆成四份并行，跑的用例不变。命令对应 backend/Makefile 的 test-unit 和 test-integration，
+  # 上游改了那两个目标时这里要跟着改。分支保护认的必过检查是下面的 test，它只汇总这四份。
+  tests:
+    name: ${{ matrix.part }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [unit-rest, unit-service-1, unit-service-2, integration]
     steps:
       - uses: actions/checkout@v6
       - name: Check Docker Compose simple mode environment
+        if: matrix.part == 'unit-rest'
         run: /bin/sh deploy/tests/docker-compose-simple-mode-env-test.sh
       - uses: actions/setup-go@v6
         with:
@@ -43,12 +52,57 @@ jobs:
       - name: Verify Go version
         run: |
           go version | grep -q 'go1.27.5'
-      - name: Unit tests
+      - name: Run tests
         working-directory: backend
-        run: make test-unit
-      - name: Integration tests
-        working-directory: backend
-        run: make test-integration
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          set -euo pipefail
+          # internal/service 一个包有一万多个用例，按用例名对半分。-run 和 -skip 用同一个式子，
+          # 所以两份合起来不漏不重；Fuzz 和 Example 都落在第二份。
+          half='^Test[A-H]'
+          case "$PART" in
+            unit-rest)
+              go list -tags=unit ./... | grep -v '/internal/service$' | xargs go test -tags=unit
+              ;;
+            unit-service-1)
+              go test -tags=unit ./internal/service -run "$half"
+              ;;
+            unit-service-2)
+              go test -tags=unit ./internal/service -skip "$half"
+              ;;
+            integration)
+              # 没打构建标签的测试文件在单元和集成两种构建里都会编进去，已经在上面三份里跑过。
+              # 这里只跑打了 integration 标签才多出文件的包，名单现算：比较带标签和不带标签时各包的文件。
+              # 其余的包不再跑第二遍，只用 go vet 确认它们在 integration 标签下照样编译得过。
+              files() {
+                go list -tags="$1" -f '{{$p := .ImportPath}}{{range .GoFiles}}{{$p}} {{.}}{{"\n"}}{{end}}{{range .TestGoFiles}}{{$p}} {{.}}{{"\n"}}{{end}}{{range .XTestGoFiles}}{{$p}} {{.}}{{"\n"}}{{end}}' ./... | sort -u
+              }
+              packages=$(comm -13 <(files '') <(files integration) | cut -d' ' -f1 | sort -u)
+              test -n "$packages"
+              echo "$packages"
+              go vet -tags=integration ./...
+              echo "$packages" | xargs go test -tags=integration
+              ;;
+            *)
+              echo "unknown part: $PART" >&2
+              exit 1
+              ;;
+          esac
+
+  # 必须带 if: always()：上面有一份失败时，不带它这个任务会被跳过，而被跳过的必过检查算通过。
+  test:
+    runs-on: ubuntu-latest
+    needs: [tests]
+    if: always()
+    permissions: {}
+    steps:
+      - name: Require every part to pass
+        env:
+          RESULT: ${{ needs.tests.result }}
+        run: |
+          echo "tests: $RESULT"
+          test "$RESULT" = success
 
   frontend:
     runs-on: ubuntu-latest
