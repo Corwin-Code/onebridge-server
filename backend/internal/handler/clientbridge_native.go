@@ -46,7 +46,7 @@ type nativeBilling struct {
 
 func newNativeBilling(cfg config.OneBridgeConfig, gateway *service.GatewayService, openai *service.OpenAIGatewayService) *nativeBilling {
 	return &nativeBilling{
-		minimum:           int64(math.Round(cfg.NativeMinimumBalance * float64(clientbridge.UnitsPerYuan))),
+		minimum:           walletUnits(cfg.NativeMinimumBalance),
 		concurrency:       cfg.NativeConcurrency,
 		unpaidConcurrency: cfg.NativeUnpaidConcurrency,
 		unpaidOutput:      int64(cfg.NativeUnpaidOutputTokens),
@@ -65,6 +65,10 @@ func newNativeBilling(cfg config.OneBridgeConfig, gateway *service.GatewayServic
 
 func walletYuan(units int64) float64 {
 	return float64(units) / float64(clientbridge.UnitsPerYuan)
+}
+
+func walletUnits(yuan float64) int64 {
+	return int64(math.Round(yuan * float64(clientbridge.UnitsPerYuan)))
 }
 
 // pricedTier names the price level a request asks for. Fast output and the
@@ -171,12 +175,13 @@ func (n *nativeBilling) admit(c *gin.Context, store *clientbridge.Store, d clien
 			(strings.HasSuffix(c.Request.URL.Path, "/compact") || service.HasCompactionTriggerInInput(admission.Body)) {
 			limit = 0
 		}
-		ceiling, priced := n.ceiling(ctx, key, service.InflightEstimateRequest{
+		estimate := service.InflightEstimateRequest{
 			Model:       admission.Model,
 			BodyBytes:   len(admission.Body),
 			MaxTokens:   limit,
 			ServiceTier: pricedTier(protocol, admission.Body),
-		})
+		}
+		ceiling, priced := n.ceiling(ctx, key, estimate)
 		// A model the gateway cannot price would be served and then charged
 		// nothing. That is a fault in the route, whoever is asking.
 		if !priced {
@@ -187,7 +192,17 @@ func (n *nativeBilling) admit(c *gin.Context, store *clientbridge.Store, d clien
 		// messages body carries the lowered output limit by now, which keeps
 		// that worst case small enough for a trial grant to cover.
 		if !admission.Paying && ceiling > user.Balance {
-			return nil, &clientbridge.Fault{Status: 402, Reason: "insufficient_budget"}
+			// The answer says what the request may cost and what would let it
+			// start. For a request that names a price level, that includes
+			// what it may cost without one.
+			var standard int64
+			if estimate.ServiceTier != "" {
+				estimate.ServiceTier = ""
+				if most, ok := n.ceiling(ctx, key, estimate); ok {
+					standard = walletUnits(most)
+				}
+			}
+			return nil, clientbridge.OverWorstCase(walletUnits(ceiling), admission.Balance, standard)
 		}
 	}
 	c.Request = c.Request.WithContext(service.WithOneBridgeWallet(ctx, d.User, func(ctx context.Context) (float64, error) {
