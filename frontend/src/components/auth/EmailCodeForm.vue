@@ -1,13 +1,27 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref } from 'vue'
+import { computed, onBeforeUnmount, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import api from '@/api/client'
 import type { LoginResponse } from '@/api/auth'
 import { resolveAffiliateReferralCode } from '@/utils/oauthAffiliate'
+import CaptchaChallenge from '@/components/CaptchaChallenge.vue'
 import EmailOtpInput from './EmailOtpInput.vue'
 
-const props = defineProps<{ disabled: boolean; invitationRequired: boolean }>()
+// The human verification the site has switched on, as its public settings describe it.
+export interface HumanVerification {
+  turnstileEnabled: boolean
+  turnstileSiteKey: string
+  tencentEnabled: boolean
+  tencentAppId: string
+  tencentRegion?: string
+  aliyunEnabled?: boolean
+  aliyunSceneId?: string
+  aliyunPrefix?: string
+  aliyunRegion?: string
+}
+
+const props = defineProps<{ disabled: boolean; invitationRequired: boolean; human?: HumanVerification }>()
 const emit = defineEmits<{ authenticated: [LoginResponse] }>()
 const route = useRoute()
 const { locale } = useI18n()
@@ -20,6 +34,32 @@ const error = ref('')
 const otp = ref<InstanceType<typeof EmailOtpInput>>()
 const cooldown = ref(0)
 let timer: ReturnType<typeof setInterval> | undefined
+
+// A code is mailed only to a request that proves a person is asking. Turnstile
+// hands its proof over when its widget is done; the other two ask in a dialog
+// at the moment the code is requested. A proof is spent by one request.
+const gate = ref<InstanceType<typeof CaptchaChallenge> | null>(null)
+const proof = ref('')
+const turnstile = computed(() => !!props.human?.turnstileEnabled && !!props.human.turnstileSiteKey)
+const tencent = computed(() => !turnstile.value && !!props.human?.tencentEnabled && !!props.human.tencentAppId)
+const aliyun = computed(() => !turnstile.value && !tencent.value && !!props.human?.aliyunEnabled && !!props.human.aliyunSceneId && !!props.human.aliyunPrefix)
+const waitingForProof = computed(() => turnstile.value && !proof.value)
+
+async function presentProof(): Promise<Record<string, string> | null> {
+  if (turnstile.value) return proof.value ? { turnstile_token: proof.value } : null
+  if (!tencent.value && !aliyun.value) return {}
+  const result = await gate.value?.verifyAction()
+  if (!result) return null
+  return tencent.value
+    ? { tencent_captcha_ticket: result.token, tencent_captcha_randstr: result.randstr }
+    : { turnstile_token: result.token }
+}
+function discardProof() {
+  proof.value = ''
+  gate.value?.reset()
+}
+// The other sign-in buttons of the page ask through the same dialog.
+defineExpose({ verifyAction: async () => (await gate.value?.verifyAction()) ?? null })
 
 function countdown(seconds: number) {
   clearInterval(timer)
@@ -45,9 +85,13 @@ async function submit(code?: string) {
   busy.value = code ? 'verify' : 'send'
   error.value = ''
   let reset = false
+  let presented = false
   try {
     if (!code) {
-      const { data } = await api.post('/client/auth/email/send', { email: address })
+      const verification = await presentProof()
+      if (!verification) return
+      presented = true
+      const { data } = await api.post('/client/auth/email/send', { email: address, ...verification })
       challenge.value = data.challenge_id
       countdown(data.resend_after_seconds)
       reset = true
@@ -69,6 +113,10 @@ async function submit(code?: string) {
       error.value = words('请求过于频繁，请稍后重试。', 'Too many requests. Please try again later.')
     } else if (problem.status === 401) {
       error.value = words('验证码无效或已过期，请重试。', 'The code is invalid or has expired. Please try again.')
+    } else if (problem.reason === 'verification_failed') {
+      error.value = words('人机验证未通过，请重试。', 'The verification did not pass. Please try again.')
+    } else if (problem.reason === 'browser_verification_required') {
+      error.value = words('请刷新页面，完成人机验证后再获取验证码。', 'Reload the page and complete the verification to get a code.')
     } else if (problem.reason?.includes('INVITATION')) {
       error.value = words('请检查邀请码后重新获取验证码。', 'Check your invitation code and request a new code.')
     } else {
@@ -79,6 +127,7 @@ async function submit(code?: string) {
   } finally {
     busy.value = null
     if (reset) otp.value?.reset()
+    if (presented) discardProof()
   }
 }
 </script>
@@ -110,16 +159,24 @@ async function submit(code?: string) {
         </p>
       </div>
     </template>
+    <CaptchaChallenge
+      v-if="human"
+      ref="gate"
+      v-bind="human"
+      @verify="(token: string) => { proof = token }"
+      @expire="proof = ''"
+      @error="proof = ''"
+    />
     <p v-if="error" role="alert" class="text-sm text-red-600">{{ error }}</p>
     <div v-if="challenge" class="flex items-center justify-between text-sm">
       <button type="button" class="py-2 text-gray-600 hover:underline" :disabled="!!busy" @click="back">
         {{ words('返回', 'Back') }}
       </button>
-      <button type="button" class="py-2 font-medium text-[#0F766E] disabled:text-gray-500" :disabled="disabled || !!busy || cooldown > 0" @click="submit()">
+      <button type="button" class="py-2 font-medium text-[#0F766E] disabled:text-gray-500" :disabled="disabled || !!busy || cooldown > 0 || waitingForProof" @click="submit()">
         {{ words('重新发送', 'Resend code') }}<span v-if="cooldown"> ({{ cooldown }}s)</span>
       </button>
     </div>
-    <button v-else type="submit" class="btn btn-primary w-full" :disabled="disabled || !!busy || cooldown > 0">
+    <button v-else type="submit" class="btn btn-primary w-full" :disabled="disabled || !!busy || cooldown > 0 || waitingForProof">
       {{ busy ? words('正在发送…', 'Sending…') : words('发送验证码', 'Send code') }}<span v-if="cooldown"> ({{ cooldown }}s)</span>
     </button>
   </form>

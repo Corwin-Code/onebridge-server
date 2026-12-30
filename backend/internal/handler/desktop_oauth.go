@@ -65,8 +65,11 @@ func (h *AuthHandler) saveDesktopTxn(c *gin.Context, stage string, t desktopTran
 		return "", false
 	}
 	ttl := authflow.TransactionTTL
-	if stage == "handoff" {
+	switch stage {
+	case "handoff":
 		ttl = authflow.HandoffTTL
+	case "approval":
+		ttl = authflow.ApprovalTTL
 	}
 	if err = h.desktopAuth.store.Put(c.Request.Context(), stage, id, bytes, ttl); err != nil {
 		desktopStoreError(c, err)
@@ -99,32 +102,47 @@ func (h *AuthHandler) consumeDesktopTxn(c *gin.Context, stage, id string, b []by
 	return true
 }
 func (h *AuthHandler) DesktopOAuthStart(c *gin.Context) {
-	if !h.desktopPermitted(c) {
+	if !h.desktopReady(c) {
 		return
 	}
 	var in desktopStart
 	if !decodeBridge(c, &in, false) {
 		return
 	}
-	if in.Redirect != desktopRedirect || in.Method != "S256" || !validNativeNonce.MatchString(in.Challenge) || !validNativeNonce.MatchString(in.State) || (in.Provider != "github" && in.Provider != "google") {
+	if in.Redirect != desktopRedirect || in.Method != "S256" || !validNativeNonce.MatchString(in.Challenge) || !validNativeNonce.MatchString(in.State) ||
+		(in.Provider != "github" && in.Provider != "google" && in.Provider != browserProvider) {
 		desktopError(c, 400, "invalid_request")
 		return
 	}
-	if _, err := h.desktopProvider(c.Request.Context(), in.Provider); err != nil {
-		desktopError(c, 403, "provider_unavailable")
-		return
+	// The stages still ahead of a sign-in, each with its own lifetime.
+	completes := authflow.TransactionTTL + authflow.ApprovalTTL + authflow.HandoffTTL
+	if in.Provider != browserProvider {
+		if !h.unattendedPermitted(c) {
+			return
+		}
+		if _, err := h.desktopProvider(c.Request.Context(), in.Provider); err != nil {
+			desktopError(c, 403, "provider_unavailable")
+			return
+		}
+		completes = 2*authflow.TransactionTTL + authflow.HandoffTTL
 	}
 	id, ok := h.saveDesktopTxn(c, "launch", desktopTransaction{Start: in})
 	if !ok {
 		return
 	}
-	response.Success(c, gin.H{"authorize_path": "/api/v1/client/auth/oauth/authorize?ticket=" + id, "expires_in": int(authflow.TransactionTTL.Seconds())})
+	started := gin.H{"authorize_path": "/api/v1/client/auth/oauth/authorize?ticket=" + id, "expires_in": int(authflow.TransactionTTL.Seconds())}
+	// expires_in is how long the ticket can be opened in a browser. A client of
+	// the current contract is also told how long the whole sign-in may take.
+	if c.GetHeader("OneBridge-Contract") == deviceContract {
+		started["completes_in"] = int(completes.Seconds())
+	}
+	response.Success(c, started)
 }
 func desktopBrowserCookie(c *gin.Context, value string, age int) {
 	http.SetCookie(c.Writer, &http.Cookie{Name: desktopCookie, Value: value, Path: "/", MaxAge: age, Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
 }
 func (h *AuthHandler) DesktopOAuthAuthorize(c *gin.Context) {
-	if !h.desktopPermitted(c) {
+	if !h.desktopReady(c) {
 		return
 	}
 	id := c.Query("ticket")
@@ -134,6 +152,13 @@ func (h *AuthHandler) DesktopOAuthAuthorize(c *gin.Context) {
 	}
 	t, b, ok := h.readDesktopTxn(c, "launch", id)
 	if !ok {
+		return
+	}
+	if t.Start.Provider == browserProvider {
+		h.desktopBrowserAuthorize(c, id, t, b)
+		return
+	}
+	if !h.unattendedPermitted(c) {
 		return
 	}
 	cfg, err := h.desktopProvider(c.Request.Context(), t.Start.Provider)
@@ -164,7 +189,7 @@ func (h *AuthHandler) DesktopOAuthAuthorize(c *gin.Context) {
 func (h *AuthHandler) desktopOAuthCallback(c *gin.Context, provider string) {
 	c.Header("Cache-Control", "no-store")
 	c.Header("Referrer-Policy", "no-referrer")
-	if !h.desktopPermitted(c) {
+	if !h.desktopReady(c) || !h.unattendedPermitted(c) {
 		return
 	}
 	q := c.Request.URL.Query()
@@ -234,7 +259,11 @@ type desktopExchange struct {
 }
 
 func (t desktopTransaction) matches(in desktopExchange) bool {
-	if t.Identity == nil || !t.Identity.EmailVerified || in.Redirect != desktopRedirect || t.Start.Provider != in.Provider ||
+	// A handoff carries the identity a provider verified, or the account that
+	// approved the sign-in in a browser. It never carries both.
+	verified := t.Start.Provider != browserProvider && t.Owner == 0 && t.Identity != nil && t.Identity.EmailVerified
+	approved := t.Start.Provider == browserProvider && t.Owner > 0 && t.Identity == nil
+	if !(verified || approved) || in.Redirect != desktopRedirect || t.Start.Provider != in.Provider ||
 		t.Start.Redirect != in.Redirect || t.Start.State != in.State || t.Start.Method != "S256" || !validVerifier.MatchString(in.Verifier) {
 		return false
 	}
@@ -243,7 +272,7 @@ func (t desktopTransaction) matches(in desktopExchange) bool {
 	return subtle.ConstantTimeCompare([]byte(challenge), []byte(t.Start.Challenge)) == 1
 }
 func (h *AuthHandler) DesktopOAuthExchange(c *gin.Context) {
-	if !h.desktopPermitted(c) {
+	if !h.desktopReady(c) {
 		return
 	}
 	var in desktopExchange
@@ -254,12 +283,19 @@ func (h *AuthHandler) DesktopOAuthExchange(c *gin.Context) {
 		desktopError(c, 400, "invalid_request")
 		return
 	}
+	if in.Provider != browserProvider && !h.unattendedPermitted(c) {
+		return
+	}
 	t, b, ok := h.readDesktopTxn(c, "handoff", in.Code)
 	if !ok {
 		return
 	}
 	if !t.matches(in) {
 		desktopStoreError(c, authflow.ErrInvalid)
+		return
+	}
+	if in.Provider == browserProvider {
+		h.desktopBrowserExchange(c, in.Code, t, b)
 		return
 	}
 	ctx := c.Request.Context()

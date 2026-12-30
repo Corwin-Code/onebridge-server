@@ -624,7 +624,7 @@ profile 和 `GET /api/v1/onebridge/prices` 的 `routes` 按同一条规则列出
 
 设备契约 [draft.5](../../contracts/onebridge/v1/draft.5/openapi.json) 在 draft.4 上写入这条路径的规则：`x-usage-policy`（准入、欠费、从未付过费账号的限制）、`arrears_units`、明细里没有 `tariff_version` 的记录、`/v1/messages/count_tokens` 和 `/v1/responses/compact` 两个地址，以及 403、`unsupported_feature`、`ambiguous_request` 这几种拒绝。预付路径删除之后，draft.5 不再带 `x-prepaid-policy`，`Route` 不再有 `retail_token_bands`，各网关地址的说明里只剩后付一种处理；`held_units` 保留，恒为 `"0"`。这些都是在 draft.5 上原地改的，文件摘要随之变化，桌面端下次更新锁定的契约时要核对新的摘要。draft.4 及更早的文件没有动。运营报表的 `reconciliation` 是后来加的可选属性，不带它的应答仍然合法。`x-usage-policy.scope` 写明这条路径对所有账号、三个工具适用，没有列出的模型返回 503。
 
-服务端同时接受 `OneBridge-Contract: 0.1.0-draft.5` 和 `0.1.0-draft.4`，profile 回显请求的版本；其他取值按 draft.2 处理。两个版本读到的应答相同。应答里少了的只有 `routes` 条目上的 `retail_token_bands`，它在 draft.4 里就是可选字段，后付的条目一直不带它。桌面端更新锁定版本是它自己的一次发版。
+服务端同时接受 `OneBridge-Contract: 0.1.0-draft.6`、`0.1.0-draft.5` 和 `0.1.0-draft.4`，profile 回显请求的版本；其他取值按 draft.2 处理。三个版本读到的设备与钱包应答相同：[draft.6](../../contracts/onebridge/v1/draft.6/openapi.json) 只增补登录接口，见[人机验证与登录并存](pr2-desktop-auth.md#人机验证与登录并存)。应答里少了的只有 `routes` 条目上的 `retail_token_bands`，它在 draft.4 里就是可选字段，后付的条目一直不带它。桌面端更新锁定版本是它自己的一次发版。
 
 ## 测试
 

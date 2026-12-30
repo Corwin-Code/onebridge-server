@@ -16,7 +16,7 @@
 
 - 使用独立的桌面登录用途。每个验证码由安全随机数生成，作为六位 ASCII 字符串处理。默认有效 5 分钟，重发冷却 60 秒，每个挑战最多 5 次尝试；每个归一化收件箱（含支持的别名）每小时最多 5 封，每 IP 每小时最多 30 封。限频和计数在多实例间共享，跨代理时只信部署声明的代理。429 带 `Retry-After`。按用途、邮箱及 challenge ID 校验，以带服务端密钥的摘要存储验证码，原子消费和淘汰前码。
 - 发码用相同的 202 数据结构。返回 challenge ID、有效秒数和冷却秒数，账号是否存在、账号是否受限均不通过发码响应泄露。SMTP 不可用时返回 503 并清除对应挑战；限频继续生效。注册邮箱别名防滥用与登录身份查找分开，别名匹配不能用来接管其他账号。
-- 新建仅在验证成功后执行。注册开关、域名策略、邀请与试用资格仍由原业务事务判定。邮件登录既不生成可见的初始密码，也不自动发放多份赠额。已有 TOTP 用户在所有第一因素之后进入同一挑战。启用交互式 CAPTCHA 的站点继续使用已有的 Web 验证流程；当前桌面 discovery 关闭相应原生入口，直调同样拒绝。
+- 新建仅在验证成功后执行。注册开关、域名策略、邀请与试用资格仍由原业务事务判定。邮件登录既不生成可见的初始密码，也不自动发放多份赠额。已有 TOTP 用户在所有第一因素之后进入同一挑战。站点启用人机验证后的规则见[人机验证与登录并存](#人机验证与登录并存)。
 - 发送、查找身份、开户、签发会话有各自的失败结果。认证请求体、邮件验证码、verifier、回调查询、临时挑战及令牌从日志、追踪与诊断包剔除。审计保留事件类别、结果及请求 ID。
 
 ## 系统浏览器与 PKCE
@@ -27,6 +27,49 @@
 4. 原生进程检查深链 scheme、authority、path 及参数唯一性，核对原 state，再通过 HTTPS 提交一次性 code 与 verifier。服务端事务性消费，复查账户状态，返回与密码一致的 tokens 或临时 TOTP 挑战。错 verifier、错 state、过期、取消和重放均不能取得会话。无活动事务的回调不进入 Provider 导入器。用户可以重新发起登录。
 
 原生客户端是公共客户端，GitHub/Google 的服务端密钥只在网关配置。桌面本地偏好与批量按钮无需新增资金或绑定接口。[RFC 8252](https://www.rfc-editor.org/rfc/rfc8252) · [RFC 7636](https://www.rfc-editor.org/rfc/rfc7636)
+
+## 人机验证与登录并存
+
+站点可以在管理端开启 Turnstile、腾讯云或阿里云三种人机验证之一。验证控件只能在站点自己的网页里运行，桌面端的原生窗口出示不了证明。早先的做法是一开启就关掉全部无密码入口，网页和桌面端都拿不到邮箱验证码，而密码登录本身又要过人机验证，只有邮箱验证码一条路的账号就登不上了。[draft.6 契约](../../contracts/onebridge/v1/draft.6/openapi.json)改成两者并存，不开启人机验证的站点行为不变。
+
+| 入口 | 站点开启人机验证后 |
+| --- | --- |
+| 网页取邮箱验证码 | `email/send` 的请求体带上证明，字段名与站点其他表单一致：Turnstile 和阿里云用 `turnstile_token`，腾讯云用 `tencent_captcha_ticket` 与 `tencent_captcha_randstr`。服务端用站点配置的提供方校验后才发码。没带证明返回 403 `browser_verification_required`，证明没通过返回 403 `verification_failed`，提供方不可用返回 503 `auth_unavailable`，三种情况都不发信也不占发码额度。一份证明只用一次，重发要重新验证。 |
+| 校验邮箱验证码 | `email/verify` 不再要求证明。挑战只会发给通过了验证的请求。 |
+| 桌面端自己发起 GitHub 或 Google | 仍然拒绝，返回 403 `browser_verification_required`。 |
+| 桌面端经浏览器登录 | 可用，见下一节。站点没有开启人机验证时同样可用。 |
+
+`GET /api/v1/client/auth/methods` 按请求头分两种应答。发送 `OneBridge-Contract: 0.1.0-draft.6` 的客户端得到 `auth_contract_version: 0.1.0-draft.6`，其中 `email_code`、`password`、`oauth_providers` 说的是不出示证明的请求能做什么，开启人机验证时分别是 `false`、`false` 和空数组；另有 `verified_email_code`（带证明的请求能否取得验证码）和 `browser_login`（能否经浏览器登录）。不发送或发送更早版本的客户端得到的应答与 draft.3 完全相同，已发布的桌面端按 draft.3 严格比对版本号，不受影响。网页的登录页按 draft.6 读取，`email_code` 或 `verified_email_code` 为真就显示邮箱验证码表单。
+
+### 桌面端经浏览器登录
+
+沿用 GitHub、Google 那一套 PKCE 往返，`provider` 取 `browser`，中间一步由第三方换成本站的确认页。
+
+1. 桌面端生成 state 和 verifier，调用 `oauth/start`，`provider` 为 `browser`。应答的 `expires_in` 是 `authorize_path` 可被浏览器打开的时限（5 分钟）；发送了 draft.6 请求头的客户端还会得到 `completes_in`，是整个登录最长可用的秒数（16 分钟），桌面端把待完成的状态保留到这个时限。
+2. 系统浏览器打开 `authorize_path`。服务端消费一次性票据，设置只在这个浏览器有效的 `__Host-onebridge-approve` cookie（HttpOnly、Secure、SameSite=Lax），跳转到本站的 `/auth/desktop?request=…`。待确认的请求有效 10 分钟，留出登录站点和收邮件的时间。
+3. 浏览器没有登录站点时，路由守卫带着原地址转到登录页，登录后回到确认页。登录用站点现有的任何方式，人机验证在这一步完成。已经登录的直接看到确认页。
+4. 确认页写明将以哪个账号登录，要用户点“允许”或“拒绝”，也可以换一个账号。页面调用需要站点会话的 `POST /api/v1/client/auth/browser/approve`。服务端核对 cookie 与请求里记下的浏览器标识，一致才原子消费请求。允许时生成 60 秒有效的一次性授权码，应答 `callback_url` 为 `onebridge://auth/callback?state=…&code=…`；拒绝时为 `…?state=…&error=access_denied`。页面只跟随以 `onebridge://auth/callback?` 开头的地址。
+5. 桌面端核对 state，用 `oauth/exchange` 提交授权码和 verifier，`provider` 仍为 `browser`。服务端校验 PKCE 后重新读取账号，走与其他第一因素相同的收尾：账号状态、后台模式、TOTP。
+
+几条边界：
+
+- 确认只能在打开过票据的那个浏览器里做。把确认页的链接转发给别人或换一个浏览器打开，返回 403 `approval_browser_mismatch`，请求不被消费，原浏览器仍可答复。请求过期或已答复返回 410 `request_expired`。这个接口不用 401 表示请求失效，网页客户端把 401 当作站点会话过期。
+- 授权码只有发起登录的桌面端能兑换，它绑定了那一次的 state 和 S256 challenge。授权码记的是确认时的账号编号，兑换时不带第三方身份，也不会新建账号。经浏览器确认的交接与第三方验证的交接互不通用，`provider` 对不上就拒绝。
+- 这条路径的安全性与 GitHub、Google 的桌面登录相同：攻击者把自己发起的票据链接发给别人，对方即使点了允许，授权码也只会交给对方机器上的 `onebridge://` 处理程序，攻击者的桌面端拿不到。确认页的提示语针对的就是这种链接。
+- 确认页在商业控制台的路由白名单里（`frontend/src/router/index.ts` 的 `consoleRoutes`）。不在名单里的登录后页面会被改去仪表盘，登录后就回不到确认页。
+- 网页登录页在邮箱验证码模式下，腾讯云和阿里云的验证弹窗由验证码表单持有，页面上的 GitHub、Google 等按钮借它取得证明。
+
+桌面端要做的是另一个仓库的一次发版：锁定 draft.6，请求带上新的版本头，`methods` 的 `browser_login` 为真时提供“在浏览器中登录”，`email_code` 为假时不显示原生的邮箱验证码表单，`password` 为假时不显示密码表单，放行 `provider` 为 `browser`，待完成状态按 `completes_in` 保留。服务端先发布，已发布的桌面端在此之前行为不变。
+
+### 本地验证
+
+```bash
+cd backend && go test -count=1 -tags=unit ./internal/handler -run 'TestSignIn|TestDesktop'
+python -B tools/onebridge/test_browser_login_contract.py -v
+pnpm --dir frontend exec vitest run src/views/auth src/components/auth src/router
+```
+
+第一条用内存里的 Redis 和合成账号走完整条路径：发码前的证明、票据、cookie、确认、兑换、TOTP、过期和重放。第二条校验 draft.6 相对 draft.5 只改了登录接口，已发布客户端发的请求体仍然合法。第三条覆盖验证码表单、确认页和路由守卫。真实的人机验证控件只有在配置了提供方密钥的部署上才能走通，上线开启前要在那里用测试账号实测一遍。
 
 ## 设计基准与放行
 

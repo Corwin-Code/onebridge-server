@@ -16,7 +16,11 @@ import (
 )
 
 const (
-	TransactionTTL  = 5 * time.Minute
+	TransactionTTL = 5 * time.Minute
+	// ApprovalTTL is how long a sign-in opened in a browser waits to be
+	// approved there. The person may have to sign in to the site first, with a
+	// code that comes by mail.
+	ApprovalTTL     = 10 * time.Minute
 	HandoffTTL      = time.Minute
 	CooldownSeconds = 60
 	prefix          = "onebridge:auth:v1:"

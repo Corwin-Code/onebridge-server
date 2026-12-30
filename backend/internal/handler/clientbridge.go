@@ -91,7 +91,10 @@ func bridgeUser(c *gin.Context) (int64, bool) {
 	return sub.UserID, true
 }
 func decodeBridge(c *gin.Context, to any, optional bool) bool {
-	reader := http.MaxBytesReader(c.Writer, c.Request.Body, 8192)
+	return decodeBridgeWithin(c, to, optional, 8192)
+}
+func decodeBridgeWithin(c *gin.Context, to any, optional bool, limit int64) bool {
+	reader := http.MaxBytesReader(c.Writer, c.Request.Body, limit)
 	decoder := json.NewDecoder(reader)
 	decoder.DisallowUnknownFields()
 	err := decoder.Decode(to)
@@ -106,17 +109,19 @@ func decodeBridge(c *gin.Context, to any, optional bool) bool {
 }
 
 const (
-	deviceContract = "0.1.0-draft.5"
-	// A released desktop asks for the previous version and checks that the
-	// profile echoes it. Both versions read the same answers.
-	previousDeviceContract = "0.1.0-draft.4"
+	// draft.6 adds to the sign-in endpoints and changes nothing a device reads.
+	deviceContract = "0.1.0-draft.6"
+	// A released desktop asks for an earlier version and checks that the
+	// profile echoes it. All of these read the same answers.
+	previousDeviceContract = "0.1.0-draft.5"
+	earlierDeviceContract  = "0.1.0-draft.4"
 	legacyDeviceContract   = "0.1.0-draft.2"
 )
 
 // Profile and device listings must agree on the negotiated tool set.
 func negotiatedDeviceContract(c *gin.Context) string {
 	switch asked := c.GetHeader("OneBridge-Contract"); asked {
-	case deviceContract, previousDeviceContract:
+	case deviceContract, previousDeviceContract, earlierDeviceContract:
 		return asked
 	}
 	return legacyDeviceContract

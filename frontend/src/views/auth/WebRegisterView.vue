@@ -8,10 +8,11 @@ const invitation=ref(false)
 const providers=ref<string[]>([])
 async function loadMethods(){
   try {
-    const {data}=await api.get('/client/auth/methods')
+    // The current contract also says whether a code is mailed to a request that proves a person is asking.
+    const {data}=await api.get('/client/auth/methods',{headers:{'OneBridge-Contract':'0.1.0-draft.6'}})
     invitation.value=data.invitation_required_for_registration===true
     providers.value=(data.oauth_providers || []).filter((item:string)=>['google','github'].includes(item))
-    method.value=data.email_code?'code':'external'
+    method.value=data.email_code||data.verified_email_code?'code':'external'
   } catch {method.value='failed'}
 }
 onMounted(loadMethods)

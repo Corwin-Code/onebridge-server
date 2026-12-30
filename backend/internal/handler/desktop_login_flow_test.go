@@ -34,12 +34,20 @@ type nativeFixture struct {
 	bindingOwner int64
 }
 
-func newNativeFixture(t *testing.T) *nativeFixture {
+func newNativeFixture(t *testing.T) *nativeFixture { return newNativeFixtureWith(t, nil) }
+
+// humanProof is the one proof of human verification the fixture's provider accepts.
+const humanProof = "human-fixture"
+
+func newNativeFixtureWith(t *testing.T, site map[string]string) *nativeFixture {
 	t.Helper()
 	cfg := map[string]string{
 		service.SettingKeyGitHubOAuthEnabled: "true", service.SettingKeyGitHubOAuthClientID: "fixture", service.SettingKeyGitHubOAuthClientSecret: "fixture", service.SettingKeyGitHubOAuthRedirectURL: nativeOrigin + "/api/v1/auth/oauth/github/callback",
 		service.SettingKeyGoogleOAuthEnabled: "true", service.SettingKeyGoogleOAuthClientID: "fixture", service.SettingKeyGoogleOAuthClientSecret: "fixture", service.SettingKeyGoogleOAuthRedirectURL: nativeOrigin + "/api/v1/auth/oauth/google/callback",
 		service.SettingKeyTotpEnabled: "true",
+	}
+	for key, value := range site {
+		cfg[key] = value
 	}
 	h, db := newOAuthPendingFlowTestHandlerWithDependencies(t, oauthPendingFlowTestHandlerOptions{settingValues: cfg, totpCache: &oauthPendingFlowTotpCacheStub{}})
 	cache, server := testutil.NewTestRedis(t)
@@ -53,6 +61,15 @@ func newNativeFixture(t *testing.T) *nativeFixture {
 		verifiedProfile: func(_ context.Context, provider string, _ config.EmailOAuthProviderConfig, code string) (*emailOAuthProfile, error) {
 			require.Equal(t, "provider-fixture", code)
 			return &emailOAuthProfile{Subject: provider + "-user", Email: provider + "@example.test", EmailVerified: true, Username: provider}, nil
+		},
+		human: func(_ context.Context, proof service.CaptchaProof, _ string) error {
+			switch proof.TurnstileToken {
+			case humanProof:
+				return nil
+			case "provider-down":
+				return service.ErrTurnstileNotConfigured
+			}
+			return service.ErrTurnstileVerificationFailed
 		}}
 	auth := f.router.Group("/api/v1/client/auth")
 	auth.GET("/methods", h.DesktopMethods)
@@ -63,12 +80,14 @@ func newNativeFixture(t *testing.T) *nativeFixture {
 	auth.POST("/oauth/exchange", h.DesktopOAuthExchange)
 	f.router.GET("/api/v1/auth/oauth/github/callback", h.GitHubOAuthCallback)
 	f.router.GET("/api/v1/auth/oauth/google/callback", h.GoogleOAuthCallback)
-	bindings := f.router.Group("/api/v1/client/account/bindings", func(c *gin.Context) {
+	signedIn := func(c *gin.Context) {
 		if f.bindingOwner > 0 {
 			c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: f.bindingOwner})
 		}
 		c.Next()
-	})
+	}
+	f.router.POST("/api/v1/client/auth/browser/approve", signedIn, h.ApproveDesktopLogin)
+	bindings := f.router.Group("/api/v1/client/account/bindings", signedIn)
 	bindings.POST("/:provider/start", h.StartAccountBinding)
 	bindings.POST("/complete", h.CompleteAccountBinding)
 	return f

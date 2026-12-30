@@ -309,6 +309,17 @@ const routes: RouteRecordRaw[] = [
     }
   },
   {
+    // OneBridge Desktop signs in through the browser and is approved here.
+    path: '/auth/desktop',
+    name: 'DesktopSignIn',
+    component: () => import('@/views/auth/DesktopSignInView.vue'),
+    meta: {
+      requiresAuth: true,
+      requiresAdmin: false,
+      title: 'Sign in to OneBridge Desktop'
+    }
+  },
+  {
     path: '/oauth/mcp/authorize',
     name: 'MCPOAuthAuthorize',
     component: () => import('@/views/auth/MCPOAuthAuthorizeView.vue'),
@@ -863,7 +874,7 @@ router.beforeEach(async (to, _from, next) => {
       next({path: '/dashboard', query: {tab: to.name === 'OneBridge' ? 'ledger' : 'account'}, replace: true})
       return
     }
-    const consoleRoutes = ['Dashboard', 'AdminDashboard', 'OneBridge', 'MCPOAuthAuthorize', 'NotFound']
+    const consoleRoutes = ['Dashboard', 'AdminDashboard', 'OneBridge', 'MCPOAuthAuthorize', 'DesktopSignIn', 'NotFound']
     const nativePublicRoutes = ['KeyUsage', 'ModelPlaza']
     const legacyPage = (requiresAuth && !consoleRoutes.includes(String(to.name))) ||
       nativePublicRoutes.includes(String(to.name))
