@@ -21,6 +21,7 @@ export async function consoleRegression(browser,configure,origin) {
     await pg.evaluate(()=>{
       const ch=new MessageChannel();
       window.consoleActions=[];
+      window.passwordAsked=[];
       window.bonusSaves=[];
       window.bonusOffers=[25,50,100,200,500,1000].map(n=>({amount_cny_fen:String(n*100),paid_units:String(n*1e8),bonus_units:'0'}));
       window.setCatalog=items=>ch.port1.postMessage({catalog:{items}});
@@ -63,6 +64,16 @@ export async function consoleRegression(browser,configure,origin) {
                 .map(m=>({...m,input_price_cny:'1.00',cache_read_price_cny:'0.10',output_price_cny:'2.00',sort_order:0,routes:[]}))}
           };
           ch.port1.postMessage({rpc:call,ok:true,value:values[action]});
+        }
+        if(data.name==='password'){
+          // What the gateway answers, in the order the dialog below asks.
+          const {call,...asked}=data.fields;
+          window.passwordAsked.push(asked);
+          const sent=window.passwordAsked.filter(a=>a.action==='code').length;
+          ch.port1.postMessage(asked.action==='code'
+            ? sent===1 ? {passwordReply:call,ok:false,reason:'rate_limited',wait:1}
+              : {passwordReply:call,ok:true,value:{challenge_id:'c'.repeat(43),expires_in:300,resend_after_seconds:60}}
+            : asked.code==='000000' ? {passwordReply:call,ok:false,reason:'invalid_or_expired_code'} : {passwordReply:call,ok:true});
         }
         if(data.name==='ready'){
           ch.port1.postMessage({snapshot:{
@@ -108,6 +119,62 @@ export async function consoleRegression(browser,configure,origin) {
           assert.deepEqual([card.y,card.height],[sidebar.y,sidebar.height]);
         }
         assert.doesNotMatch(await f.locator('body').innerText(),/10⁻⁸|不可变账本|锁定价目版本|冻结中|0600 权限|\/v1\/(?:messages|responses)|Time \/ ID|Tool \/ Model|In \/ Cache Read \/ Out|\b(?:Tariff|Version|Cost)\b/);
+      }
+      if(width===1440){
+        // The account page has one way to set or change the password: a code
+        // sent to the mailbox of the account, and no old password.
+        const status=f.locator('#password-status'), send=f.locator('#password-send'), save=f.locator('#password-save');
+        const fill=async(code,first,second)=>{
+          await f.locator('#password-code-input').fill(code);
+          await f.locator('#password-new-input').fill(first);
+          await f.locator('#password-again-input').fill(second);
+        };
+        await f.locator('[data-action=password]').click();
+        await f.locator('#password-modal').waitFor();
+        assert.match(await f.locator('#password-intro').innerText(),/developer\.with\.a\.very\.long\.name@example\.invalid.*其他浏览器和桌面端的登录都会退出.*设备密钥不受影响/);
+        assert.deepEqual(await f.locator('#password-modal input').evaluateAll(a=>a.map(i=>i.placeholder)),['6 位数字','至少 8 位','']);
+        assert.ok(await f.locator('#password-code-input').evaluate(n=>n===document.activeElement));
+        await fill('123456','long enough','long enough');
+        await save.click();
+        assert.equal(await status.innerText(),'请先点“发送验证码”。');
+        await send.click();
+        await f.getByText('发送太频繁，请 1 秒后再试。',{exact:true}).waitFor();
+        await f.locator('#password-send:enabled').waitFor();
+        assert.equal(await send.innerText(),'发送验证码');
+        await send.click();
+        await f.getByText('验证码已发送，5 分钟内有效。',{exact:true}).waitFor();
+        assert.ok(await send.isDisabled());
+        assert.match(await send.innerText(),/^重新发送（(?:60|59) 秒）$/);
+        for(const [code,first,second,refusal] of [
+          ['12345','long enough','long enough','请输入邮件里的 6 位验证码。'],
+          ['123456','seven77','seven77','密码至少需要 8 位。'],
+          ['123456','x'.repeat(73),'x'.repeat(73),'密码太长了，请缩短到 72 个英文字符（约 24 个汉字）以内。'],
+          ['123456','long enough','long enoug','两次输入的密码不一致。'],
+        ]){
+          await fill(code,first,second);
+          await save.click();
+          assert.equal(await status.innerText(),refusal);
+        }
+        // None of those reached the gateway.
+        assert.deepEqual(await pg.evaluate(()=>window.passwordAsked.map(a=>a.action)),['code','code']);
+        await fill('000000','八个字的密码很长','八个字的密码很长');
+        await save.click();
+        await f.getByText('验证码不对或已过期。输错 5 次后需要重新发送。',{exact:true}).waitFor();
+        assert.match(await status.getAttribute('class'),/text-\[#B91C1C\]/);
+        assert.ok(await f.locator('#password-modal').isVisible());
+        await fill('123456','八个字的密码很长','八个字的密码很长');
+        await save.click();
+        await f.locator('#password-modal').waitFor({state:'hidden'});
+        assert.equal(await f.locator('#toast').innerText(),'密码已保存，其他设备上的登录已退出。');
+        assert.deepEqual(await pg.evaluate(()=>window.passwordAsked.slice(2)),[
+          {action:'set',challenge:'c'.repeat(43),code:'000000',password:'八个字的密码很长'},
+          {action:'set',challenge:'c'.repeat(43),code:'123456',password:'八个字的密码很长'}]);
+        // A password typed into the dialog does not stay in the page.
+        assert.deepEqual(await f.locator('#password-modal input').evaluateAll(a=>a.map(i=>i.value)),['','','']);
+        await f.locator('[data-action=password]').click();
+        assert.equal(await status.innerText(),'');
+        await f.locator('#password-modal [data-action=close]').first().click();
+        await f.locator('#password-modal').waitFor({state:'hidden'});
       }
       assert.equal(await f.locator('#low-balance-switch').getAttribute('role'),'switch');
       await f.locator('#low-balance-switch').click();
@@ -187,7 +254,8 @@ export async function consoleRegression(browser,configure,origin) {
       assert.deepEqual(await f.locator('#usage-table-body td:nth-child(4)').allTextContents(),['¥4.18','¥0.0042','¥0.00','< ¥0.0001']);
       assert.ok(await f.locator('html').evaluate(el=>el.scrollWidth<=el.clientWidth+1),'billing overflow at '+width);
     }
-    assert.deepEqual(await pg.evaluate(()=>[...new Set(window.consoleActions)].sort()),['ready']);
+    // The password dialog is the only part of this walk that asks the host for anything.
+    assert.deepEqual(await pg.evaluate(()=>[...new Set(window.consoleActions)].sort()),['password','ready']);
     // The admin panel must be a sibling of the six user views. Nesting it
     // inside the hidden account view leaves a functional but invisible form.
     assert.equal(await f.locator('main > section.user-view').count(),6);

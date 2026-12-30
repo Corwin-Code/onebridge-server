@@ -15,13 +15,20 @@ import (
 
 func TestLoginEmailAlternatives(t *testing.T) {
 	cfg := &SMTPConfig{From: "login@example.test", FromName: "Example"}
-	for _, tt := range []struct{ locale, title, validity, notice string }{
-		{"zh-CN,en;q=0.3", "登录验证码", "5 分钟", "无需回复"},
-		{"en-US,zh;q=0.8", "Verification Code", "5 minutes", "Please do not reply"},
-		{"", "登录验证码", "5 分钟", "无需回复"},
+	type build func(*SMTPConfig, string, string, string) (smtpMessage, error)
+	for _, tt := range []struct {
+		build                           build
+		locale, title, validity, notice string
+	}{
+		{buildLoginEmail, "zh-CN,en;q=0.3", "登录验证码", "5 分钟", "无需回复"},
+		{buildLoginEmail, "en-US,zh;q=0.8", "Verification Code", "5 minutes", "Please do not reply"},
+		{buildLoginEmail, "", "登录验证码", "5 分钟", "无需回复"},
+		{buildPasswordEmail, "zh-CN,en;q=0.3", "设置密码验证码", "5 分钟", "你的密码不会改变"},
+		{buildPasswordEmail, "en-US,zh;q=0.8", "Password Verification Code", "5 minutes", "your password stays the same"},
+		{buildPasswordEmail, "", "设置密码验证码", "5 分钟", "确认设置登录密码"},
 	} {
-		t.Run(tt.locale, func(t *testing.T) {
-			message, err := buildLoginEmail(cfg, "recipient@example.test", "042038", tt.locale)
+		t.Run(tt.title+" "+tt.locale, func(t *testing.T) {
+			message, err := tt.build(cfg, "recipient@example.test", "042038", tt.locale)
 			require.NoError(t, err)
 			require.Equal(t, "Example", cfg.FromName)
 			m, err := mail.ReadMessage(bytes.NewReader(message.data))

@@ -21,10 +21,12 @@ import (
 )
 
 type desktopLogin struct {
-	store           *authflow.Store
-	origin          string
-	mailReady       func(context.Context) bool
-	deliver         func(context.Context, string, string, string) error
+	store     *authflow.Store
+	origin    string
+	mailReady func(context.Context) bool
+	deliver   func(context.Context, string, string, string) error
+	// deliverPassword mails the code that confirms a new password.
+	deliverPassword func(context.Context, string, string, string) error
 	verifiedProfile func(context.Context, string, config.EmailOAuthProviderConfig, string) (*emailOAuthProfile, error)
 	// human checks the proof of human verification a request carries, with
 	// the provider the site has switched on.
@@ -37,7 +39,7 @@ func (h *AuthHandler) AttachDesktopLogin(makeStore func([]byte) *authflow.Store)
 	}
 	key, err := base64.StdEncoding.DecodeString(h.cfg.OneBridge.BindingReplayKey)
 	if err == nil && len(key) == 32 {
-		h.desktopAuth = &desktopLogin{store: makeStore(key), origin: h.bridge.origin, mailReady: h.authService.LoginEmailAvailable, deliver: h.authService.SendDesktopLoginEmail, verifiedProfile: verifiedDesktopProfile, human: h.authService.VerifyCaptcha}
+		h.desktopAuth = &desktopLogin{store: makeStore(key), origin: h.bridge.origin, mailReady: h.authService.LoginEmailAvailable, deliver: h.authService.SendDesktopLoginEmail, deliverPassword: h.authService.SendPasswordCodeEmail, verifiedProfile: verifiedDesktopProfile, human: h.authService.VerifyCaptcha}
 	}
 }
 

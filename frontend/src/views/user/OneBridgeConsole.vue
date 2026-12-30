@@ -195,6 +195,25 @@ function loaded(){
           break
         }
         case 'logout': await endWebSession();location.replace('https://onebridge.site/?signed_out=1');break
+        case 'password': {
+          // The account sets or changes its password after a code sent to its mailbox.
+          const args=data.fields
+          if(!account || account!==auth.user?.id)return
+          try{
+            let value
+            if(args.action==='code')value=(await api.post('/client/account/password/code',{})).data
+            else if(args.action==='set'){
+              // Every session of the account ended with the old password. The reply signs this page back in.
+              const {data:session}=await api.put('/client/account/password',{challenge_id:args.challenge,code:args.code,new_password:args.password})
+              auth.setAuthFromResponse(session)
+            }else return
+            channel?.postMessage({passwordReply:args.call,ok:true,value})
+          }catch(error){
+            const failure=error as {reason?: string; retry_after_seconds?: number}
+            channel?.postMessage({passwordReply:args.call,ok:false,reason:failure.reason,wait:failure.retry_after_seconds})
+          }
+          break
+        }
         case 'referralTransfer': {
           if (!account) return
           const key='onebridge:referral:'+account

@@ -878,6 +878,19 @@
             </div>
 
             <div class="py-4 flex items-center justify-between gap-4">
+              <div class="flex items-center gap-3.5 min-w-0">
+                <span class="w-9 h-9 rounded-xl bg-[#FAF9F5] border border-[#ECEAE3] flex items-center justify-center shrink-0">
+                  <svg class="w-4 h-4 text-[#141413]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+                </span>
+                <div class="min-w-0">
+                  <span class="text-sm font-medium text-[#141413]">登录密码</span>
+                  <p class="text-xs text-[#6E6D68] mt-0.5">用邮箱和密码登录网页与桌面端；设置或修改时，向登录邮箱发送验证码确认</p>
+                </div>
+              </div>
+              <button data-action="password" type="button" class="shrink-0 px-3.5 py-1.5 rounded-xl border border-[#E5E3DC] text-xs font-medium text-[#6E6D68] hover:text-[#141413] hover:bg-[#FAF9F5] transition-colors">设置 / 修改密码</button>
+            </div>
+
+            <div class="py-4 flex items-center justify-between gap-4">
               <div class="min-w-0">
                 <p class="text-sm font-medium text-[#141413]">当前网页登录会话</p>
                 <p class="text-xs text-[#6E6D68] mt-0.5">30 天滑动续期；连续 30 天未访问或主动退出后需重新登录</p>
@@ -985,6 +998,40 @@
         <div class="pt-2 flex items-center justify-end gap-2.5">
           <button data-action="close" type="button" class="px-4 py-2 rounded-xl border border-[#E5E3DC] text-xs font-medium text-[#5A5954] hover:bg-[#FAF9F5]">取消</button>
           <button type="submit" class="px-4 py-2 rounded-xl bg-[#0F766E] hover:bg-[#0D9488] text-white text-xs font-medium">保存资料</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div role="dialog" aria-modal="true" id="password-modal" class="hidden fixed inset-0 z-50 bg-black/35 backdrop-blur-[2px] flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl border border-[#E8E6DF] shadow-2xl w-full max-w-md overflow-hidden">
+      <div class="px-6 py-4 border-b border-[#F0EFE9] flex items-center justify-between">
+        <h3 class="text-base font-semibold text-[#141413]">设置 / 修改密码</h3>
+        <button data-action="close" type="button" class="w-8 h-8 rounded-lg hover:bg-[#F4F3EE] text-[#6E6D68] hover:text-[#141413] flex items-center justify-center transition-colors" aria-label="关闭">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <form id="password-form" class="p-6 space-y-4" novalidate>
+        <p id="password-intro" class="text-xs text-[#6E6D68] leading-relaxed break-words"></p>
+        <div>
+          <label for="password-code-input" class="block text-xs font-medium text-[#4A4945] mb-1.5">邮箱验证码</label>
+          <div class="flex items-center gap-2">
+            <input id="password-code-input" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" class="ob-input flex-1 min-w-0" />
+            <button id="password-send" type="button" class="shrink-0 px-3.5 py-2 rounded-xl border border-[#0F766E]/30 bg-[#F0FDFA] hover:bg-[#CCFBF1] text-[#0F766E] text-xs font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed">发送验证码</button>
+          </div>
+        </div>
+        <div>
+          <label for="password-new-input" class="block text-xs font-medium text-[#4A4945] mb-1.5">新密码</label>
+          <input id="password-new-input" type="password" autocomplete="new-password" class="ob-input" />
+        </div>
+        <div>
+          <label for="password-again-input" class="block text-xs font-medium text-[#4A4945] mb-1.5">再输一次新密码</label>
+          <input id="password-again-input" type="password" autocomplete="new-password" class="ob-input" />
+        </div>
+        <p id="password-status" role="status" class="text-xs min-h-[1rem] text-[#6E6D68]"></p>
+        <div class="pt-1 flex items-center justify-end gap-2.5">
+          <button data-action="close" type="button" class="px-4 py-2 rounded-xl border border-[#E5E3DC] text-xs font-medium text-[#5A5954] hover:bg-[#FAF9F5]">取消</button>
+          <button id="password-save" type="submit" class="px-4 py-2 rounded-xl bg-[#0F766E] hover:bg-[#0D9488] text-white text-xs font-medium disabled:opacity-50 disabled:cursor-not-allowed">保存密码</button>
         </div>
       </form>
     </div>

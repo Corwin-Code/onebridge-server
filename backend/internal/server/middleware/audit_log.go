@@ -153,6 +153,7 @@ var auditBodyOmittedRoutes = map[string]struct{}{
 	"POST /api/v1/client/auth/email/verify":                     {},
 	"POST /api/v1/client/auth/oauth/start":                      {},
 	"POST /api/v1/client/auth/oauth/exchange":                   {},
+	"PUT /api/v1/client/account/password":                       {},
 	"POST /api/v1/auth/passkey/login/finish":                    {},
 	"POST /api/v1/user/passkeys/register/finish":                {},
 	"POST /api/v1/client/codes/redeem":                          {},

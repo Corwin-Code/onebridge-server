@@ -71,6 +71,40 @@ pnpm --dir frontend exec vitest run src/views/auth src/components/auth src/route
 
 第一条用内存里的 Redis 和合成账号走完整条路径：发码前的证明、票据、cookie、确认、兑换、TOTP、过期和重放。第二条校验 draft.6 相对 draft.5 只改了登录接口，已发布客户端发的请求体仍然合法。第三条覆盖验证码表单、确认页和路由守卫。真实的人机验证控件只有在配置了提供方密钥的部署上才能走通，上线开启前要在那里用测试账号实测一遍。
 
+## 账号密码
+
+每个账号开户时都带一个没人知道的随机密码，用邮箱验证码开户和用 GitHub、Google 开户都一样，库里也不记账号有没有设过密码。密码是可选的第二种登录方式，注册时不要求设置。
+
+| 入口 | 做法 |
+| --- | --- |
+| 网页登录页 | `/login` 和 `/register` 上有“邮箱验证码”和“密码”两个页签，默认是验证码。密码页签调用上游的 `POST /api/v1/auth/login`。站点开启了重置密码时，页签里显示“忘记密码，或还没设置？”，通向上游的 `/forgot-password` 和 `/reset-password`。没设过密码的人也可以从这里设第一个密码。 |
+| 控制台“账号与安全” | 只有一个入口“设置 / 修改密码”，不问旧密码，所以忘了旧密码也能在这里改。`POST /api/v1/client/account/password/code` 向账号自己的登录邮箱发 6 位验证码，应答与 `email/send` 相同。`PUT /api/v1/client/account/password` 提交 `challenge_id`、`code` 和 `new_password`，成功后应答一组新的登录凭据，发起请求的页面保持登录。 |
+| 桌面端 | 原生登录窗口原本就有密码页签，`methods` 的 `password` 为真时显示，调用同一个登录接口。设了密码就能用，不需要发版。 |
+
+几条规则：
+
+- 新密码至少 8 个字符，不超过 72 字节（bcrypt 的上限）。设置、重置、修改、注册和第三方登录补全资料时的新密码都按 8 位校验。登录表单仍按 6 位放行，早先 6 到 7 位的密码照常能登录。管理端替用户设密码的接口没有改，仍是上游的 6 位。
+- 确认密码的验证码与登录验证码分开存放，互不通用（`authflow.PasswordChange`）。同一邮箱每小时 5 封的额度两者共用，两封之间的 60 秒间隔各算各的，刚用验证码登录的人可以立刻取确认密码的验证码。
+- 验证码不对或已过期返回 422 `invalid_or_expired_code`。这个接口不用 401 表示验证码无效，网页客户端把 401 当作站点会话过期。密码不合规返回 400 `invalid_password`，不消耗验证码的尝试次数。发信失败返回 503 `email_unavailable`，这一次的验证码作废。
+- 密码一变，这个账号此前的全部登录失效，包括其他浏览器和桌面端。这是上游的设计：登录凭据里的版本号由邮箱和密码哈希推出，另外撤销全部会话。接管工具用的设备 Key 不依赖它，不受影响。
+- 同一邮箱的密码在 15 分钟内输错 10 次，这个邮箱的密码登录暂停 15 分钟，返回 429 `PASSWORD_LOGIN_PAUSED` 和 `Retry-After`。邮箱不分大小写；输对一次计数清零；没有账号的邮箱同样计数，应答看不出邮箱有没有注册。第三方登录绑定已有账号时同样要输这个账号的密码，那里的输错与登录页的合并计数，暂停期间也不受理。邮箱验证码登录不受暂停影响。经验证码设了新密码，或经重置链接重置之后，暂停立即解除。Redis 不可用时这一层不拦，路由前面按来源地址的限速照旧生效。
+- `PUT /api/v1/client/account/password` 的请求体不进审计日志。
+
+登录页的“忘记密码”链接由站点的“重置密码”开关控制，开关又要求先开启邮件验证。重置邮件里的链接只用站点配置的前端地址（`frontend_url`）拼接，不取请求头里的来源；没有配置时 `forgot-password` 返回 500。打开开关前先确认这一项已经配置。
+
+### 本地验证
+
+```bash
+cd backend && go test -count=1 ./internal/clientbridge/authflow
+cd backend && go test -count=1 -tags=unit ./internal/handler -run 'TestAccountPassword|TestPasswordSignIn|TestChoosingAPassword|TestPasswordResetLink'
+pnpm --dir frontend exec vite build --outDir "$DIST" --emptyOutDir
+cd backend && ONEBRIDGE_MODEL_E2E_DIST="$DIST" go test -count=1 -tags=unit ./internal/handler -run TestAccountPasswordBrowser -v
+```
+
+前两条用内存里的 Redis 和合成账号覆盖验证码的用途隔离、发信额度、设置与修改、输错暂停和重置链接。控制台里密码弹窗的各种提示由 `deploy/onebridge-site/console-v3-test.mjs` 覆盖，随[官网发布手册](public-site.md)的回归一起跑。
+
+最后一条是浏览器实走，CI 不跑：在回环地址上用编译好的网页和网关自己的登录、设密码、重置处理函数走一遍，会话校验用正式的中间件。它依次做验证码开户、在控制台设密码、确认旧凭据失效而当前页面仍然登录、密码登录、输错后暂停而验证码照常能登、忘记密码页和重置页。邮件、时钟、公开设置和控制台里密码一行以外的账号数据是固定数据。真实的重置邮件要经过上游的邮件队列和发信服务，只能在配置了发信的部署上走通，上线打开开关后要用测试邮箱实测一遍。
+
 ## 设计基准与放行
 
 Web 原始 HTML 作为本仓私有 `docs-local/onebridge/` 下的“完整版商业网页控制台原型”留存，SHA-256 为 `27a08c5f6f725698952a3c8897d3367bd6749f072c337bffe6014644e997f3b0`。布局、导航、表格与空态用于页面施工。原型的模拟订单、推广返佣和毛利数据各自以已放行的业务阶段为准。缓存未知显示未知，实付与赠额由服务端账本得出。
