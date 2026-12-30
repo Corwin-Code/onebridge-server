@@ -254,10 +254,11 @@
               <div class="inline-flex items-center bg-[#F4F3EE] p-1 rounded-xl border border-[#E8E6DF]">
                 <button type="button" id="tab-code-redeem" class="px-3.5 py-1.5 rounded-lg text-xs font-medium bg-white text-[#141413] shadow-sm" data-en="Redemptions">兑换码</button>
                 <button type="button" id="tab-code-promo" class="px-3.5 py-1.5 rounded-lg text-xs font-medium text-[#6E6D68] hover:text-[#141413]" data-en="Coupons">优惠码</button>
+                <button type="button" id="tab-code-bonus" hidden class="px-3.5 py-1.5 rounded-lg text-xs font-medium text-[#6E6D68] hover:text-[#141413]" data-en="Top-up bonus">充值赠送</button>
               </div>
               <p class="hidden md:block text-xs text-[#6E6D68]" id="code-type-desc" data-en="Redeem from top-up or billing">用户可在「扫码充值」或「透明账单」中一键核销入账</p>
             </div>
-            <div class="flex items-center gap-2.5">
+            <div data-codes-only class="flex items-center gap-2.5">
               <button type="button" id="copy-usable" disabled class="px-3.5 py-2 rounded-xl border border-[#E5E3DC] bg-[#FAF9F5] hover:bg-[#F0EFE9] text-xs font-medium text-[#141413] transition-colors" data-en="Copy available codes">复制可用码</button>
               <button type="button" data-create class="px-4 py-2 rounded-xl bg-[#0F766E] hover:bg-[#0D9488] text-white text-xs font-medium flex items-center gap-1.5 shadow-sm transition-colors" data-en="Generate codes">
                 <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
@@ -265,7 +266,7 @@
               </button>
             </div>
           </div>
-          <div class="flex flex-wrap items-center justify-between gap-3 py-4">
+          <div data-codes-only class="flex flex-wrap items-center justify-between gap-3 py-4">
             <div class="flex flex-wrap items-center gap-1.5">
               <button type="button" data-cfilter="all" class="cfilter-btn px-3 py-1.5 rounded-full text-xs font-medium bg-[#141413] text-white" data-en="All statuses">全部状态</button>
               <button type="button" data-cfilter="unused" class="cfilter-btn px-3 py-1.5 rounded-full text-xs font-medium bg-[#F4F3EE] text-[#5A5954]" data-en="Unused">未使用</button>
@@ -276,7 +277,7 @@
               <input id="code-search-input" type="text" placeholder="搜索兑换码或活动备注…" data-placeholder="Search codes or notes…" class="ob-input py-1.5 text-xs" />
             </div>
           </div>
-          <div class="overflow-x-auto flex-1">
+          <div data-codes-only class="overflow-x-auto flex-1">
             <table class="w-full text-left border-collapse min-w-[680px]">
               <thead>
                 <tr class="border-b border-[#ECEAE3] text-xs text-[#6E6D68]">
@@ -292,6 +293,33 @@
             </table>
           </div>
           <div data-pages hidden class="flex items-center justify-between gap-3 pt-4 text-xs text-[#6E6D68]"></div>
+          <div id="bonus-panel" hidden class="flex-1 pt-5">
+            <div class="flex flex-wrap items-end justify-between gap-4 pb-4">
+              <p class="text-xs leading-5 text-[#6E6D68] max-w-xl" data-en="Bonus credit is added to a top-up as a share of the amount paid. A change applies to orders created after it is saved; an order already created keeps the bonus it was created with.">按实付金额的比例加送赠额。保存后只对新建的订单生效，已经创建的订单仍按下单时的数额到账。</p>
+              <div class="flex items-center gap-2">
+                <label for="bonus-all-input" class="text-xs text-[#4A4945] whitespace-nowrap" data-en="Set every tier to (%)">全部设为（%）</label>
+                <input id="bonus-all-input" type="number" min="0" step="0.01" inputmode="decimal" class="ob-input font-mono-num w-24 py-1.5 text-xs" />
+                <button type="button" id="bonus-all-apply" class="px-3.5 py-2 rounded-xl border border-[#E5E3DC] bg-[#FAF9F5] hover:bg-[#F0EFE9] text-xs font-medium text-[#141413] transition-colors" data-en="Fill in">填入</button>
+              </div>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left border-collapse min-w-[560px]">
+                <thead>
+                  <tr class="border-b border-[#ECEAE3] text-xs text-[#6E6D68]">
+                    <th class="py-3 pr-4 font-medium" data-en="Top-up amount">充值金额</th>
+                    <th class="py-3 px-4 font-medium" data-en="Bonus (%)">赠送比例（%）</th>
+                    <th class="py-3 px-4 font-medium text-right" data-en="Bonus credit">赠送额度</th>
+                    <th class="py-3 pl-4 font-medium text-right" data-en="Credited in total">合计到账</th>
+                  </tr>
+                </thead>
+                <tbody id="bonus-tbody" class="divide-y divide-[#F4F3EE] text-sm"></tbody>
+              </table>
+            </div>
+            <div class="flex flex-wrap items-center justify-between gap-3 pt-5">
+              <p id="bonus-status" class="text-xs leading-5 text-[#6E6D68]" aria-live="polite"></p>
+              <button type="button" id="bonus-save" disabled class="px-4 py-2 rounded-xl bg-[#0F766E] hover:bg-[#0D9488] text-white text-xs font-medium shadow-sm transition-colors" data-en="Save bonus">保存赠送比例</button>
+            </div>
+          </div>
         </div>
       </section>
   <div id="code-modal" role="dialog" aria-modal="true" aria-labelledby="dialog-title" hidden class="fixed inset-0 z-50 bg-black/35 backdrop-blur-[2px] flex items-center justify-center p-4">

@@ -398,6 +398,9 @@ function recharge(method, selected) {
   if (!methods.includes(method)) method = methods[0];
   const offers = products.filter(p => p.methods.includes(method));
   const byAmount = new Map(offers.map(p => [String(p.amount_cny_fen), p.product_id]));
+  // A product's credit beyond what is paid for it is its top-up bonus.
+  const gifts = new Map(offers.map(p => [String(p.amount_cny_fen),
+    /^\d+$/.test(p.grant_units ?? '') ? BigInt(p.grant_units) - BigInt(p.amount_cny_fen) * 1000000n : 0n]));
   if (!byAmount.has(selected)) selected = byAmount.has('10000') ? '10000' : tiers.find(t => byAmount.has(t.dataset.fen))?.dataset.fen;
   const product = byAmount.get(selected);
   const box = $('payment-methods');
@@ -414,6 +417,12 @@ function recharge(method, selected) {
     el.setAttribute('aria-pressed', String(f === selected));
     if (el.disabled) delete el.dataset.product;
     else el.dataset.product = byAmount.get(f);
+    el.querySelector('span')?.remove();
+    if (gifts.get(f) > 0n) {
+      const gift = document.createElement('span');
+      gift.textContent = label('送 ', '+ ') + units(String(gifts.get(f)));
+      el.append(gift);
+    }
     el.onclick = () => recharge(method, f);
   }
   const pay = $('m-pay'),

@@ -8,7 +8,7 @@
 
 ## 管理员控制台 V3
 
-视觉基准为 `onebridge_admin_console_v3.html`，SHA-256 为 `f9af55f9cfe8beb91c3fb95e00b20b51d735c9eb829c2f70aae9da6ed798fb80`。在 1440×900 和 1280×800 检查账号菜单、咨询两种状态、价格筛选、公告与码列表、新建弹窗、正常与全零图表。切回用户端后复查六个页面、充值和通知。截图只使用合成数据或已脱敏内容。
+视觉基准为 `onebridge_admin_console_v3.html`，SHA-256 为 `f9af55f9cfe8beb91c3fb95e00b20b51d735c9eb829c2f70aae9da6ed798fb80`。在 1440×900 和 1280×800 检查账号菜单、咨询两种状态、价格筛选、公告与码列表、新建弹窗、正常与全零图表。充值赠送页签不在基准稿内，沿用码列表的表格样式。切回用户端后复查六个页面、充值和通知。截图只使用合成数据或已脱敏内容。
 
 - 咨询只保存白名单页面路径，不保留查询参数。余额来自用户钱包，访客和历史记录缺失的字段不推断。关闭后管理员需先重新打开才能回复。客户新消息仍可恢复会话。
 - [统一价目表](portal-support-pricing.md#统一价目表)只有一个发布入口。模型按名称或系列查找，筛选切换不丢失已编辑的单价。不得以公开报价数推断可调用模型数。
@@ -26,6 +26,9 @@
 - 用户从扫码充值或透明账单核销。同一事务锁定原生码记录、标记使用、增加可用余额并写入不可变流水。本人重试可得到原回执，其他账号无法重复领取。兑换金额计入可消费赠额，退款以可核验的渠道实付为限。¥20 对应 2,000 分和 2,000,000,000 个钱包单位。
 - 优惠比例使用万分比。服务器按分计算报价，建单时重新核对实付。一个码只对应一个订单。支付回执、订单及实际收款金额一致才履约。¥20 商品减免 25% 时收款 ¥15，到账 ¥20，其中 ¥5 计为优惠赠额。部分退款按累计实退比例回收订单的全部赠额，优惠码折出的和商品自带的一起算；已经花掉的部分从实付余额里扣，规则见[运行手册](invitation-runbook.md)的退款一段。
 - 二维码过期后仍可能收到迟到的支付回执，已预留的优惠码继续绑定原订单。运营人员按原订单和渠道记录核对。注册活动券沿用注册规则。
+- 充值赠送在「兑换码与优惠码」页的第三个页签。页面列出在售的六个充值档位，逐档填写赠送比例，也可一次填入全部档位。比例是实付额度的百分比，最多两位小数。点两次才保存。服务端只接受 0 到 50%，这个上限用来防手误，不是定价规则。读取和保存走 `GET`、`PUT /api/admin/commerce/topup-offers`，仅运营席位可用，保存写入审计日志。保存请求带上页面当时看到的赠额，期间别处改过就整笔拒绝并重新读取。
+- 赠额按档位的实付额度向下取整，写入 `ob_products.grant_units`。结账接受同一金额下所有启用的商品，所以同金额的启用商品一起改。新比例只影响之后新建的订单。订单在创建时记下实付和赠额，已创建未支付的订单仍按下单时的数额到账。赠额可与优惠码叠加，到账后先于实付被消费，退款按上一条的比例回收。用户的充值弹窗在带赠额的档位上显示「送 ¥X」。
+- 页面标记由网关下发，脚本随官网静态站发布，两者可能不是同一版。充值赠送页签在标记里默认隐藏，脚本认识它才显示，任一边是旧版时页面保持原样。
 
 ## 存量余额码
 
@@ -43,5 +46,7 @@ go test -count=1 -tags=unit -run 'Test(JWTAuth|OptionalJWTAuth|Announcement|Admi
 ```
 
 仓库根运行 `node deploy/onebridge-site/console-operations-test.mjs`。通过本地环境设置 `ONEBRIDGE_E2E_ORIGIN`、`ONEBRIDGE_E2E_OPERATOR`、`ONEBRIDGE_E2E_MEMBER`、`ONEBRIDGE_E2E_UNLISTED_ADMIN` 与专用测试口令 `ONEBRIDGE_E2E_PASSWORD`。可用 `CHROME_BIN` 指定浏览器，`ONEBRIDGE_E2E_EVIDENCE` 指定私有截图目录。脚本核对 1440×900 真实页面、权限、公告已读、扫码优惠、钱包和账单。
+
+充值赠送页另有一项真实浏览器验收，CI 不跑。先构建 Vue 应用，设置 `ONEBRIDGE_TEST_DATABASE_URL` 和指向构建目录的 `ONEBRIDGE_MODEL_E2E_DIST`，在 `backend` 运行 `go test -count=1 -tags=integration ./internal/handler -run '^TestOperatorTopupBonusBrowser$' -v`。浏览器经控制台保存两次赠送比例，用例再核对库里的赠额。页签的交互回归在 `deploy/onebridge-site/console-v3-test.mjs`，随官网构建在 CI 运行。
 
 网页接口独立维护，桌面客户端继续使用已锁定的契约。[网页接口规范](../../contracts/onebridge/console-operations.openapi.json) · [浏览器回归](../../deploy/onebridge-site/console-operations-test.mjs) · [账本回归](../../backend/internal/clientbridge/commerce_codes_integration_test.go)

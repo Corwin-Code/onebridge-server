@@ -3,7 +3,7 @@
   "info": {
     "title": "OneBridge commercial console",
     "version": "1.0.0",
-    "description": "Web console operations. Published notices are scoped to their reader. Money is denominated in CNY. Issuance, listing and voiding require the active console operator."
+    "description": "Web console operations. Published notices are scoped to their reader. Money is denominated in CNY. Issuance, listing, voiding and top-up bonuses require the active console operator."
   },
   "security": [
     {
@@ -811,6 +811,109 @@
           }
         ]
       }
+    },
+    "/api/admin/commerce/topup-offers": {
+      "get": {
+        "operationId": "listTopupOffers",
+        "tags": [
+          "Operator"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful console response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "const": 0
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/TopupOfferList"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/InvalidInput"
+          }
+        }
+      },
+      "put": {
+        "operationId": "saveTopupBonus",
+        "tags": [
+          "Operator"
+        ],
+        "description": "Sets the bonus of storefront tiers as a share of the credit paid for. Applies to orders created afterwards. The whole request is refused when a tier's bonus is no longer the one stated.",
+        "responses": {
+          "200": {
+            "description": "Successful console response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "const": 0
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/TopupOfferList"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/InvalidInput"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TopupBonusSave"
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1171,6 +1274,91 @@
           "expires_at",
           "updated_at"
         ]
+      },
+      "TopupOffer": {
+        "type": "object",
+        "properties": {
+          "amount_cny_fen": {
+            "type": "string",
+            "pattern": "^[0-9]+$",
+            "description": "Price of the tier in fen"
+          },
+          "paid_units": {
+            "type": "string",
+            "pattern": "^[0-9]+$",
+            "description": "Credit paid for, in 10^-8 CNY"
+          },
+          "bonus_units": {
+            "type": "string",
+            "pattern": "^[0-9]+$",
+            "description": "Bonus credit added on top, in 10^-8 CNY"
+          }
+        },
+        "required": [
+          "amount_cny_fen",
+          "paid_units",
+          "bonus_units"
+        ]
+      },
+      "TopupOfferList": {
+        "type": "object",
+        "properties": {
+          "offers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TopupOffer"
+            }
+          },
+          "max_bonus_bps": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          }
+        },
+        "required": [
+          "offers",
+          "max_bonus_bps"
+        ]
+      },
+      "TopupBonusSave": {
+        "type": "object",
+        "properties": {
+          "offers": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 16,
+            "items": {
+              "type": "object",
+              "properties": {
+                "amount_cny_fen": {
+                  "type": "string",
+                  "pattern": "^[0-9]+$",
+                  "description": "Tier to change"
+                },
+                "bonus_bps": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 5000
+                },
+                "expected_bonus_units": {
+                  "type": "string",
+                  "pattern": "^[0-9]+$",
+                  "description": "The tier's bonus as last listed"
+                }
+              },
+              "required": [
+                "amount_cny_fen",
+                "bonus_bps",
+                "expected_bonus_units"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "offers"
+        ],
+        "additionalProperties": false
       }
     },
     "responses": {
