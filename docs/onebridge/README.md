@@ -6,7 +6,7 @@
 
 OneBridge 的网关、Web 控制台和共享契约在此仓库维护。桌面端独立构建、测试和发版。服务端使用 Go、Gin、Ent、PostgreSQL、Redis 和 Vue 3。[V1 架构决策](onebridge_v1_architecture.md) · [桌面端交接](https://github.com/Corwin-Code/onebridge-desktop/blob/main/docs/onebridge/README.md)
 
-当前官网与 API 网关部署在加州。官网、用户和管理员控制台的最新原型、双域名部署和回归入口见[官网发布手册](public-site.md)。Claude Code、Codex 和 WorkBuddy 各用专属的设备绑定，三个工具的请求都按用量后付：模型在管理端发布并列入原生线路后提供，没有列入的不提供，见[让一个模型上这条路径](native-wallet-billing.md#让一个模型上这条路径)和 [WorkBuddy 的聊天请求](native-wallet-billing.md#workbuddy-的聊天请求)。早先先冻结后结算的预付路径和独享试点线路已经删除，留下的历史记录见[预付路径留下的东西](native-wallet-billing.md#预付路径留下的东西)。[三工具契约 draft.5](../../contracts/onebridge/v1/draft.5/openapi.json)写的是按用量后付的规则，发送 draft.4 的桌面端照旧得到 draft.4。[模型目录契约 2.1](../../contracts/onebridge/model-catalog.openapi.json)
+当前官网与 API 网关部署在加州。官网、用户和管理员控制台的最新原型、双域名部署和回归入口见[官网发布手册](public-site.md)。Claude Code、Codex 和 WorkBuddy 各用专属的设备绑定，三个工具的请求都按用量后付：模型在管理端发布并列入原生线路后提供，没有列入的不提供，见[让一个模型上这条路径](native-wallet-billing.md#让一个模型上这条路径)和 [WorkBuddy 的聊天请求](native-wallet-billing.md#workbuddy-的聊天请求)。早先先冻结后结算的预付路径和独享试点线路已经删除，留下的历史记录见[预付路径留下的东西](native-wallet-billing.md#预付路径留下的东西)。[三工具契约 draft.6](../../contracts/onebridge/v1/draft.6/openapi.json)写的是按用量后付的规则，并在 draft.5 上增补了登录接口，发送 draft.5 或 draft.4 的桌面端照旧得到所发送的版本。[模型目录契约 2.1](../../contracts/onebridge/model-catalog.openapi.json)
 
 官网与网页控制台的登录期限、在线咨询、模型价目发布和验收入口见[官网与控制台运行手册](portal-support-pricing.md)。
 
@@ -86,4 +86,4 @@ Testcontainers 默认启动临时的 `postgres:18.1-alpine3.23` 与 `redis:8.4-a
 
 ## 桌面登录与 Web 原型
 
-已放行的 draft.2 继续用于网关与账本。draft.3 新增邮箱验证码、外部浏览器 PKCE 与按账户启用的 TOTP。Web 增量页面、私有原型摘要与逐项验收入口见 [PR 2 实施计划增量](pr2-desktop-auth.md)。
+已放行的 draft.2 继续用于网关与账本。draft.3 新增邮箱验证码、外部浏览器 PKCE 与按账户启用的 TOTP。Web 增量页面、私有原型摘要与逐项验收入口见 [PR 2 实施计划增量](pr2-desktop-auth.md)。draft.6 让站点的人机验证与登录并存：网页取验证码前先过人机验证，桌面端经系统浏览器登录，规则、接口和本地验证方法见[人机验证与登录并存](pr2-desktop-auth.md#人机验证与登录并存)。

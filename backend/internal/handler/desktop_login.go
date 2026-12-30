@@ -13,6 +13,7 @@ import (
 
 	"github.com/Wei-Shaw/sub2api/internal/clientbridge/authflow"
 	"github.com/Wei-Shaw/sub2api/internal/config"
+	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ip"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -25,6 +26,9 @@ type desktopLogin struct {
 	mailReady       func(context.Context) bool
 	deliver         func(context.Context, string, string, string) error
 	verifiedProfile func(context.Context, string, config.EmailOAuthProviderConfig, string) (*emailOAuthProfile, error)
+	// human checks the proof of human verification a request carries, with
+	// the provider the site has switched on.
+	human func(context.Context, service.CaptchaProof, string) error
 }
 
 func (h *AuthHandler) AttachDesktopLogin(makeStore func([]byte) *authflow.Store) {
@@ -33,7 +37,7 @@ func (h *AuthHandler) AttachDesktopLogin(makeStore func([]byte) *authflow.Store)
 	}
 	key, err := base64.StdEncoding.DecodeString(h.cfg.OneBridge.BindingReplayKey)
 	if err == nil && len(key) == 32 {
-		h.desktopAuth = &desktopLogin{store: makeStore(key), origin: h.bridge.origin, mailReady: h.authService.LoginEmailAvailable, deliver: h.authService.SendDesktopLoginEmail, verifiedProfile: verifiedDesktopProfile}
+		h.desktopAuth = &desktopLogin{store: makeStore(key), origin: h.bridge.origin, mailReady: h.authService.LoginEmailAvailable, deliver: h.authService.SendDesktopLoginEmail, verifiedProfile: verifiedDesktopProfile, human: h.authService.VerifyCaptcha}
 	}
 }
 
@@ -63,47 +67,65 @@ func (h *AuthHandler) desktopReady(c *gin.Context) bool {
 	return true
 }
 
-// Sites with an interactive CAPTCHA keep their existing browser policy. Native
-// auth is advertised only when its unattended first factor is permitted.
-func (h *AuthHandler) nativeLoginPermitted(ctx context.Context) (bool, error) {
+// humanVerification reports whether the site asks for an interactive human
+// verification. Only a page of the site can show one, so with it switched on
+// a native window has no first factor of its own left: the web form presents
+// the proof when it asks for an email code, and a desktop signs in through
+// the browser.
+func (h *AuthHandler) humanVerification(ctx context.Context) (bool, error) {
 	policy, err := h.settingSvc.GetCaptchaProviderConfig(ctx)
-	return !policy.TurnstileEnabled && !policy.Tencent.Enabled && !policy.Aliyun.Enabled, err
+	return policy.TurnstileEnabled || policy.Tencent.Enabled || policy.Aliyun.Enabled, err
 }
-func (h *AuthHandler) desktopPermitted(c *gin.Context) bool {
-	if !h.desktopReady(c) {
-		return false
-	}
-	ok, err := h.nativeLoginPermitted(c.Request.Context())
+
+// unattendedPermitted guards the sign-in a native window starts by itself with
+// GitHub or Google. It is refused while the site asks for human verification.
+func (h *AuthHandler) unattendedPermitted(c *gin.Context) bool {
+	human, err := h.humanVerification(c.Request.Context())
 	if err != nil {
 		desktopError(c, 503, "auth_unavailable")
 		return false
 	}
-	if !ok {
+	if human {
 		desktopError(c, 403, "browser_verification_required")
 		return false
 	}
 	return true
 }
+
+// authContract is what the sign-in endpoints told every client before they
+// had more to say. A client that asks for the current contract is told more.
+const authContract = "0.1.0-draft.3"
+
 func (h *AuthHandler) DesktopMethods(c *gin.Context) {
 	if !h.desktopReady(c) {
 		return
 	}
 	ctx := c.Request.Context()
-	ok, err := h.nativeLoginPermitted(ctx)
+	human, err := h.humanVerification(ctx)
 	if err != nil {
 		desktopError(c, 503, "auth_unavailable")
 		return
 	}
 	providers := []string{}
-	if ok {
+	if !human {
 		for _, provider := range []string{"github", "google"} {
 			if _, e := h.desktopProvider(ctx, provider); e == nil {
 				providers = append(providers, provider)
 			}
 		}
 	}
-	response.Success(c, gin.H{"auth_contract_version": "0.1.0-draft.3", "email_code": ok && h.desktopAuth.mailReady(ctx), "password": true, "oauth_providers": providers,
-		"invitation_required_for_registration": h.settingSvc.IsInvitationCodeEnabled(ctx)})
+	mail := h.desktopAuth.mailReady(ctx)
+	methods := gin.H{"auth_contract_version": authContract, "email_code": !human && mail, "password": true, "oauth_providers": providers,
+		"invitation_required_for_registration": h.settingSvc.IsInvitationCodeEnabled(ctx)}
+	// The three above are what a client can do without presenting a human
+	// verification. The current contract also says what is left when it cannot.
+	if c.GetHeader("OneBridge-Contract") == deviceContract {
+		methods["auth_contract_version"] = deviceContract
+		methods["password"] = !human
+		methods["verified_email_code"] = human && mail
+		methods["browser_login"] = true
+	}
+	response.Success(c, methods)
 }
 func desktopMailbox(raw string) (string, bool) {
 	email := strings.ToLower(strings.TrimSpace(raw))
@@ -111,13 +133,19 @@ func desktopMailbox(raw string) (string, bool) {
 	return email, err == nil && len(email) <= 254 && address.Address == email && address.Name == ""
 }
 func (h *AuthHandler) DesktopEmailSend(c *gin.Context) {
-	if !h.desktopPermitted(c) {
+	if !h.desktopReady(c) {
 		return
 	}
 	var in struct {
 		Email string `json:"email"`
+		// The proof of human verification, under the names the web forms of
+		// the site already send it by.
+		TurnstileToken        string `json:"turnstile_token"`
+		TencentCaptchaTicket  string `json:"tencent_captcha_ticket"`
+		TencentCaptchaRandstr string `json:"tencent_captcha_randstr"`
 	}
-	if !decodeBridge(c, &in, false) {
+	// The proof of one provider runs to a few kilobytes.
+	if !decodeBridgeWithin(c, &in, false, 32<<10) {
 		return
 	}
 	email, ok := desktopMailbox(in.Email)
@@ -126,9 +154,32 @@ func (h *AuthHandler) DesktopEmailSend(c *gin.Context) {
 		return
 	}
 	ctx := c.Request.Context()
+	human, err := h.humanVerification(ctx)
+	if err != nil {
+		desktopError(c, 503, "auth_unavailable")
+		return
+	}
+	proof := captchaProof(in.TurnstileToken, in.TencentCaptchaTicket, in.TencentCaptchaRandstr)
+	// A request without a proof comes from a native window, which is told to
+	// take the sign-in to a browser.
+	if human && proof == (service.CaptchaProof{}) {
+		desktopError(c, 403, "browser_verification_required")
+		return
+	}
 	if !h.desktopAuth.mailReady(ctx) {
 		desktopError(c, 503, "email_unavailable")
 		return
+	}
+	if human {
+		if err = h.desktopAuth.human(ctx, proof, ip.GetClientIP(c)); err != nil {
+			// The provider turned the proof down, or could not be asked.
+			if infraerrors.Code(err) >= 500 {
+				desktopError(c, 503, "auth_unavailable")
+				return
+			}
+			desktopError(c, 403, "verification_failed")
+			return
+		}
 	}
 	id, code, err := h.desktopAuth.store.IssueEmail(ctx, email, service.NormalizeEmailForAliasDedup(email), ip.GetTrustedClientIP(c))
 	if err != nil {
@@ -144,8 +195,11 @@ func (h *AuthHandler) DesktopEmailSend(c *gin.Context) {
 	}
 	response.Accepted(c, gin.H{"challenge_id": id, "expires_in": int(authflow.TransactionTTL.Seconds()), "resend_after_seconds": authflow.CooldownSeconds})
 }
+
+// A challenge exists only for a send that was let through, so the code is
+// checked without asking for the human verification again.
 func (h *AuthHandler) DesktopEmailVerify(c *gin.Context) {
-	if !h.desktopPermitted(c) {
+	if !h.desktopReady(c) {
 		return
 	}
 	var in struct {

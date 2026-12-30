@@ -10,7 +10,7 @@
           {{ codeMode ? words('输入邮箱验证码即可登录。首次验证通过后自动注册。', 'Sign in with a code. Your first verification creates an account when registration is open.') : t('auth.signInToAccount') }}
         </p>
       </div>
-      <EmailCodeForm v-if="codeMode" :disabled="authActionDisabled" :invitation-required="invitationRequired" @authenticated="completeEmailLogin" />
+      <EmailCodeForm v-if="codeMode" ref="codeFormRef" :disabled="authActionDisabled" :invitation-required="invitationRequired" :human="humanVerification" @authenticated="completeEmailLogin" />
       <!-- Login Form -->
       <form @submit.prevent="handleLogin" class="space-y-5">
         <template v-if="!codeMode">
@@ -321,6 +321,9 @@ const showAgreementModal = ref<boolean>(false)
 
 // Turnstile
 const turnstileRef = ref<InstanceType<typeof TurnstileWidget> | null>(null)
+// The email code form shows the verification itself. The other sign-in
+// buttons of that page ask through it.
+const codeFormRef = ref<InstanceType<typeof EmailCodeForm> | null>(null)
 const turnstileToken = ref<string>('')
 const tencentCaptchaRandstr = ref<string>('')
 const aliyunCaptchaReady = computed(
@@ -339,6 +342,18 @@ const captchaEnabled = computed(
   () =>
     (turnstileEnabled.value && Boolean(turnstileSiteKey.value)) || actionCaptchaEnabled.value
 )
+
+const humanVerification = computed(() => captchaEnabled.value ? {
+  turnstileEnabled: turnstileEnabled.value,
+  turnstileSiteKey: turnstileSiteKey.value,
+  tencentEnabled: tencentCaptchaEnabled.value,
+  tencentAppId: tencentCaptchaAppId.value,
+  tencentRegion: tencentCaptchaRegion.value,
+  aliyunEnabled: aliyunCaptchaEnabled.value,
+  aliyunSceneId: aliyunCaptchaSceneId.value,
+  aliyunPrefix: aliyunCaptchaPrefix.value,
+  aliyunRegion: aliyunCaptchaRegion.value
+} : undefined)
 
 // 2FA state
 const show2FAModal = ref<boolean>(false)
@@ -652,7 +667,7 @@ async function handlePasskeyLogin(): Promise<void> {
   try {
     let proof: ActionCaptchaRequestProof | undefined
     if (actionCaptchaEnabled.value) {
-      const result = await turnstileRef.value?.verifyAction()
+      const result = await (turnstileRef.value ?? codeFormRef.value)?.verifyAction()
       if (!result) return
       proof = tencentCaptchaEnabled.value
         ? {
@@ -691,7 +706,7 @@ async function handleOAuthStart(request: OAuthLoginStart): Promise<void> {
 
   isLoading.value = true
   try {
-    const proof = await turnstileRef.value?.verifyAction()
+    const proof = await (turnstileRef.value ?? codeFormRef.value)?.verifyAction()
     if (!proof) return
 
     const result = await startOAuthLogin(

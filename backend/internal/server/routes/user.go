@@ -47,6 +47,8 @@ func RegisterUserRoutes(
 		client.DELETE("/account/bindings/:provider", h.User.UnlinkAccountProvider)
 		client.POST("/account/bindings/:provider/start", h.Auth.StartAccountBinding)
 		client.POST("/account/bindings/complete", h.Auth.CompleteAccountBinding)
+		// The signed-in account answers a desktop that asks to sign in as it.
+		client.POST("/auth/browser/approve", panelRateLimiter.Heavy(), h.Auth.ApproveDesktopLogin)
 		client.POST("/devices/bind", b.Bind)
 		client.DELETE("/devices/:binding_id", b.Revoke)
 		client.GET("/profile", b.Profile)
