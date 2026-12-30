@@ -44,7 +44,8 @@ vi.mock('vue-i18n', () => ({
     }
   }),
   useI18n: () => ({
-    t: (key: string) => key
+    t: (key: string) => key,
+    locale: { value: 'zh' }
   })
 }))
 
@@ -69,12 +70,14 @@ vi.mock('@/api/auth', () => ({
   startOAuthLogin: vi.fn()
 }))
 
-function mountLogin() {
+function mountLogin(props: { emailEntry?: { invitation: boolean } } = {}) {
   return mount(LoginView, {
+    props,
     global: {
       stubs: {
         AuthLayout: { template: '<div><slot /><slot name="footer" /></div>' },
         DingTalkOAuthSection: true,
+        EmailCodeForm: true,
         EmailOAuthButtons: true,
         Icon: true,
         LinuxDoOAuthSection: true,
@@ -114,5 +117,45 @@ describe('LoginView registration entry', () => {
     await flushPromises()
 
     expect(wrapper.text()).not.toContain('auth.signUp')
+  })
+})
+
+describe('LoginView on the page that signs in by a mailed code', () => {
+  beforeEach(() => {
+    getPublicSettingsMock.mockReset()
+    getPublicSettingsMock.mockResolvedValue({ ...publicSettings, password_reset_enabled: true })
+  })
+
+  it('takes a password as the second way in', async () => {
+    const wrapper = mountLogin({ emailEntry: { invitation: false } })
+    await flushPromises()
+
+    const tabs = wrapper.findAll('[role=tab]')
+    expect(tabs.map((tab) => tab.text())).toEqual(['邮箱验证码', '密码'])
+    expect(tabs[0].attributes('aria-selected')).toBe('true')
+    expect(wrapper.find('email-code-form-stub').exists()).toBe(true)
+    expect(wrapper.find('#password').exists()).toBe(false)
+
+    await tabs[1].trigger('click')
+    expect(tabs[1].attributes('aria-selected')).toBe('true')
+    expect(wrapper.find('email-code-form-stub').exists()).toBe(false)
+    expect(wrapper.find('#password').exists()).toBe(true)
+    // An account that never chose a password sets its first one the same way.
+    expect(wrapper.text()).toContain('忘记密码，或还没设置？')
+    // The first code opens the account, so there is no separate form to register.
+    expect(wrapper.text()).not.toContain('auth.signUp')
+
+    await tabs[0].trigger('click')
+    expect(wrapper.find('email-code-form-stub').exists()).toBe(true)
+    expect(wrapper.find('#password').exists()).toBe(false)
+  })
+
+  it('shows no choice where the password is the only way in', async () => {
+    const wrapper = mountLogin()
+    await flushPromises()
+
+    expect(wrapper.findAll('[role=tab]')).toHaveLength(0)
+    expect(wrapper.find('#password').exists()).toBe(true)
+    expect(wrapper.text()).toContain('auth.forgotPassword')
   })
 })

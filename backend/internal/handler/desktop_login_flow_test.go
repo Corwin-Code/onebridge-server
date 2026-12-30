@@ -5,10 +5,13 @@ package handler
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	dbent "github.com/Wei-Shaw/sub2api/ent"
 	"github.com/Wei-Shaw/sub2api/internal/clientbridge/authflow"
 	"github.com/Wei-Shaw/sub2api/internal/config"
+	"github.com/Wei-Shaw/sub2api/internal/repository"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/Wei-Shaw/sub2api/internal/testutil"
@@ -26,12 +29,16 @@ import (
 const nativeOrigin = "https://gateway.example.test"
 
 type nativeFixture struct {
-	router       *gin.Engine
-	db           *dbent.Client
-	cache        *miniredis.Miniredis
-	mailed       map[string]string
-	mailLocale   string
-	bindingOwner int64
+	handler *AuthHandler
+	router  *gin.Engine
+	db      *dbent.Client
+	cache   *miniredis.Miniredis
+	mailed  map[string]string
+	// passwordMailed holds the codes that confirm a new password.
+	passwordMailed map[string]string
+	resets         service.EmailCache
+	mailLocale     string
+	bindingOwner   int64
 }
 
 func newNativeFixture(t *testing.T) *nativeFixture { return newNativeFixtureWith(t, nil) }
@@ -49,12 +56,19 @@ func newNativeFixtureWith(t *testing.T, site map[string]string) *nativeFixture {
 	for key, value := range site {
 		cfg[key] = value
 	}
-	h, db := newOAuthPendingFlowTestHandlerWithDependencies(t, oauthPendingFlowTestHandlerOptions{settingValues: cfg, totpCache: &oauthPendingFlowTotpCacheStub{}})
 	cache, server := testutil.NewTestRedis(t)
-	f := &nativeFixture{router: gin.New(), db: db, cache: server, mailed: map[string]string{}}
+	// Password reset links are kept where the gateway keeps them, so that a test can follow one.
+	resets := repository.NewEmailCache(cache)
+	h, db := newOAuthPendingFlowTestHandlerWithDependencies(t, oauthPendingFlowTestHandlerOptions{settingValues: cfg, totpCache: &oauthPendingFlowTotpCacheStub{}, emailCache: resets})
+	f := &nativeFixture{router: gin.New(), db: db, cache: server, mailed: map[string]string{}, passwordMailed: map[string]string{}, handler: h, resets: resets}
 	h.desktopAuth = &desktopLogin{origin: nativeOrigin, store: authflow.New(cache, []byte("test-key")), mailReady: func(context.Context) bool { return true },
 		deliver: func(_ context.Context, email, code, locale string) error {
 			f.mailed[email] = code
+			f.mailLocale = locale
+			return nil
+		},
+		deliverPassword: func(_ context.Context, email, code, locale string) error {
+			f.passwordMailed[email] = code
 			f.mailLocale = locale
 			return nil
 		},
@@ -90,7 +104,24 @@ func newNativeFixtureWith(t *testing.T, site map[string]string) *nativeFixture {
 	bindings := f.router.Group("/api/v1/client/account/bindings", signedIn)
 	bindings.POST("/:provider/start", h.StartAccountBinding)
 	bindings.POST("/complete", h.CompleteAccountBinding)
+	f.router.POST("/api/v1/client/account/password/code", signedIn, h.SendAccountPasswordCode)
+	f.router.PUT("/api/v1/client/account/password", signedIn, h.SetAccountPassword)
+	f.router.POST("/api/v1/auth/login", h.Login)
+	f.router.POST("/api/v1/auth/reset-password", h.ResetPassword)
 	return f
+}
+
+// resetLink stands in for the mail of a password reset: it keeps a fresh token
+// the way the mailer does and returns the query that the mailed link carries.
+func (f *nativeFixture) resetLink(email string) (url.Values, error) {
+	token, err := authflow.Nonce()
+	if err != nil {
+		return nil, err
+	}
+	sum := sha256.Sum256([]byte(token))
+	err = f.resets.SetPasswordResetToken(context.Background(), email,
+		&service.PasswordResetTokenData{Token: hex.EncodeToString(sum[:]), CreatedAt: time.Now()}, 30*time.Minute)
+	return url.Values{"email": {email}, "token": {token}}, err
 }
 
 func TestConsoleAccountBinding(t *testing.T) {

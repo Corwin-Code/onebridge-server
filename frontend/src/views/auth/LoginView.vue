@@ -4,11 +4,27 @@
       <!-- Title -->
       <div class="text-center">
         <h2 class="text-2xl font-bold text-gray-900 dark:text-white">
-          {{ codeMode ? words('使用邮箱继续', 'Continue with email') : t('auth.welcomeBack') }}
+          {{ codeMode ? words('使用邮箱继续', 'Continue with email') : entry ? words('使用密码登录', 'Sign in with a password') : t('auth.welcomeBack') }}
         </h2>
         <p class="mt-2 text-sm text-gray-500 dark:text-dark-400">
-          {{ codeMode ? words('输入邮箱验证码即可登录。首次验证通过后自动注册。', 'Sign in with a code. Your first verification creates an account when registration is open.') : t('auth.signInToAccount') }}
+          {{ codeMode ? words('输入邮箱验证码即可登录。首次验证通过后自动注册。', 'Sign in with a code. Your first verification creates an account when registration is open.') : entry ? words('用邮箱和你设置过的密码登录。还没设置过密码，请改用邮箱验证码。', 'Use your email and the password you set. If you have not set one, sign in with an email code.') : t('auth.signInToAccount') }}
         </p>
+      </div>
+      <!-- The page that signs in by a mailed code also takes a password, from whoever set one. -->
+      <div v-if="entry" class="grid grid-cols-2 gap-1 rounded-xl bg-gray-100 p-1 dark:bg-dark-800" role="tablist">
+        <button
+          v-for="choice in [false, true]"
+          :key="String(choice)"
+          type="button"
+          role="tab"
+          :aria-selected="withPassword === choice"
+          :disabled="isLoading"
+          class="rounded-lg px-3 py-1.5 text-sm font-medium transition-colors"
+          :class="withPassword === choice ? 'bg-white text-gray-900 shadow-sm dark:bg-dark-600 dark:text-white' : 'text-gray-500 hover:text-gray-700 dark:text-dark-400 dark:hover:text-dark-200'"
+          @click="withPassword = choice"
+        >
+          {{ choice ? words('密码', 'Password') : words('邮箱验证码', 'Email code') }}
+        </button>
       </div>
       <EmailCodeForm v-if="codeMode" ref="codeFormRef" :disabled="authActionDisabled" :invitation-required="invitationRequired" :human="humanVerification" @authenticated="completeEmailLogin" />
       <!-- Login Form -->
@@ -75,7 +91,7 @@
               to="/forgot-password"
               class="text-sm font-medium text-primary-600 transition-colors hover:text-primary-500 dark:text-primary-400 dark:hover:text-primary-300"
             >
-              {{ t('auth.forgotPassword') }}
+              {{ entry ? words('忘记密码，或还没设置？', 'Forgot it, or never set one?') : t('auth.forgotPassword') }}
             </router-link>
           </div>
         </div>
@@ -200,7 +216,7 @@
     </div>
 
     <!-- Footer -->
-    <template v-if="!codeMode && !backendModeEnabled && publicSettingsLoaded && registrationEnabled" #footer>
+    <template v-if="!entry && !backendModeEnabled && publicSettingsLoaded && registrationEnabled" #footer>
       <p class="text-gray-500 dark:text-dark-400">
         {{ t('auth.dontHaveAccount') }}
         <router-link
@@ -260,7 +276,9 @@ import { clearAllAffiliateReferralCodes } from '@/utils/oauthAffiliate'
 const { t, locale } = useI18n()
 const words = (zh: string, en: string) => locale.value.startsWith('zh') ? zh : en
 const props=defineProps<{ emailEntry?: { invitation: boolean } }>()
-const codeMode = computed(() => !!props.emailEntry)
+const entry = computed(() => !!props.emailEntry)
+const withPassword = ref(false)
+const codeMode = computed(() => entry.value && !withPassword.value)
 const invitationRequired = computed(() => props.emailEntry?.invitation ?? false)
 async function completeEmailLogin(result: LoginResponse) {
   if (isTotp2FARequired(result)) {

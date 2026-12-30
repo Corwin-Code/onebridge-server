@@ -24,6 +24,15 @@ const (
 	HandoffTTL      = time.Minute
 	CooldownSeconds = 60
 	prefix          = "onebridge:auth:v1:"
+
+	// PasswordChange is the purpose of a code that confirms a new password
+	// for the account that is already signed in.
+	PasswordChange = "password"
+	// A mailbox whose password was given wrong PasswordMisses times within
+	// PasswordPause takes no password for that long. A code sent to the
+	// mailbox still signs its owner in.
+	PasswordMisses = 10
+	PasswordPause  = 15 * time.Minute
 )
 
 var ErrInvalid = errors.New("invalid or expired desktop login")
@@ -76,8 +85,30 @@ redis.call('EXPIRE',KEYS[1],ARGV[3])
 return 0
 `)
 
-func (s *Store) emailKey(email string) string { return prefix + "email:" + s.hash("email", email) }
+// A code is kept, and checked, under the purpose it was mailed for, so the
+// code of one purpose proves nothing for another. The purpose of a sign-in is
+// the empty one.
+func (s *Store) emailKey(purpose, email string) string {
+	if purpose == "" {
+		return prefix + "email:" + s.hash("email", email)
+	}
+	return prefix + "email:" + s.hash("email", purpose, email)
+}
+func (s *Store) emailProof(purpose, email, id, code string) string {
+	if purpose == "" {
+		return s.hash("otp", email, id, code)
+	}
+	return s.hash("otp", purpose, email, id, code)
+}
 func (s *Store) IssueEmail(ctx context.Context, email, mailboxQuota, ip string) (id, code string, err error) {
+	return s.IssueEmailFor(ctx, "", email, mailboxQuota, ip)
+}
+
+// IssueEmailFor counts against the same hourly allowance of the mailbox and
+// of the address as a sign-in code does. The minute between two mails is kept
+// per purpose: whoever just signed in by a code can ask straight away for the
+// code that confirms a password.
+func (s *Store) IssueEmailFor(ctx context.Context, purpose, email, mailboxQuota, ip string) (id, code string, err error) {
 	id, err = Nonce()
 	if err != nil {
 		return "", "", err
@@ -87,10 +118,14 @@ func (s *Store) IssueEmail(ctx context.Context, email, mailboxQuota, ip string) 
 		return "", "", err
 	}
 	code = fmt.Sprintf("%06d", number.Int64())
-	key := s.emailKey(email)
+	key := s.emailKey(purpose, email)
 	quota := prefix + "delivery:" + s.hash("delivery", mailboxQuota)
-	keys := []string{key, quota + ":cooldown", quota + ":hour", prefix + "ip:" + s.hash("ip", ip)}
-	delay, err := issueEmail.Run(ctx, s.redis, keys, id, s.hash("otp", email, id, code), int(TransactionTTL.Seconds()), CooldownSeconds).Int64()
+	cooldown := quota + ":cooldown"
+	if purpose != "" {
+		cooldown += ":" + purpose
+	}
+	keys := []string{key, cooldown, quota + ":hour", prefix + "ip:" + s.hash("ip", ip)}
+	delay, err := issueEmail.Run(ctx, s.redis, keys, id, s.emailProof(purpose, email, id, code), int(TransactionTTL.Seconds()), CooldownSeconds).Int64()
 	if err != nil {
 		return "", "", err
 	}
@@ -110,7 +145,10 @@ return 0
 `)
 
 func (s *Store) VerifyEmail(ctx context.Context, email, id, code string) error {
-	n, err := verifyEmail.Run(ctx, s.redis, []string{s.emailKey(email)}, id, s.hash("otp", email, id, code)).Int()
+	return s.VerifyEmailFor(ctx, "", email, id, code)
+}
+func (s *Store) VerifyEmailFor(ctx context.Context, purpose, email, id, code string) error {
+	n, err := verifyEmail.Run(ctx, s.redis, []string{s.emailKey(purpose, email)}, id, s.emailProof(purpose, email, id, code)).Int()
 	if err != nil {
 		return err
 	}
@@ -126,7 +164,46 @@ return 0
 `)
 
 func (s *Store) CancelEmail(ctx context.Context, email, id string) error {
-	return cancelEmail.Run(ctx, s.redis, []string{s.emailKey(email)}, id).Err()
+	return s.CancelEmailFor(ctx, "", email, id)
+}
+func (s *Store) CancelEmailFor(ctx context.Context, purpose, email, id string) error {
+	return cancelEmail.Run(ctx, s.redis, []string{s.emailKey(purpose, email)}, id).Err()
+}
+
+var missPassword = redis.NewScript(`
+local n = redis.call('INCR',KEYS[1])
+if n == 1 then redis.call('EXPIRE',KEYS[1],ARGV[1]) end
+if n >= tonumber(ARGV[2]) then
+  redis.call('SET',KEYS[2],1,'EX',ARGV[1])
+  redis.call('DEL',KEYS[1])
+end
+return 0
+`)
+
+func (s *Store) passwordKeys(email string) []string {
+	base := prefix + "password:" + s.hash("password", email)
+	return []string{base + ":misses", base + ":pause"}
+}
+
+// PasswordPaused reports for how many seconds the mailbox takes no password.
+func (s *Store) PasswordPaused(ctx context.Context, email string) (int64, error) {
+	left, err := s.redis.TTL(ctx, s.passwordKeys(email)[1]).Result()
+	if err != nil || left <= 0 {
+		return 0, err
+	}
+	return int64((left + time.Second - 1) / time.Second), nil
+}
+
+// MissPassword counts a wrong password for the mailbox, whether or not an
+// account has it, so that the answer tells nothing about which mailboxes do.
+func (s *Store) MissPassword(ctx context.Context, email string) error {
+	return missPassword.Run(ctx, s.redis, s.passwordKeys(email), int(PasswordPause.Seconds()), PasswordMisses).Err()
+}
+
+// ForgetPasswordMisses starts the count again once the password was given
+// right, or once the owner of the mailbox chose a new one.
+func (s *Store) ForgetPasswordMisses(ctx context.Context, email string) error {
+	return s.redis.Del(ctx, s.passwordKeys(email)...).Err()
 }
 
 func (s *Store) key(stage, id string) string { return prefix + stage + ":" + s.hash("ticket", id) }

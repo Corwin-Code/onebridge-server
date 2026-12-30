@@ -386,6 +386,7 @@ function openModal(id) {
 function closeModal() {
   consoleCommerce.resetCheckout();
   for (const el of all('[role=dialog]')) if (!el.closest('#managed-content')) el.classList.add('hidden');
+  $('password-form').reset();
   $('redeem-code-input').value = '';
   $('coupon-area').replaceChildren();
   $('modal-box').replaceChildren();
@@ -671,6 +672,14 @@ const english = {
   "管理关联的第三方快捷登录与当前浏览器会话状态": "Manage linked accounts and your current browser session.",
   "Google 账号": "Google account",
   "GitHub 账号": "GitHub account",
+  "登录密码": "Password",
+  "用邮箱和密码登录网页与桌面端；设置或修改时，向登录邮箱发送验证码确认": "Sign in to the site and the desktop app with your email and a password. We email a code to confirm a new one.",
+  "设置 / 修改密码": "Set or change password",
+  "邮箱验证码": "Email code",
+  "发送验证码": "Send code",
+  "新密码": "New password",
+  "再输一次新密码": "Repeat the new password",
+  "保存密码": "Save password",
   "当前网页登录会话": "Current web session",
   "30 天滑动续期；连续 30 天未访问或主动退出后需重新登录": "Your session renews automatically. Sign in again after 30 days of inactivity or after signing out.",
   "低余额邮件提醒": "Low balance email alert",
@@ -717,6 +726,8 @@ function translateUI() {
   }
   set('current-lang-label', label('简体中文', 'English'));
   $('edit-nickname-input').placeholder = label('请输入昵称', 'Enter your display name');
+  $('password-code-input').placeholder = label('6 位数字', '6 digits');
+  $('password-new-input').placeholder = label('至少 8 位', 'At least 8 characters');
   $('redeem-code-input').placeholder = label('例如：OB-2026-8888', 'Example: OB-2026-8888');
 }
 
@@ -779,6 +790,15 @@ const commands = {
     $('edit-nickname-input').value = state.person.username || state.person.email.split('@')[0];
     openModal('edit-profile-modal');
   },
+  password: () => {
+    $('password-form').reset();
+    passwordStatus('');
+    set('password-intro', label(
+      '验证码会发到你的登录邮箱 ' + state.person.email + '。保存后，这个账号在其他浏览器和桌面端的登录都会退出，需要重新登录；已接入工具的设备密钥不受影响。',
+      'We’ll email a code to ' + state.person.email + '. Saving signs this account out of other browsers and the desktop app. Device keys of connected tools keep working.'));
+    if (!$('password-send').disabled) passwordResend(0);
+    openModal('password-modal');
+  },
   google: () => bindProvider('google'),
   github: () => bindProvider('github'),
   redeem: () => consoleCommerce.redeem(),
@@ -802,6 +822,95 @@ $('profile-form').onsubmit = e => {
   act('saveProfile', {nickname});
 };
 $('avatar-reset').onclick = () => act('saveProfile', {avatar: null});
+// An account opened by a code holds a password nobody knows, so there is one
+// way to set or change it: a code sent to its mailbox, and no old password.
+const passwordCalls = new Map();
+let passwordChallenge = '', passwordTimer;
+
+function askPassword(action, args = {}) {
+  const call = crypto.randomUUID();
+  return new Promise(resolve => {
+    const timer = setTimeout(() => {
+      passwordCalls.delete(call);
+      resolve({ok: false});
+    }, 20000);
+    passwordCalls.set(call, reply => {
+      clearTimeout(timer);
+      resolve(reply);
+    });
+    act('password', {action, call, ...args});
+  });
+}
+
+function passwordReplied(reply) {
+  const done = passwordCalls.get(reply.passwordReply);
+  if (done) {
+    passwordCalls.delete(reply.passwordReply);
+    done(reply);
+  }
+}
+
+function passwordStatus(text, failed) {
+  set('password-status', text);
+  $('password-status').className = 'text-xs min-h-[1rem] ' + (failed ? 'text-[#B91C1C]' : 'text-[#6E6D68]');
+}
+const passwordWait = seconds => seconds < 120 ? label(seconds + ' 秒', seconds + ' seconds') :
+  label(Math.ceil(seconds / 60) + ' 分钟', Math.ceil(seconds / 60) + ' minutes');
+
+function passwordResend(seconds) {
+  clearInterval(passwordTimer);
+  const button = $('password-send'),
+    until = Date.now() + seconds * 1000;
+  const tick = () => {
+    const left = Math.ceil((until - Date.now()) / 1000);
+    button.disabled = left > 0;
+    button.textContent = left > 0 ? label('重新发送（', 'Resend (') + passwordWait(left) + label('）', ')') : label('发送验证码', 'Send code');
+    if (left <= 0) clearInterval(passwordTimer);
+  };
+  tick();
+  if (seconds > 0) passwordTimer = setInterval(tick, 1000);
+}
+$('password-send').onclick = async () => {
+  $('password-send').disabled = true;
+  const reply = await askPassword('code');
+  if (reply.ok) {
+    passwordChallenge = reply.value.challenge_id;
+    passwordStatus(label('验证码已发送，5 分钟内有效。', 'Code sent. It is valid for 5 minutes.'));
+    passwordResend(Number(reply.value.resend_after_seconds) || 60);
+    $('password-code-input').focus();
+  } else if (reply.reason === 'rate_limited') {
+    const wait = Number(reply.wait) || 60;
+    passwordStatus(label('发送太频繁，请 ' + passwordWait(wait) + '后再试。', 'Too many codes. Try again in ' + passwordWait(wait) + '.'), true);
+    passwordResend(wait);
+  } else {
+    passwordStatus(label('验证码暂时发不出去，请稍后再试。', 'We couldn’t send a code. Try again shortly.'), true);
+    passwordResend(0);
+  }
+};
+$('password-form').onsubmit = async e => {
+  e.preventDefault();
+  const code = $('password-code-input').value.trim(),
+    password = $('password-new-input').value;
+  if (!passwordChallenge) return passwordStatus(label('请先点“发送验证码”。', 'Send a code first.'), true);
+  if (!/^[0-9]{6}$/.test(code)) return passwordStatus(label('请输入邮件里的 6 位验证码。', 'Enter the 6-digit code from the email.'), true);
+  if ([...password].length < 8) return passwordStatus(label('密码至少需要 8 位。', 'Use at least 8 characters.'), true);
+  if (new TextEncoder().encode(password).length > 72)
+    return passwordStatus(label('密码太长了，请缩短到 72 个英文字符（约 24 个汉字）以内。', 'That password is too long. Keep it within 72 bytes.'), true);
+  if (password !== $('password-again-input').value) return passwordStatus(label('两次输入的密码不一致。', 'The two passwords do not match.'), true);
+  $('password-save').disabled = true;
+  const reply = await askPassword('set', {challenge: passwordChallenge, code, password});
+  $('password-save').disabled = false;
+  if (reply.ok) {
+    passwordChallenge = '';
+    closeModal();
+    showToast(label('密码已保存，其他设备上的登录已退出。', 'Password saved. Other devices were signed out.'));
+    return;
+  }
+  passwordStatus(reply.reason === 'invalid_or_expired_code' ?
+    label('验证码不对或已过期。输错 5 次后需要重新发送。', 'That code is wrong or expired. After 5 wrong tries, send a new one.') :
+    reply.reason === 'invalid_password' ? label('这个密码不能用，请换一个 8 位以上的。', 'That password can’t be used. Choose one with at least 8 characters.') :
+    label('暂时保存不了，请稍后再试。', 'We couldn’t save it. Try again shortly.'), true);
+};
 $('avatar-upload').onclick = () => $('avatar-file').click();
 $('profile-avatar').onclick = () => $('avatar-file').click();
 $('profile-avatar').onkeydown = e => {
@@ -903,6 +1012,7 @@ window.addEventListener('message', event => {
   }) => {
     if (data.rpc) operatorUI.resolve(data);
     if (data.commerceReply) consoleCommerce.resolve(data);
+    if (data.passwordReply) passwordReplied(data);
     if (data.announcements) consoleCommerce.updateNotices(data.announcements);
     if (data.snapshot) ingest(data.snapshot);
     if (data.identity && state.person) {

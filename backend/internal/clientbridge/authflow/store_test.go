@@ -128,3 +128,119 @@ func TestHandoffCompareAndConsume(t *testing.T) {
 		t.Fatal("expired ticket accepted")
 	}
 }
+
+func TestEmailCodeProvesOnlyItsPurpose(t *testing.T) {
+	s, r := fixture(t)
+	ctx := context.Background()
+	const mailbox = "a@example.test"
+	id, code, e := s.IssueEmailFor(ctx, PasswordChange, mailbox, mailbox, "127.0.0.1")
+	if e != nil {
+		t.Fatal(e)
+	}
+	if !errors.Is(s.VerifyEmail(ctx, mailbox, id, code), ErrInvalid) {
+		t.Fatal("a password code signed in")
+	}
+	// Each purpose waits a minute for its own next mail, not for the other's.
+	var limited *Limited
+	if _, _, e = s.IssueEmailFor(ctx, PasswordChange, mailbox, mailbox, "127.0.0.1"); !errors.As(e, &limited) {
+		t.Fatal("missing cooldown")
+	}
+	login, loginCode, e := s.IssueEmail(ctx, mailbox, mailbox, "127.0.0.1")
+	if e != nil {
+		t.Fatal(e)
+	}
+	if !errors.Is(s.VerifyEmailFor(ctx, PasswordChange, mailbox, login, loginCode), ErrInvalid) {
+		t.Fatal("a sign-in code confirmed a password")
+	}
+	// Each was asked for once with the wrong purpose, and is still good for its own.
+	if e = s.VerifyEmailFor(ctx, PasswordChange, mailbox, id, code); e != nil {
+		t.Fatal(e)
+	}
+	if e = s.VerifyEmail(ctx, mailbox, login, loginCode); e != nil {
+		t.Fatal(e)
+	}
+	if !errors.Is(s.VerifyEmailFor(ctx, PasswordChange, mailbox, id, code), ErrInvalid) {
+		t.Fatal("a password code was taken twice")
+	}
+	r.FastForward(time.Minute)
+	id, _, e = s.IssueEmailFor(ctx, PasswordChange, mailbox, mailbox, "127.0.0.1")
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = s.CancelEmailFor(ctx, PasswordChange, mailbox, id); e != nil {
+		t.Fatal(e)
+	}
+	if r.Exists(s.emailKey(PasswordChange, mailbox)) {
+		t.Fatal("a cancelled code was kept")
+	}
+	// The two purposes draw on one hourly allowance of the mailbox: three
+	// mails went out above, two more are left, whatever they are for.
+	for _, purpose := range []string{"", PasswordChange} {
+		r.FastForward(time.Minute)
+		if _, _, e = s.IssueEmailFor(ctx, purpose, mailbox, mailbox, "127.0.0.1"); e != nil {
+			t.Fatal(e)
+		}
+	}
+	r.FastForward(time.Minute)
+	for _, purpose := range []string{"", PasswordChange} {
+		if _, _, e = s.IssueEmailFor(ctx, purpose, mailbox, mailbox, "127.0.0.1"); !errors.As(e, &limited) || limited.After <= CooldownSeconds {
+			t.Fatalf("a sixth mail within the hour for %q: %v", purpose, e)
+		}
+	}
+}
+
+func TestWrongPasswordsPauseTheMailbox(t *testing.T) {
+	s, r := fixture(t)
+	ctx := context.Background()
+	const mailbox = "a@example.test"
+	paused := func(who string) int64 {
+		t.Helper()
+		left, e := s.PasswordPaused(ctx, who)
+		if e != nil {
+			t.Fatal(e)
+		}
+		return left
+	}
+	miss := func(times int) {
+		t.Helper()
+		for range times {
+			if e := s.MissPassword(ctx, mailbox); e != nil {
+				t.Fatal(e)
+			}
+		}
+	}
+	miss(PasswordMisses - 1)
+	if paused(mailbox) != 0 {
+		t.Fatal("paused one miss early")
+	}
+	// The right password in between starts the count again.
+	if e := s.ForgetPasswordMisses(ctx, mailbox); e != nil {
+		t.Fatal(e)
+	}
+	miss(PasswordMisses - 1)
+	if paused(mailbox) != 0 {
+		t.Fatal("misses before a match were counted")
+	}
+	miss(1)
+	if left := paused(mailbox); left != int64(PasswordPause.Seconds()) {
+		t.Fatalf("paused for %d seconds", left)
+	}
+	if paused("b@example.test") != 0 {
+		t.Fatal("another mailbox was paused")
+	}
+	r.FastForward(PasswordPause - time.Second)
+	if paused(mailbox) != 1 {
+		t.Fatal("the pause ended early")
+	}
+	r.FastForward(time.Second)
+	if paused(mailbox) != 0 {
+		t.Fatal("the pause did not end")
+	}
+	// Misses that are far apart never add up.
+	miss(PasswordMisses - 1)
+	r.FastForward(PasswordPause)
+	miss(1)
+	if paused(mailbox) != 0 {
+		t.Fatal("misses outside the window were counted")
+	}
+}

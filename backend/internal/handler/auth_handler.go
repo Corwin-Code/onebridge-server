@@ -51,7 +51,7 @@ func NewAuthHandler(cfg *config.Config, authService *service.AuthService, userSe
 // RegisterRequest represents the registration request payload
 type RegisterRequest struct {
 	Email                 string `json:"email" binding:"required,email"`
-	Password              string `json:"password" binding:"required,min=6"`
+	Password              string `json:"password" binding:"required,min=8"`
 	VerifyCode            string `json:"verify_code"`
 	TurnstileToken        string `json:"turnstile_token"`
 	TencentCaptchaTicket  string `json:"tencent_captcha_ticket"`
@@ -280,7 +280,11 @@ func (h *AuthHandler) Login(c *gin.Context) {
 		return
 	}
 
+	if h.passwordPaused(c, req.Email) {
+		return
+	}
 	token, user, err := h.authService.Login(c.Request.Context(), req.Email, req.Password)
+	h.passwordTried(c, req.Email, err)
 	if err != nil {
 		response.ErrorFrom(c, err)
 		return
@@ -689,7 +693,7 @@ func (h *AuthHandler) ForgotPassword(c *gin.Context) {
 type ResetPasswordRequest struct {
 	Email       string `json:"email" binding:"required,email"`
 	Token       string `json:"token" binding:"required"`
-	NewPassword string `json:"new_password" binding:"required,min=6"`
+	NewPassword string `json:"new_password" binding:"required,min=8"`
 }
 
 // ResetPasswordResponse 重置密码响应
@@ -711,6 +715,8 @@ func (h *AuthHandler) ResetPassword(c *gin.Context) {
 		response.ErrorFrom(c, err)
 		return
 	}
+	// The owner of the mailbox chose a new password: a pause after wrong ones ends.
+	h.passwordTried(c, req.Email, nil)
 
 	response.Success(c, ResetPasswordResponse{
 		Message: "Your password has been reset successfully. You can now log in with your new password.",
