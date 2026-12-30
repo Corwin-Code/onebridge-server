@@ -49,7 +49,9 @@ type nativeEntry struct {
 	group   *service.Group
 	groupOK error
 	ceiling float64
-	priced  bool
+	// plain, when set, is the ceiling of a request that names no price level.
+	plain  float64
+	priced bool
 	// unlisted, when set, is why the public catalog cannot state a price.
 	unlisted error
 	asked    []service.InflightEstimateRequest
@@ -102,6 +104,9 @@ func newNativeEntry(t *testing.T) *nativeEntry {
 		ceiling: func(_ context.Context, key *service.APIKey, req service.InflightEstimateRequest) (float64, bool) {
 			require.NotNil(t, key.Group)
 			e.asked = append(e.asked, req)
+			if req.ServiceTier == "" && e.plain != 0 {
+				return e.plain, e.priced
+			}
 			return e.ceiling, e.priced
 		},
 		prices: func(_ context.Context, group *service.Group, _ string) (*service.ContextPricingSchedule, float64, error) {
@@ -468,6 +473,9 @@ func TestManagedGatewayNativeRefusals(t *testing.T) {
 	admitted()
 	e.ceiling = 3.01
 	refused(http.StatusPaymentRequired, "insufficient_budget")
+	// The answer says what the request may cost, what the balance is, and
+	// what would let the request start.
+	require.JSONEq(t, `{"type":"error","error":{"type":"billing_error","reason":"insufficient_budget","message":"余额不足，无法开始这笔请求：按最高花费估算约 ¥3.01，当前余额 ¥3.00。尚未充值的账号，余额须够付单笔请求的最高花费；充值到账后不再有此限制。也可以换用单价更低的模型，或缩短上下文后重试。"}}`, e.reply)
 
 	// Once it has paid, the ceiling no longer applies.
 	_, err := e.db.Exec(`INSERT INTO ob_payment_channels(method,issuer,merchant_ref,provider_instance_id,enabled) VALUES ('alipay_qr','issuer','merchant',1,true);
@@ -514,6 +522,12 @@ func TestManagedGatewayNativeRefusals(t *testing.T) {
 	before := e.groups
 	refused(http.StatusPaymentRequired, "insufficient_budget")
 	require.Equal(t, before, e.groups, "refused before anything else is looked up")
+	require.JSONEq(t, `{"type":"error","error":{"type":"billing_error","reason":"insufficient_budget","message":"余额不足：当前余额 ¥0.99，低于开始请求所需的最低余额 ¥1.00，请充值后重试。"}}`, e.reply)
+	// A debt on the paid balance counts against the grant, and is named as one.
+	_, err = e.db.Exec(`INSERT INTO ob_wallet_entries(user_id,operation_id,kind,available_paid_delta) VALUES (1,'usage:1:more','usage',-135000000)`)
+	require.NoError(t, err)
+	refused(http.StatusPaymentRequired, "insufficient_budget")
+	require.Equal(t, "余额不足：当前欠费 ¥0.36，开始请求需要余额不低于 ¥1.00，请充值后重试。", gjson.Get(e.reply, "error.message").String())
 }
 
 // Counting the tokens of a request is admitted like the request, costs
@@ -630,7 +644,8 @@ func TestManagedGatewayNativeCompact(t *testing.T) {
 	refused("/v1/responses/compact", codex.Key, `{"model":"native-gpt","input":[{"type":"additional_tools","role":"developer","tools":[{"type":"web_search"}]}]}`,
 		http.StatusUnprocessableEntity, "unsupported_feature", "tool type web_search is not available")
 	e.ceiling = 3.01
-	refused("/v1/responses/compact", codex.Key, body, http.StatusPaymentRequired, "insufficient_budget", "insufficient budget")
+	refused("/v1/responses/compact", codex.Key, body, http.StatusPaymentRequired, "insufficient_budget",
+		"余额不足，无法开始这笔请求：按最高花费估算约 ¥3.01，当前余额 ¥3.00。尚未充值的账号，余额须够付单笔请求的最高花费；充值到账后不再有此限制。也可以换用单价更低的模型，或缩短上下文后重试。")
 	e.ceiling = 2.5
 	// Every account is served it.
 	status, _ := e.post("/v1/responses/compact", outsider.Key, body)
@@ -806,6 +821,37 @@ func TestManagedGatewayNativeEstimatesThePriceLevel(t *testing.T) {
 	require.Equal(t, http.StatusPaymentRequired, status)
 	require.Equal(t, "insufficient_budget", reason)
 	require.False(t, e.seen.reached)
+	// The level costs this request nothing more, so the answer says nothing
+	// of going without it.
+	require.NotContains(t, e.reply, "快速模式")
+
+	// Where the request may cost less without the level, the answer says how
+	// much, from an estimate of the same request that names none.
+	e.plain = 2.004
+	for _, tc := range []struct{ path, key, body string }{
+		{"/v1/messages", claude.Key, message(`,"speed":"fast"`)},
+		{"/v1/responses", codex.Key, `{"model":"native-gpt","input":"hi","service_tier":"priority"}`},
+	} {
+		e.asked = nil
+		status, reason := e.post(tc.path, tc.key, tc.body)
+		require.Equal(t, http.StatusPaymentRequired, status, tc.body)
+		require.Equal(t, "insufficient_budget", reason, tc.body)
+		require.False(t, e.seen.reached, tc.body)
+		require.Equal(t, "余额不足，无法开始这笔请求：按最高花费估算约 ¥4.00，当前余额 ¥3.00。尚未充值的账号，余额须够付单笔请求的最高花费；充值到账后不再有此限制。关闭快速模式（优先档）后，这笔请求的最高花费约 ¥2.01。也可以换用单价更低的模型，或缩短上下文后重试。",
+			gjson.Get(e.reply, "error.message").String(), tc.body)
+		require.Len(t, e.asked, 2, tc.body)
+		require.NotEmpty(t, e.asked[0].ServiceTier, tc.body)
+		plain := e.asked[0]
+		plain.ServiceTier = ""
+		require.Equal(t, plain, e.asked[1], tc.body)
+	}
+	// A request that names no level is estimated once.
+	e.plain = 0
+	e.asked = nil
+	status, _ = e.post("/v1/messages", claude.Key, message(``))
+	require.Equal(t, http.StatusPaymentRequired, status)
+	require.Len(t, e.asked, 1)
+	require.NotContains(t, e.reply, "快速模式")
 }
 
 type ungatedRow struct {

@@ -165,7 +165,7 @@ func (s *Store) AdmitNative(ctx context.Context, d DeviceIdentity, protocol stri
 	// refused until a top-up brings the sum back over the minimum.
 	out.Balance = paid + grant
 	if out.Balance < limits.Minimum {
-		return nil, fault(402, "insufficient_budget")
+		return nil, belowMinimum(out.Balance, limits.Minimum)
 	}
 	// Stored responses keep customer content at the supplier and can be
 	// referenced as input by a later request.

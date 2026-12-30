@@ -606,6 +606,8 @@ func TestOneBridgeNativeGateway(t *testing.T) {
 		reply = w.send("/v1/messages", device, messages(1024, false))
 		require.Equal(t, http.StatusPaymentRequired, reply.Status, reply.Body)
 		require.Equal(t, "insufficient_budget", reply.reason())
+		// The tool shows the message as it comes, so it says what is owed.
+		require.Equal(t, "余额不足：当前欠费 ¥1.30，开始请求需要余额不低于 ¥1.00，请充值后重试。", gjson.Get(reply.Body, "error.message").String())
 		require.Len(t, w.supplier.seen(), before)
 	})
 
@@ -628,6 +630,9 @@ func TestOneBridgeNativeGateway(t *testing.T) {
 		reply := w.send("/v1/messages", device, large)
 		require.Equal(t, http.StatusPaymentRequired, reply.Status, reply.Body)
 		require.Equal(t, "insufficient_budget", reply.reason())
+		// The message states the estimate that refused the request, rounded up
+		// to the fen, beside the balance.
+		require.Contains(t, gjson.Get(reply.Body, "error.message").String(), "按最高花费估算约 ¥2.91，当前余额 ¥2.80。")
 		require.Len(t, w.supplier.seen(), before)
 		require.Zero(t, w.scalar(`SELECT count(*) FROM ob_wallet_entries WHERE user_id=$1 AND kind='usage'`, user))
 
@@ -680,6 +685,7 @@ func TestOneBridgeNativeGateway(t *testing.T) {
 		reply := w.send("/v1/responses", device, fmt.Sprintf(`{"model":%q,"input":%q}`, nativeOpenAIModel, input))
 		require.Equal(t, http.StatusPaymentRequired, reply.Status, reply.Body)
 		require.Equal(t, "insufficient_budget", reply.reason())
+		require.Contains(t, gjson.Get(reply.Body, "error.message").String(), "按最高花费估算约 ¥1.25，当前余额 ¥1.20。")
 		require.Len(t, w.supplier.seen(), before)
 		require.Zero(t, w.scalar(`SELECT count(*) FROM ob_wallet_entries WHERE user_id=$1 AND kind='usage'`, user))
 
