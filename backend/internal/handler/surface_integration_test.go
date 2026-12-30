@@ -93,6 +93,25 @@ func TestSurfaceInboxAndProducts(t *testing.T) {
 	require.Equal(t, "wechat_native", data.Get("topup_products.0.methods.0").String())
 	require.Len(t, data.Get("topup_products").Array(), 6)
 	f.request("GET", profile, "", 304, page.Header().Get("ETag"))
+	// A top-up bonus the operator sets reaches the profile a buyer reads.
+	const offers = "/api/admin/commerce/topup-offers"
+	f.api.GET(offers, f.h.ListTopupOffers)
+	f.api.PUT(offers, f.h.SaveTopupBonus)
+	listed := gjson.GetBytes(f.request("GET", offers, "", 200).Body.Bytes(), "data")
+	require.Equal(t, int64(5000), listed.Get("max_bonus_bps").Int())
+	require.JSONEq(t, `["2500","5000","10000","20000","50000","100000"]`, listed.Get("offers.#.amount_cny_fen").Raw)
+	require.Equal(t, "0", listed.Get("offers.2.bonus_units").String())
+	const tenth = `{"offers":[{"amount_cny_fen":"10000","bonus_bps":1000,"expected_bonus_units":"0"}]}`
+	f.request("PUT", offers, `{"offers":[{"amount_cny_fen":"10000","bonus_bps":1000,"expected_bonus_units":"0","grant_units":"1"}]}`, 400)
+	saved := f.request("PUT", offers, tenth, 200)
+	require.Contains(t, saved.Header().Get("Cache-Control"), "no-store")
+	require.Equal(t, "1000000000", gjson.GetBytes(saved.Body.Bytes(), "data.offers.2.bonus_units").String())
+	require.Equal(t, int64(5000), gjson.GetBytes(saved.Body.Bytes(), "data.max_bonus_bps").Int())
+	stale := f.request("PUT", offers, tenth, 409)
+	require.Equal(t, "bonus_changed", gjson.GetBytes(stale.Body.Bytes(), "reason").String())
+	bought := gjson.GetBytes(f.request("GET", profile, "", 200, page.Header().Get("ETag")).Body.Bytes(), "data.topup_products")
+	require.Equal(t, "11000000000", bought.Get("2.grant_units").String())
+	require.Equal(t, "20000000000", bought.Get("3.grant_units").String())
 	list := func(query string) gjson.Result {
 		w := f.request("GET", inbox+query, "", 200)
 		require.Contains(t, w.Header().Get("Cache-Control"), "no-store")

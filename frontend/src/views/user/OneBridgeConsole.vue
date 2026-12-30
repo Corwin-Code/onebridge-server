@@ -243,6 +243,8 @@ function loaded(){
               case 'copyCodes': value=await portalPost(endpoint+'commerce/codes/copy',args.filter);break
               case 'issueCodes': value=(await api.post(endpoint+'commerce/codes',args.body,{baseURL:'/api',headers:{'Idempotency-Key':args.operation}})).data;break
               case 'voidCode': value=await portalPost(endpoint+'commerce/codes/'+encodeURIComponent(args.kind)+'/'+encodeURIComponent(args.id)+'/void',{});break
+              case 'topupOffers': value=await portalGet(endpoint+'commerce/topup-offers');break
+              case 'saveTopupBonus': value=(await api.put(endpoint+'commerce/topup-offers',{offers:args.offers},{baseURL:'/api'})).data;break
               case 'models': value=await portalGet(models);break
               case 'modelOptions': value=await portalGet(endpoint+'model-route-options');break
               case 'createModel': value=await portalPost(models,args.body);break

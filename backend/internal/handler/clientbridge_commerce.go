@@ -53,6 +53,22 @@ func (h *ClientBridgeHandler) VoidConsoleCode(c *gin.Context) {
 	}
 	portalReply(c, gin.H{}, h.store.VoidCode(c.Request.Context(), c.Param("kind"), id))
 }
+func topupOfferReply(c *gin.Context, offers []clientbridge.TopupOffer, err error) {
+	portalReply(c, gin.H{"offers": offers, "max_bonus_bps": clientbridge.MaxBonusBPS}, err)
+}
+func (h *ClientBridgeHandler) ListTopupOffers(c *gin.Context) {
+	offers, err := h.store.TopupOffers(c.Request.Context())
+	topupOfferReply(c, offers, err)
+}
+func (h *ClientBridgeHandler) SaveTopupBonus(c *gin.Context) {
+	var body struct {
+		Offers []clientbridge.TopupBonus `json:"offers"`
+	}
+	if decodeBridge(c, &body, false) {
+		offers, err := h.store.SetTopupBonus(c.Request.Context(), body.Offers)
+		topupOfferReply(c, offers, err)
+	}
+}
 func (h *ClientBridgeHandler) RedeemConsoleCode(c *gin.Context) {
 	u, ok := bridgeUser(c)
 	if !ok {

@@ -97,6 +97,13 @@ class ContractTests(unittest.TestCase):
         self.assertTrue(validator.is_valid({"kind": "coupon", "count": 1, "discount_bps": 2500}))
         self.assertFalse(validator.is_valid({"kind": "coupon", "count": 1, "discount_bps": 10000}))
         self.assertFalse(validator.is_valid({"kind": "redemption", "count": 1, "face_fen": 2000, "discount_bps": 10}))
+        bonus = Draft202012Validator({"components": spec["components"], "$ref": "#/components/schemas/TopupBonusSave"})
+        change = {"amount_cny_fen": "10000", "bonus_bps": 1000, "expected_bonus_units": "0"}
+        self.assertTrue(bonus.is_valid({"offers": [change]}))
+        self.assertFalse(bonus.is_valid({"offers": []}))
+        self.assertFalse(bonus.is_valid({"offers": [{**change, "bonus_bps": 5001}]}))
+        self.assertFalse(bonus.is_valid({"offers": [{**change, "grant_units": "1"}]}))
+        self.assertEqual(set(spec["paths"]["/api/admin/commerce/topup-offers"]), {"get", "put"})
         self.assertEqual(spec["security"], [{"UserSession": []}])
 
     def test_pinned_311_and_all_schema_examples(self):

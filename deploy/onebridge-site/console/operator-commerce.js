@@ -224,12 +224,28 @@ function operatorCommerce({q, root, t, signal, pills, api, failure, notify, aliv
     signal.addEventListener('abort',() => clearTimeout(debounce));
     const tabs = [q('#tab-code-redeem'),q('#tab-code-promo')];
     const classes = tabs.map(el => el.className);
+    // The gateway serves the markup and this file comes with the site, so
+    // either can be the older one. The tab stays hidden unless both know it.
+    const bonus = q('#bonus-panel') && q('#tab-code-bonus') ? topupBonus() : null;
+    if (bonus) {
+      tabs.push(q('#tab-code-bonus'));
+      tabs[2].hidden = false;
+    }
     function selectKind(index) {
-      kind = index ? 'coupon' : 'redemption';
       tabs.forEach((el,i) => {
         el.className = classes[Number(index !== i)];
         el.setAttribute('aria-pressed',String(index === i));
       });
+      for (const el of root.querySelectorAll('[data-codes-only]')) el.hidden = index === 2;
+      if (bonus) q('#bonus-panel').hidden = index !== 2;
+      if (index === 2) {
+        clearTimeout(debounce);
+        request++;
+        pager.hidden = true;
+        q('#code-type-desc').textContent = t('用户充值时按比例加送的赠额','Bonus credit added to a top-up');
+        return bonus.load();
+      }
+      kind = index ? 'coupon' : 'redemption';
       q('#code-type-desc').textContent = index ? t('用户可在扫码充值时使用优惠码抵扣金额','Apply a coupon during checkout') :
         t('用户可在「扫码充值」或「透明账单」中一键核销入账','Redeem from top-up or billing');
       find.placeholder = index ? t('搜索优惠码或活动备注…','Search coupons or notes…') : t('搜索兑换码或活动备注…','Search codes or notes…');
@@ -238,6 +254,116 @@ function operatorCommerce({q, root, t, signal, pills, api, failure, notify, aliv
     tabs.forEach((el,i) => el.onclick = () => selectKind(i));
     selectKind(0);
   } else void load();
+
+  function topupBonus() {
+    const body = q('#bonus-tbody'), save = q('#bonus-save'), status = q('#bonus-status');
+    const every = q('#bonus-all-input'), fill = q('#bonus-all-apply');
+    const idle = save.textContent;
+    let offers = [], limit = 0, mark = 0, saving = false, armed = false;
+    const yuan = n => '¥' + (n/1e8).toFixed(2);
+    const percent = bps => String(bps/100);
+    const current = o => Math.round(Number(o.bonus_units)*10000/Number(o.paid_units));
+    const granted = (o,bps) => Math.floor(Number(o.paid_units)*bps/10000);
+    // What the operator typed, in basis points, or null when it cannot be saved.
+    const typed = input => {
+      const text = input.value.trim();
+      if (!/^\d{1,3}(\.\d{1,2})?$/.test(text)) return null;
+      const bps = Math.round(Number(text)*100);
+      return bps <= limit ? bps : null;
+    };
+    const inputs = () => [...body.querySelectorAll('input')];
+    function review() {
+      armed = false;
+      save.textContent = idle;
+      let changed = 0, invalid = false;
+      inputs().forEach((input,i) => {
+        const o = offers[i], bps = typed(input), cells = input.closest('tr').cells;
+        input.setAttribute('aria-invalid',String(bps == null));
+        if (bps == null) {
+          invalid = true;
+          cells[2].textContent = cells[3].textContent = '—';
+          return;
+        }
+        const differs = bps !== current(o);
+        const gift = differs ? granted(o,bps) : Number(o.bonus_units);
+        if (differs) changed++;
+        cells[2].textContent = yuan(gift);
+        cells[3].textContent = yuan(Number(o.paid_units)+gift);
+        input.closest('tr').classList.toggle('bg-[#FEF8F5]',differs);
+      });
+      save.disabled = saving || invalid || !changed;
+      status.textContent = invalid ? t('比例须在 0 到 '+percent(limit)+' 之间，最多两位小数。','Enter 0 to '+percent(limit)+', with at most two decimals.') :
+        changed ? t(changed+' 档有改动，尚未保存。',changed+' changed, not saved yet.') :
+        t('以上是当前生效的赠送比例。','These are the bonuses in effect.');
+    }
+    function show(result) {
+      offers = result.offers;
+      limit = Number(result.max_bonus_bps);
+      every.max = percent(limit);
+      every.value = '';
+      body.innerHTML = offers.map(o => `<tr>
+        <td class="py-3.5 pr-4 font-mono-num font-semibold text-[#141413] whitespace-nowrap">¥${Number(o.amount_cny_fen)/100}</td>
+        <td class="py-2.5 px-4"><input type="number" min="0" max="${percent(limit)}" step="0.01" inputmode="decimal" value="${percent(current(o))}"
+          aria-label="${t('赠送比例（%）','Bonus (%)')} ¥${Number(o.amount_cny_fen)/100}" class="ob-input font-mono-num w-28 py-1.5 text-xs" /></td>
+        <td class="py-3.5 px-4 text-right font-mono-num font-medium text-[#0F766E] whitespace-nowrap"></td>
+        <td class="py-3.5 pl-4 text-right font-mono-num text-[#141413] whitespace-nowrap"></td>
+      </tr>`).join('') || `<tr><td colspan="4" class="py-10 text-center text-xs text-[#8A8882]">${t('暂无在售的充值档位','No top-up tiers on sale')}</td></tr>`;
+      review();
+    }
+    async function load() {
+      const turn = ++mark;
+      body.inert = true;
+      save.disabled = true;
+      try {
+        const result = await api('topupOffers',{});
+        if (alive() && turn === mark) show(result);
+      } catch {
+        if (turn === mark) {
+          body.replaceChildren();
+          status.textContent = '';
+          failure();
+        }
+      } finally { if (turn === mark) body.inert = false; }
+    }
+    body.oninput = review;
+    fill.onclick = () => {
+      if (!every.value.trim()) return;
+      for (const input of inputs()) input.value = every.value.trim();
+      review();
+    };
+    save.onclick = async () => {
+      if (saving || save.disabled) return;
+      if (!armed) {
+        armed = true;
+        save.textContent = t('确认保存','Confirm and save');
+        status.textContent = t('再点一次「确认保存」生效。只影响之后新建的订单。','Click “Confirm and save” once more. Only orders created afterwards are affected.');
+        return;
+      }
+      const changes = inputs().map((input,i) => ({
+        amount_cny_fen:offers[i].amount_cny_fen,bonus_bps:typed(input),expected_bonus_units:offers[i].bonus_units
+      })).filter((c,i) => c.bonus_bps !== current(offers[i]));
+      const turn = ++mark;
+      saving = true;
+      save.disabled = body.inert = true;
+      try {
+        const result = await api('saveTopupBonus',{offers:changes});
+        saving = false;
+        if (!alive() || turn !== mark) return;
+        show(result);
+        notify(t('赠送比例已保存，新订单开始生效。','Saved. New orders get this bonus.'));
+      } catch (e) {
+        saving = false;
+        if (!alive() || turn !== mark) return;
+        if (e.reason === 'bonus_changed' || e.reason === 'product_unavailable') {
+          notify(t('档位或赠送比例已有变动，已重新读取，请核对后再保存。','The tiers changed meanwhile. They were reloaded; check and save again.'));
+          return load();
+        }
+        failure();
+        review();
+      } finally { if (turn === mark) body.inert = false; }
+    };
+    return {load};
+  }
 
   form.onsubmit = async e => {
     e.preventDefault();

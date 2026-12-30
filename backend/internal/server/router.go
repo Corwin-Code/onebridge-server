@@ -161,6 +161,8 @@ func registerRoutes(
 		operator.POST("/commerce/codes/copy", b.CopyConsoleCodes)
 		operator.POST("/commerce/codes", gin.HandlerFunc(auditLog), b.IssueConsoleCodes)
 		operator.POST("/commerce/codes/:kind/:id/void", gin.HandlerFunc(auditLog), b.VoidConsoleCode)
+		operator.GET("/commerce/topup-offers", b.ListTopupOffers)
+		operator.PUT("/commerce/topup-offers", gin.HandlerFunc(auditLog), b.SaveTopupBonus)
 		b.RegisterModelAdmin(operator, gin.HandlerFunc(auditLog))
 
 	}

@@ -21,6 +21,8 @@ export async function consoleRegression(browser,configure,origin) {
     await pg.evaluate(()=>{
       const ch=new MessageChannel();
       window.consoleActions=[];
+      window.bonusSaves=[];
+      window.bonusOffers=[25,50,100,200,500,1000].map(n=>({amount_cny_fen:String(n*100),paid_units:String(n*1e8),bonus_units:'0'}));
       window.setCatalog=items=>ch.port1.postMessage({catalog:{items}});
       window.operatorSnapshot=(managementView,role='admin')=>ch.port1.postMessage({snapshot:{
         role,isAdmin:true,managementView,person:{email:'operator@example.invalid'},
@@ -37,10 +39,24 @@ export async function consoleRegression(browser,configure,origin) {
         if(data.name==='admin'||data.name==='user')window.operatorSnapshot(window.operatorTemplate,data.name);
         if(data.name==='manage'){
           const {action,call}=data.fields;
+          if(action==='saveTopupBonus'){
+            window.bonusSaves.push(data.fields.offers);
+            // The first save meets a bonus someone else has just changed.
+            if(window.bonusSaves.length===1){
+              window.bonusOffers[0].bonus_units='125000000';
+              return ch.port1.postMessage({rpc:call,ok:false,reason:'bonus_changed'});
+            }
+            for(const c of data.fields.offers){
+              const o=window.bonusOffers.find(o=>o.amount_cny_fen===c.amount_cny_fen);
+              o.bonus_units=String(Number(o.paid_units)*c.bonus_bps/10000);
+            }
+          }
           const values={
             inbox:{items:[{session_id:'local',unread_admin_count:1,status:'closed',visitor_label:'#001',source_path:'/guide',preview:'Test'}]},
             messages:{messages:[]},codes:{items:[],total:0},announcements:{items:[],total:0},
             modelOptions:[],
+            topupOffers:{offers:window.bonusOffers,max_bonus_bps:5000},
+            saveTopupBonus:{offers:window.bonusOffers,max_bonus_bps:5000},
             models:{catalog_version:1,published_count:1,published_model_ids:['claude-example'],pending_model_ids:[],
               items:[{model_id:'claude-example',display_name:'Claude example',family:'Claude',tools:['claude_code'],status:'published'},
                 {model_id:'gpt-example',display_name:'GPT example',family:'GPT',tools:['codex_cli'],status:'draft'}]
@@ -53,7 +69,7 @@ export async function consoleRegression(browser,configure,origin) {
             role:'user',isAdmin:false,
             person:{email:'developer.with.a.very.long.name@example.invalid',status:'active',alerts:{enabled:true,threshold_fen:5000}},
             profile:{topup_products:[20,25,50,100,200,500,1000].map(n=>({
-              product_id:'cny-'+n,amount_cny_fen:String(n*100),methods:['wechat_native']}))},
+              product_id:'cny-'+n,amount_cny_fen:String(n*100),grant_units:String(n*(n===200?110:100)*1e6),methods:['wechat_native']}))},
             summary:{available_units:'8652880000',recent_usage:['418000000','420000','0','1'].map((charged_units,i)=>({
               charged_units,occurred_at:'2026-12-16T10:00:00Z',model:'Example',tool:'codex_cli',request_id:String(i)}))},
             activity:{daily:[{day:'2026-12-16',spent_units:'418000000',savings_units:'420000'}]},
@@ -159,7 +175,7 @@ export async function consoleRegression(browser,configure,origin) {
       assert.match(labels[1],/¥0\.0042$/);
       await f.locator('#btn-topup-header').click();
       const tiers=f.locator('#tier-list');
-      assert.deepEqual(await tiers.locator('button').allTextContents(),['¥25','¥50','¥100','¥200','¥500','¥1000']);
+      assert.deepEqual(await tiers.locator('button').allTextContents(),['¥25','¥50','¥100','¥200送 ¥20.00','¥500','¥1000']);
       assert.equal(await tiers.evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(' ').length),3);
       assert.equal(await tiers.locator('[aria-pressed=true]').innerText(),'¥100');
       await tiers.locator('[data-fen="2500"]').click();
@@ -232,6 +248,50 @@ export async function consoleRegression(browser,configure,origin) {
         assert.match(await f.locator(field).evaluate(n=>getComputedStyle(n).boxShadow),/0\.14/);
         await pg.keyboard.press('Escape');
         await panel.locator('[role=dialog]').waitFor({state:'hidden'});
+      }
+      if(width===1440){
+        // The bonus tab replaces the code list and saves only on a second click.
+        const panel=f.locator('#managed-content'), save=f.locator('#bonus-save');
+        const row=n=>'#bonus-tbody tr:nth-child('+n+') ';
+        await f.locator('#tab-code-bonus').click();
+        await f.locator(row(6)+'input').waitFor();
+        assert.equal(await panel.locator('[data-codes-only]:visible,[data-pages]:visible,[role=dialog]:visible').count(),0);
+        assert.deepEqual(await f.locator('#bonus-tbody td:first-child').allInnerTexts(),['¥25','¥50','¥100','¥200','¥500','¥1000']);
+        assert.deepEqual(await f.locator(row(3)+'td:nth-child(n+3)').allInnerTexts(),['¥0.00','¥100.00']);
+        assert.equal(await save.isDisabled(),true);
+        await f.locator('#bonus-all-input').fill('10');
+        await f.locator('#bonus-all-apply').click();
+        assert.deepEqual(await f.locator(row(3)+'td:nth-child(n+3)').allInnerTexts(),['¥10.00','¥110.00']);
+        assert.equal(await save.isDisabled(),false);
+        await f.locator(row(2)+'input').fill('50.01');
+        assert.equal(await save.isDisabled(),true);
+        assert.match(await f.locator('#bonus-status').innerText(),/0 到 50 之间/);
+        await f.locator(row(2)+'input').fill('0');
+        await save.click();
+        assert.equal(await save.innerText(),'确认保存');
+        assert.equal(await pg.evaluate(()=>window.bonusSaves.length),0);
+        // Editing after the first click withdraws it.
+        await f.locator(row(6)+'input').fill('12.5');
+        assert.equal(await save.innerText(),'保存赠送比例');
+        await save.click();
+        await save.click();
+        // The refused save reloads what is in effect and keeps nothing typed.
+        await f.locator(row(1)+'input[value="5"]').waitFor();
+        assert.deepEqual(await pg.evaluate(()=>window.bonusSaves[0].map(c=>[c.amount_cny_fen,c.bonus_bps,c.expected_bonus_units])),
+          [['2500',1000,'0'],['10000',1000,'0'],['20000',1000,'0'],['50000',1000,'0'],['100000',1250,'0']]);
+        assert.deepEqual(await f.locator(row(1)+'td:nth-child(n+3)').allInnerTexts(),['¥1.25','¥26.25']);
+        assert.equal(await f.locator(row(3)+'input').inputValue(),'0');
+        await f.locator(row(1)+'input').fill('10');
+        await save.click();
+        await save.click();
+        await f.locator(row(1)+'input[value="10"]').waitFor();
+        assert.deepEqual(await pg.evaluate(()=>window.bonusSaves[1]),[{amount_cny_fen:'2500',bonus_bps:1000,expected_bonus_units:'125000000'}]);
+        assert.deepEqual(await f.locator(row(1)+'td:nth-child(n+3)').allInnerTexts(),['¥2.50','¥27.50']);
+        assert.equal(await save.isDisabled(),true);
+        await f.locator('#tab-code-promo').click();
+        assert.equal(await f.locator('#bonus-panel').isVisible(),false);
+        assert.equal(await panel.locator('[data-codes-only]:visible').count(),3);
+        assert.equal(await f.locator('#code-search-input').getAttribute('placeholder'),'搜索优惠码或活动备注…');
       }
       await f.locator('[data-a-tab=profit]').click();
       await f.locator('#revenueChart').waitFor();
