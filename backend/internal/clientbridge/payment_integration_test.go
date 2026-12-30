@@ -132,7 +132,8 @@ func TestPostgresPaymentProofAndRefund(t *testing.T) {
 	wantFault(t, s.ReserveRefund(ctx, o.Order.ID, "too-much", 7501), "refund_exceeds_order")
 	var paid, grant, held int64
 	e = s.db.QueryRow("SELECT available_paid,available_grant,held_paid FROM ob_wallets WHERE user_id=1").Scan(&paid, &grant, &held)
-	if e != nil || paid != 75*UnitsPerYuan || grant != 50000000 || held != 0 {
+	// A quarter of the cash went back, and with it a quarter of the product's ¥0.5 grant.
+	if e != nil || paid != 75*UnitsPerYuan || grant != 37500000 || held != 0 {
 		t.Fatal(paid, grant, held, e)
 	}
 	day := ev.Occurred.In(time.FixedZone("Singapore", 8*3600)).Format("2006-01-02")
