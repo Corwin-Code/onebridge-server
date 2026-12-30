@@ -263,7 +263,7 @@ func (t desktopTransaction) matches(in desktopExchange) bool {
 	// approved the sign-in in a browser. It never carries both.
 	verified := t.Start.Provider != browserProvider && t.Owner == 0 && t.Identity != nil && t.Identity.EmailVerified
 	approved := t.Start.Provider == browserProvider && t.Owner > 0 && t.Identity == nil
-	if !(verified || approved) || in.Redirect != desktopRedirect || t.Start.Provider != in.Provider ||
+	if (!verified && !approved) || in.Redirect != desktopRedirect || t.Start.Provider != in.Provider ||
 		t.Start.Redirect != in.Redirect || t.Start.State != in.State || t.Start.Method != "S256" || !validVerifier.MatchString(in.Verifier) {
 		return false
 	}
