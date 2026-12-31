@@ -24,6 +24,9 @@ export async function consoleRegression(browser,configure,origin) {
       window.passwordAsked=[];
       window.bonusSaves=[];
       window.bonusOffers=[25,50,100,200,500,1000].map(n=>({amount_cny_fen:String(n*100),paid_units:String(n*1e8),bonus_units:'0'}));
+      window.giftSaves=[];
+      window.gift={enabled:false,grant_units:'500000000',daily_budget_units:null,since:null,
+        granted_today:{accounts:0,units:'0'},granted_total:{accounts:3,units:'1500000000'}};
       window.setCatalog=items=>ch.port1.postMessage({catalog:{items}});
       window.operatorSnapshot=(managementView,role='admin')=>ch.port1.postMessage({snapshot:{
         role,isAdmin:true,managementView,person:{email:'operator@example.invalid'},
@@ -52,12 +55,24 @@ export async function consoleRegression(browser,configure,origin) {
               o.bonus_units=String(Number(o.paid_units)*c.bonus_bps/10000);
             }
           }
+          if(action==='saveSignupGift'){
+            const change=data.fields.change;
+            window.giftSaves.push(change);
+            // The first save meets a budget someone else has just set.
+            if(window.giftSaves.length===1){
+              window.gift.daily_budget_units='10000000000';
+              return ch.port1.postMessage({rpc:call,ok:false,reason:'signup_gift_changed'});
+            }
+            Object.assign(window.gift,{enabled:change.enabled,daily_budget_units:change.daily_budget_units,since:change.enabled?'2026-12-31T08:00:00Z':null});
+          }
           const values={
             inbox:{items:[{session_id:'local',unread_admin_count:1,status:'closed',visitor_label:'#001',source_path:'/guide',preview:'Test'}]},
             messages:{messages:[]},codes:{items:[],total:0},announcements:{items:[],total:0},
             modelOptions:[],
             topupOffers:{offers:window.bonusOffers,max_bonus_bps:5000},
             saveTopupBonus:{offers:window.bonusOffers,max_bonus_bps:5000},
+            signupGift:{gift:window.gift,max_daily_budget_units:'10000000000000'},
+            saveSignupGift:{gift:window.gift,max_daily_budget_units:'10000000000000'},
             models:{catalog_version:1,published_count:1,published_model_ids:['claude-example'],pending_model_ids:[],
               items:[{model_id:'claude-example',display_name:'Claude example',family:'Claude',tools:['claude_code'],status:'published'},
                 {model_id:'gpt-example',display_name:'GPT example',family:'GPT',tools:['codex_cli'],status:'draft'}]
@@ -356,8 +371,54 @@ export async function consoleRegression(browser,configure,origin) {
         assert.deepEqual(await pg.evaluate(()=>window.bonusSaves[1]),[{amount_cny_fen:'2500',bonus_bps:1000,expected_bonus_units:'125000000'}]);
         assert.deepEqual(await f.locator(row(1)+'td:nth-child(n+3)').allInnerTexts(),['¥2.50','¥27.50']);
         assert.equal(await save.isDisabled(),true);
+        // The sign-up gift tab takes the bonus panel's place.
+        const keep=f.locator('#gift-save'), given=f.locator('#gift-enabled'), cap=f.locator('#gift-budget-input'), said=f.locator('#gift-status');
+        await f.locator('#tab-code-gift').click();
+        await f.locator('#gift-amount:has-text("¥5.00")').waitFor();
+        assert.equal(await f.locator('#bonus-panel').isVisible(),false);
+        assert.equal(await panel.locator('[data-codes-only]:visible,[data-pages]:visible,[role=dialog]:visible').count(),0);
+        assert.equal(await given.getAttribute('aria-checked'),'false');
+        assert.equal(await cap.inputValue(),'');
+        assert.equal(await f.locator('#gift-since').innerText(),'');
+        assert.equal(await f.locator('#gift-today').innerText(),'0 个账号，共 ¥0.00');
+        assert.equal(await f.locator('#gift-total').innerText(),'3 个账号，共 ¥15.00');
+        assert.match(await said.innerText(),/未开启/);
+        assert.equal(await keep.isDisabled(),true);
+        await given.click();
+        assert.equal(await keep.isDisabled(),false);
+        // A budget below one gift would give nothing.
+        await cap.fill('4');
+        assert.equal(await keep.isDisabled(),true);
+        assert.match(await said.innerText(),/¥5\.00 到 ¥100000\.00/);
+        await cap.fill('');
+        await keep.click();
+        assert.equal(await keep.innerText(),'确认保存');
+        assert.match(await said.innerText(),/每个到账 ¥5\.00/);
+        assert.equal(await pg.evaluate(()=>window.giftSaves.length),0);
+        // Changing something after the first click withdraws it.
+        await cap.fill('50');
+        assert.equal(await keep.innerText(),'保存');
+        await keep.click();
+        await keep.click();
+        // The refused save reloads what is in effect and keeps nothing typed.
+        await f.locator('#gift-status:has-text("未开启")').waitFor();
+        assert.deepEqual(await pg.evaluate(()=>window.giftSaves[0]),
+          {enabled:true,daily_budget_units:'5000000000',expected_enabled:false,expected_daily_budget_units:null});
+        assert.equal(await cap.inputValue(),'100');
+        assert.equal(await given.getAttribute('aria-checked'),'false');
+        await given.click();
+        await cap.fill('');
+        await keep.click();
+        await keep.click();
+        await f.locator('#gift-status:has-text("发放中")').waitFor();
+        assert.deepEqual(await pg.evaluate(()=>window.giftSaves[1]),
+          {enabled:true,daily_budget_units:null,expected_enabled:false,expected_daily_budget_units:'10000000000'});
+        assert.equal(await given.getAttribute('aria-checked'),'true');
+        assert.match(await f.locator('#gift-since').innerText(),/^20\d\d-\d\d-\d\d \d\d:\d\d 起注册的账号$/);
+        assert.equal(await keep.isDisabled(),true);
         await f.locator('#tab-code-promo').click();
         assert.equal(await f.locator('#bonus-panel').isVisible(),false);
+        assert.equal(await f.locator('#gift-panel').isVisible(),false);
         assert.equal(await panel.locator('[data-codes-only]:visible').count(),3);
         assert.equal(await f.locator('#code-search-input').getAttribute('placeholder'),'搜索优惠码或活动备注…');
       }

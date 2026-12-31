@@ -44,7 +44,9 @@ SELECT r.id,r.order_id,r.amount_fen,r.request_accepted,e.occurred_at FROM ob_ref
  WHERE r.state='reserved' AND e.occurred_at<now()-interval '1 day' ORDER BY e.occurred_at;
 ```
 
-首批试用通过审核的邀请名单进入 `ob_trial_eligibility`，以用户和活动唯一约束，每日预算与赠额流水在同一事务内提交。活动使用 `welcome` 或桌面构建时约定的 ID。关闭原注册赠额并核对旧账历史；上线前已花完且来源不可追溯的存量用户留待审核。新建活动默认每人 ¥5.00，对应 500,000,000 个不可提现的赠额单位。迁移前的活动沿用既定面值，历史流水和幂等重放保留原金额。
+首批试用通过审核的邀请名单进入 `ob_trial_eligibility`，以用户和活动唯一约束，每日预算与赠额流水在同一事务内提交。活动使用 `welcome` 或桌面构建时约定的 ID。关闭原注册赠额并核对旧账历史；上线前已花完且来源不可追溯的存量用户留待审核。新建活动默认每人 ¥5.00，对应 500,000,000 个不可提现的赠额单位。迁移前的活动沿用既定面值，历史流水和幂等重放保留原金额。活动的 `daily_budget_units` 为空表示不设每日上限。
+
+面向所有新注册账号的赠额不走名单，在管理员控制台的「新注册赠额」页签开关，到账不需要领取。规则和接口见[运营控制台手册](console-operations.md)。名单活动与它互不影响，同一账号可以各得一次。
 
 进件等待期间仅向获邀种子用户发免费码。复用原生发码时选择零面值的邀请码，核对码已核销且绑定到该用户后，按活动名单录入 `ob_trial_eligibility`，通过现有领取入口发 OneBridge 赠额。资格表按活动与用户去重，一码一户另以原生单次核销记录核对。保留批次、有效期、预算与核销记录。[原生邀请码](../../backend/internal/service/redeem_service.go) · [注册核销](../../backend/internal/service/auth_service.go) · [OneBridge 领取入账](../../backend/internal/clientbridge/trial.go)
 

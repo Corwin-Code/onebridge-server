@@ -26,6 +26,7 @@ func RegisterUserRoutes(
 	authenticated.Use(gin.HandlerFunc(auditLog))
 	if b := h.ClientBridge; b != nil {
 		client := authenticated.Group("/client")
+		client.Use(b.GiveSignupGift)
 		client.GET("/announcements", h.Announcement.ConsoleList)
 		client.POST("/announcements/:id/read", h.Announcement.MarkRead)
 		client.POST("/announcements/read-all", h.Announcement.ReadAllConsole)

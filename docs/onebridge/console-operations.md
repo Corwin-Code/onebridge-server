@@ -8,7 +8,7 @@
 
 ## 管理员控制台 V3
 
-视觉基准为 `onebridge_admin_console_v3.html`，SHA-256 为 `f9af55f9cfe8beb91c3fb95e00b20b51d735c9eb829c2f70aae9da6ed798fb80`。在 1440×900 和 1280×800 检查账号菜单、咨询两种状态、价格筛选、公告与码列表、新建弹窗、正常与全零图表。充值赠送页签不在基准稿内，沿用码列表的表格样式。切回用户端后复查六个页面、充值和通知。截图只使用合成数据或已脱敏内容。
+视觉基准为 `onebridge_admin_console_v3.html`，SHA-256 为 `f9af55f9cfe8beb91c3fb95e00b20b51d735c9eb829c2f70aae9da6ed798fb80`。在 1440×900 和 1280×800 检查账号菜单、咨询两种状态、价格筛选、公告与码列表、新建弹窗、正常与全零图表。充值赠送和新注册赠额两个页签不在基准稿内，沿用码列表的表格样式。切回用户端后复查六个页面、充值和通知。截图只使用合成数据或已脱敏内容。
 
 - 咨询只保存白名单页面路径，不保留查询参数。余额来自用户钱包，访客和历史记录缺失的字段不推断。关闭后管理员需先重新打开才能回复。客户新消息仍可恢复会话。
 - [统一价目表](portal-support-pricing.md#统一价目表)只有一个发布入口。模型按名称或系列查找，筛选切换不丢失已编辑的单价。不得以公开报价数推断可调用模型数。
@@ -28,7 +28,12 @@
 - 二维码过期后仍可能收到迟到的支付回执，已预留的优惠码继续绑定原订单。运营人员按原订单和渠道记录核对。注册活动券沿用注册规则。
 - 充值赠送在「兑换码与优惠码」页的第三个页签。页面列出在售的六个充值档位，逐档填写赠送比例，也可一次填入全部档位。比例是实付额度的百分比，最多两位小数。点两次才保存。服务端只接受 0 到 50%，这个上限用来防手误，不是定价规则。读取和保存走 `GET`、`PUT /api/admin/commerce/topup-offers`，仅运营席位可用，保存写入审计日志。保存请求带上页面当时看到的赠额，期间别处改过就整笔拒绝并重新读取。
 - 赠额按档位的实付额度向下取整，写入 `ob_products.grant_units`。结账接受同一金额下所有启用的商品，所以同金额的启用商品一起改。新比例只影响之后新建的订单。订单在创建时记下实付和赠额，已创建未支付的订单仍按下单时的数额到账。赠额可与优惠码叠加，到账后先于实付被消费，退款按上一条的比例回收。用户的充值弹窗在带赠额的档位上显示「送 ¥X」。
-- 页面标记由网关下发，脚本随官网静态站发布，两者可能不是同一版。充值赠送页签在标记里默认隐藏，脚本认识它才显示，任一边是旧版时页面保持原样。
+- 新注册赠额在同一页的第四个页签。开关打开后，从打开那一刻起注册的账号各到账一次 ¥5.00，记为赠额，流水类型与试用赠额相同。打开之前注册的账号不送。关闭后再打开，起算时间改为再次打开的时刻，关闭期间注册的账号不补。每日总额上限可以留空，留空即不设上限。填写时须为整数元，不低于一笔赠额，不高于 ¥100,000，后一个数用来防手误。日界取 UTC+8 的 0 点，当天已发的总额把关闭之前发出的也算在内。当天额度用完后注册的账号不会看到报错，之后额度有余时由它的下一次请求补上。点两次才保存。
+- 到账不需要用户领取。`/api/v1/client` 下的每个带登录态的请求先检查一次，欠着赠额的账号在读取余额、账单和资料之前入账，所以新账号打开的第一页就能看到。绝大多数请求只多一次不加锁的查询。还没有 OneBridge 钱包的账号若原生余额不为零、已有生效的原生 API Key、生效的订阅或未完结的支付订单，按既有的开户规则跳过，请求照常返回。Sub2API 的新用户默认余额须保持为 0，它写入 `users.balance`，会让账号开不了 OneBridge 钱包，也就收不到这笔赠额。
+- 读取和保存走 `GET`、`PUT /api/admin/commerce/signup-gift`，仅运营席位可用，保存写入审计日志。保存请求带上页面当时看到的开关和上限，期间别处改过就拒绝并重新读取。活动是 `ob_trial_campaigns` 里 `signup` 为真的那一行，最多一行。资格按 `users.created_at` 不早于 `starts_at` 判断，不写 `ob_trial_eligibility`，与邀请名单活动互不影响。
+- 上限留空且没有开启人机验证时，批量注册能拿走的赠额没有封顶。对外开放注册前先开启人机验证，或填上每日上限。
+- 只把程序换回不认识这项活动的旧版本时，库结构不用回退，旧版本照常运行但不发放。活动保持开启的话，这段时间注册的账号在新版本恢复后的下一次请求补上。
+- 页面标记由网关下发，脚本随官网静态站发布，两者可能不是同一版。充值赠送和新注册赠额两个页签在标记里默认隐藏，脚本认识它才显示，任一边是旧版时页面保持原样。
 
 ## 存量余额码
 
@@ -47,6 +52,6 @@ go test -count=1 -tags=unit -run 'Test(JWTAuth|OptionalJWTAuth|Announcement|Admi
 
 仓库根运行 `node deploy/onebridge-site/console-operations-test.mjs`。通过本地环境设置 `ONEBRIDGE_E2E_ORIGIN`、`ONEBRIDGE_E2E_OPERATOR`、`ONEBRIDGE_E2E_MEMBER`、`ONEBRIDGE_E2E_UNLISTED_ADMIN` 与专用测试口令 `ONEBRIDGE_E2E_PASSWORD`。可用 `CHROME_BIN` 指定浏览器，`ONEBRIDGE_E2E_EVIDENCE` 指定私有截图目录。脚本核对 1440×900 真实页面、权限、公告已读、扫码优惠、钱包和账单。
 
-充值赠送页另有一项真实浏览器验收，CI 不跑。先构建 Vue 应用，设置 `ONEBRIDGE_TEST_DATABASE_URL` 和指向构建目录的 `ONEBRIDGE_MODEL_E2E_DIST`，在 `backend` 运行 `go test -count=1 -tags=integration ./internal/handler -run '^TestOperatorTopupBonusBrowser$' -v`。浏览器经控制台保存两次赠送比例，用例再核对库里的赠额。页签的交互回归在 `deploy/onebridge-site/console-v3-test.mjs`，随官网构建在 CI 运行。
+充值赠送页另有一项真实浏览器验收，CI 不跑。先构建 Vue 应用，设置 `ONEBRIDGE_TEST_DATABASE_URL` 和指向构建目录的 `ONEBRIDGE_MODEL_E2E_DIST`，在 `backend` 运行 `go test -count=1 -tags=integration ./internal/handler -run '^TestOperatorTopupBonusBrowser$' -v`。浏览器经控制台保存两次赠送比例，用例再核对库里的赠额。新注册赠额页签的验收是同一目录下的 `^TestOperatorSignupGiftBrowser$`，环境变量相同。浏览器打开开关并填上限，再把上限清空，用例核对库里的活动，然后以一个刚注册的账号读一次余额。两个页签的交互回归在 `deploy/onebridge-site/console-v3-test.mjs`，随官网构建在 CI 运行。
 
-网页接口独立维护，桌面客户端继续使用已锁定的契约。[网页接口规范](../../contracts/onebridge/console-operations.openapi.json) · [浏览器回归](../../deploy/onebridge-site/console-operations-test.mjs) · [账本回归](../../backend/internal/clientbridge/commerce_codes_integration_test.go)
+网页接口独立维护，桌面客户端继续使用已锁定的契约。[网页接口规范](../../contracts/onebridge/console-operations.openapi.json) · [浏览器回归](../../deploy/onebridge-site/console-operations-test.mjs) · [账本回归](../../backend/internal/clientbridge/commerce_codes_integration_test.go) · [新注册赠额回归](../../backend/internal/clientbridge/signup_gift_integration_test.go)

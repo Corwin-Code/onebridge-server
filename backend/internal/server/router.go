@@ -163,6 +163,8 @@ func registerRoutes(
 		operator.POST("/commerce/codes/:kind/:id/void", gin.HandlerFunc(auditLog), b.VoidConsoleCode)
 		operator.GET("/commerce/topup-offers", b.ListTopupOffers)
 		operator.PUT("/commerce/topup-offers", gin.HandlerFunc(auditLog), b.SaveTopupBonus)
+		operator.GET("/commerce/signup-gift", b.ShowSignupGift)
+		operator.PUT("/commerce/signup-gift", gin.HandlerFunc(auditLog), b.SaveSignupGift)
 		b.RegisterModelAdmin(operator, gin.HandlerFunc(auditLog))
 
 	}

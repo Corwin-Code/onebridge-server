@@ -104,6 +104,22 @@ class ContractTests(unittest.TestCase):
         self.assertFalse(bonus.is_valid({"offers": [{**change, "bonus_bps": 5001}]}))
         self.assertFalse(bonus.is_valid({"offers": [{**change, "grant_units": "1"}]}))
         self.assertEqual(set(spec["paths"]["/api/admin/commerce/topup-offers"]), {"get", "put"})
+        gift = Draft202012Validator({"components": spec["components"], "$ref": "#/components/schemas/SignupGiftSave"})
+        switch = {"enabled": True, "daily_budget_units": None, "expected_enabled": False, "expected_daily_budget_units": None}
+        self.assertTrue(gift.is_valid(switch))
+        self.assertTrue(gift.is_valid({**switch, "daily_budget_units": "5000000000"}))
+        self.assertFalse(gift.is_valid({**switch, "daily_budget_units": 5000000000}))
+        self.assertFalse(gift.is_valid({**switch, "grant_units": "300000000"}))
+        self.assertFalse(gift.is_valid({k: v for k, v in switch.items() if k != "expected_enabled"}))
+        shown = Draft202012Validator({"components": spec["components"], "$ref": "#/components/schemas/SignupGift"})
+        nothing = {"accounts": 0, "units": "0"}
+        off = {"enabled": False, "grant_units": "500000000", "daily_budget_units": None, "since": None,
+               "granted_today": nothing, "granted_total": nothing}
+        self.assertTrue(shown.is_valid({"gift": off, "max_daily_budget_units": "10000000000000"}))
+        self.assertTrue(shown.is_valid({"gift": {**off, "enabled": True, "daily_budget_units": "5000000000", "since": "2026-12-31T08:00:00Z"},
+                                        "max_daily_budget_units": "10000000000000"}))
+        self.assertFalse(shown.is_valid({"gift": {**off, "granted_today": {"accounts": 1}}, "max_daily_budget_units": "10000000000000"}))
+        self.assertEqual(set(spec["paths"]["/api/admin/commerce/signup-gift"]), {"get", "put"})
         self.assertEqual(spec["security"], [{"UserSession": []}])
 
     def test_pinned_311_and_all_schema_examples(self):
