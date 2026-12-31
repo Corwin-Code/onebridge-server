@@ -143,3 +143,55 @@ func TestSurfaceInboxAndProducts(t *testing.T) {
 	require.Equal(t, "Demo", notices[0].Get("content").String())
 	require.False(t, notices[0].Get("read").Bool())
 }
+
+// The sign-up gift the operator switches on is on the first page a new
+// account loads, and not on the pages of an account from before.
+func TestSurfaceSignupGift(t *testing.T) {
+	f := newCatalogFixture(t)
+	as := int64(1)
+	f.api.Use(func(c *gin.Context) {
+		c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: as})
+	})
+	const gift = "/api/admin/commerce/signup-gift"
+	f.api.GET(gift, f.h.ShowSignupGift)
+	f.api.PUT(gift, f.h.SaveSignupGift)
+	const summary = "/api/v1/client/billing/summary"
+	f.api.GET(summary, f.h.GiveSignupGift, f.h.Summary)
+	available := func(user int64) string {
+		as = user
+		return gjson.GetBytes(f.request("GET", summary, "", 200).Body.Bytes(), "data.available_units").String()
+	}
+
+	shown := gjson.GetBytes(f.request("GET", gift, "", 200).Body.Bytes(), "data")
+	require.JSONEq(t, `{"enabled":false,"grant_units":"500000000","daily_budget_units":null,"since":null,
+      "granted_today":{"accounts":0,"units":"0"},"granted_total":{"accounts":0,"units":"0"}}`, shown.Get("gift").Raw)
+	require.Equal(t, "10000000000000", shown.Get("max_daily_budget_units").String())
+	require.Equal(t, "0", available(2))
+
+	const start = `{"enabled":true,"daily_budget_units":"5000000000","expected_enabled":false,"expected_daily_budget_units":null}`
+	as = 1
+	f.request("PUT", gift, `{"enabled":true,"daily_budget_units":null,"expected_enabled":false,"expected_daily_budget_units":null,"grant_units":"1"}`, 400)
+	f.request("PUT", gift, `{"enabled":true,"daily_budget_units":"400000000","expected_enabled":false,"expected_daily_budget_units":null}`, 422)
+	f.request("PUT", gift, `{"daily_budget_units":null,"expected_enabled":false,"expected_daily_budget_units":null}`, 422)
+	saved := f.request("PUT", gift, start, 200)
+	require.Contains(t, saved.Header().Get("Cache-Control"), "no-store")
+	running := gjson.GetBytes(saved.Body.Bytes(), "data.gift")
+	require.True(t, running.Get("enabled").Bool())
+	require.Equal(t, "5000000000", running.Get("daily_budget_units").String())
+	since, err := time.Parse(time.RFC3339Nano, running.Get("since").String())
+	require.NoError(t, err)
+	require.WithinDuration(t, time.Now(), since, time.Minute)
+	stale := f.request("PUT", gift, start, 409)
+	require.Equal(t, "signup_gift_changed", gjson.GetBytes(stale.Body.Bytes(), "reason").String())
+
+	// Account 2 signs up now. Account 3 signed up the day before.
+	_, err = f.db.Exec(`UPDATE users SET created_at=now() WHERE id=2; UPDATE users SET created_at=now()-interval '1 day' WHERE id=3`)
+	require.NoError(t, err)
+	require.Equal(t, "500000000", available(2))
+	require.Equal(t, "500000000", available(2))
+	require.Equal(t, "0", available(3))
+	as = 1
+	given := gjson.GetBytes(f.request("GET", gift, "", 200).Body.Bytes(), "data.gift")
+	require.JSONEq(t, `{"accounts":1,"units":"500000000"}`, given.Get("granted_today").Raw)
+	require.JSONEq(t, `{"accounts":1,"units":"500000000"}`, given.Get("granted_total").Raw)
+}

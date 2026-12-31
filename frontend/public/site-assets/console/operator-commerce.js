@@ -224,26 +224,32 @@ function operatorCommerce({q, root, t, signal, pills, api, failure, notify, aliv
     signal.addEventListener('abort',() => clearTimeout(debounce));
     const tabs = [q('#tab-code-redeem'),q('#tab-code-promo')];
     const classes = tabs.map(el => el.className);
-    // The gateway serves the markup and this file comes with the site, so
-    // either can be the older one. The tab stays hidden unless both know it.
-    const bonus = q('#bonus-panel') && q('#tab-code-bonus') ? topupBonus() : null;
-    if (bonus) {
-      tabs.push(q('#tab-code-bonus'));
-      tabs[2].hidden = false;
-    }
+    // A tab past the two code lists puts a panel of its own in place of the
+    // list. The gateway serves the markup and this file comes with the site,
+    // so either can be the older one. Such a tab stays hidden unless both
+    // know it.
+    const panels = [];
+    const panel = (tab, box, make, about) => {
+      if (!q(tab) || !q(box)) return;
+      q(tab).hidden = false;
+      panels.push({index:tabs.push(q(tab))-1, box:q(box), view:make(), about});
+    };
+    panel('#tab-code-bonus','#bonus-panel',topupBonus,t('用户充值时按比例加送的赠额','Bonus credit added to a top-up'));
+    panel('#tab-code-gift','#gift-panel',signupGift,t('新账号注册后自动到账的赠额','Credit a new account receives on signing up'));
     function selectKind(index) {
       tabs.forEach((el,i) => {
         el.className = classes[Number(index !== i)];
         el.setAttribute('aria-pressed',String(index === i));
       });
-      for (const el of root.querySelectorAll('[data-codes-only]')) el.hidden = index === 2;
-      if (bonus) q('#bonus-panel').hidden = index !== 2;
-      if (index === 2) {
+      const shown = panels.find(p => p.index === index);
+      for (const el of root.querySelectorAll('[data-codes-only]')) el.hidden = Boolean(shown);
+      for (const p of panels) p.box.hidden = p !== shown;
+      if (shown) {
         clearTimeout(debounce);
         request++;
         pager.hidden = true;
-        q('#code-type-desc').textContent = t('用户充值时按比例加送的赠额','Bonus credit added to a top-up');
-        return bonus.load();
+        q('#code-type-desc').textContent = shown.about;
+        return shown.view.load();
       }
       kind = index ? 'coupon' : 'redemption';
       q('#code-type-desc').textContent = index ? t('用户可在扫码充值时使用优惠码抵扣金额','Apply a coupon during checkout') :
@@ -361,6 +367,98 @@ function operatorCommerce({q, root, t, signal, pills, api, failure, notify, aliv
         failure();
         review();
       } finally { if (turn === mark) body.inert = false; }
+    };
+    return {load};
+  }
+
+  function signupGift() {
+    const sw = q('#gift-enabled'), budget = q('#gift-budget-input'), save = q('#gift-save'), status = q('#gift-status');
+    const idle = save.textContent;
+    let gift = null, limit = 0, mark = 0, saving = false, armed = false;
+    const yuan = n => '¥' + (Number(n)/1e8).toFixed(2);
+    const on = () => sw.getAttribute('aria-checked') === 'true';
+    const given = c => t(c.accounts+' 个账号，共 '+yuan(c.units),c.accounts+(c.accounts === 1 ? ' account, ' : ' accounts, ')+yuan(c.units));
+    // The budget typed, in units: null for none, undefined when it cannot be saved.
+    const typed = () => {
+      const text = budget.value.trim();
+      if (!text) return null;
+      if (!/^\d{1,9}$/.test(text)) return undefined;
+      const units = Number(text)*1e8;
+      return units >= Number(gift.grant_units) && units <= limit ? String(units) : undefined;
+    };
+    const lock = held => { sw.disabled = budget.disabled = held || !gift; };
+    function review() {
+      armed = false;
+      save.textContent = idle;
+      const want = typed(), invalid = want === undefined;
+      budget.setAttribute('aria-invalid',String(invalid));
+      const changed = on() !== gift.enabled || (!invalid && want !== gift.daily_budget_units);
+      save.disabled = saving || invalid || !changed;
+      status.textContent = invalid ? t('上限须为整数元，在 '+yuan(gift.grant_units)+' 到 '+yuan(limit)+' 之间。','Enter whole yuan from '+yuan(gift.grant_units)+' to '+yuan(limit)+'.') :
+        changed ? t('有改动，尚未保存。','Changed, not saved yet.') :
+        gift.enabled ? t('发放中。','The gift is being given.') : t('未开启，新注册的账号不会收到赠额。','Off. New accounts receive nothing.');
+    }
+    function show(result) {
+      gift = result.gift;
+      limit = Number(result.max_daily_budget_units);
+      sw.setAttribute('aria-checked',String(gift.enabled));
+      budget.min = String(Number(gift.grant_units)/1e8);
+      budget.max = String(limit/1e8);
+      budget.value = gift.daily_budget_units == null ? '' : String(Number(gift.daily_budget_units)/1e8);
+      q('#gift-amount').textContent = yuan(gift.grant_units);
+      q('#gift-since').textContent = gift.enabled && gift.since ? t(date(gift.since)+' 起注册的账号','Accounts created from '+date(gift.since)) : '';
+      q('#gift-today').textContent = given(gift.granted_today);
+      q('#gift-total').textContent = given(gift.granted_total);
+      review();
+    }
+    async function load() {
+      const turn = ++mark;
+      save.disabled = true;
+      lock(true);
+      try {
+        const result = await api('signupGift',{});
+        if (alive() && turn === mark) show(result);
+      } catch {
+        if (turn === mark) failure();
+      } finally { if (turn === mark) lock(false); }
+    }
+    sw.onclick = () => {
+      sw.setAttribute('aria-checked',String(!on()));
+      review();
+    };
+    budget.oninput = review;
+    save.onclick = async () => {
+      if (saving || save.disabled) return;
+      if (!armed) {
+        armed = true;
+        save.textContent = t('确认保存','Confirm and save');
+        status.textContent = t('再点一次「确认保存」生效。','Click “Confirm and save” once more. ') + (
+          on() && !gift.enabled ? t('从保存那一刻起注册的账号，每个到账 '+yuan(gift.grant_units)+'。','Accounts created from then on each receive '+yuan(gift.grant_units)+'.') :
+          !on() && gift.enabled ? t('此后新注册的账号不再到账。','New accounts stop receiving the gift.') : '');
+        return;
+      }
+      const turn = ++mark;
+      saving = true;
+      save.disabled = true;
+      lock(true);
+      try {
+        const result = await api('saveSignupGift',{change:{
+          enabled:on(),daily_budget_units:typed(),expected_enabled:gift.enabled,expected_daily_budget_units:gift.daily_budget_units
+        }});
+        saving = false;
+        if (!alive() || turn !== mark) return;
+        show(result);
+        notify(t('新注册赠额已保存。','Sign-up gift saved.'));
+      } catch (e) {
+        saving = false;
+        if (!alive() || turn !== mark) return;
+        if (e.reason === 'signup_gift_changed') {
+          notify(t('设置已有变动，已重新读取，请核对后再保存。','The settings changed meanwhile. They were reloaded; check and save again.'));
+          return load();
+        }
+        failure();
+        review();
+      } finally { if (turn === mark) lock(false); }
     };
     return {load};
   }

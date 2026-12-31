@@ -3,7 +3,7 @@
   "info": {
     "title": "OneBridge commercial console",
     "version": "1.0.0",
-    "description": "Web console operations. Published notices are scoped to their reader. Money is denominated in CNY. Issuance, listing, voiding and top-up bonuses require the active console operator."
+    "description": "Web console operations. Published notices are scoped to their reader. Money is denominated in CNY. Issuance, listing, voiding, top-up bonuses and the sign-up gift require the active console operator."
   },
   "security": [
     {
@@ -914,6 +914,109 @@
           }
         }
       }
+    },
+    "/api/admin/commerce/signup-gift": {
+      "get": {
+        "operationId": "showSignupGift",
+        "tags": [
+          "Operator"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful console response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "const": 0
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/SignupGift"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/InvalidInput"
+          }
+        }
+      },
+      "put": {
+        "operationId": "saveSignupGift",
+        "tags": [
+          "Operator"
+        ],
+        "description": "Switches the sign-up gift and sets its daily budget. An account created while the gift is on is credited once, on its first signed-in request. The request is refused when the switch or the budget is no longer the one stated.",
+        "responses": {
+          "200": {
+            "description": "Successful console response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "const": 0
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/SignupGift"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/InvalidInput"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignupGiftSave"
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1357,6 +1460,131 @@
         },
         "required": [
           "offers"
+        ],
+        "additionalProperties": false
+      },
+      "SignupGift": {
+        "type": "object",
+        "properties": {
+          "gift": {
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "type": "boolean"
+              },
+              "grant_units": {
+                "type": "string",
+                "pattern": "^[0-9]+$",
+                "description": "Credit one account receives, in 10^-8 CNY"
+              },
+              "daily_budget_units": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^[0-9]+$",
+                "description": "Most that is given in one day by UTC+8, in 10^-8 CNY. Null is no daily limit"
+              },
+              "since": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time",
+                "description": "When the gift was last switched on. Accounts created from then on receive it. Null while it is off"
+              },
+              "granted_today": {
+                "type": "object",
+                "description": "Given since 00:00 UTC+8",
+                "properties": {
+                  "accounts": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "units": {
+                    "type": "string",
+                    "pattern": "^[0-9]+$",
+                    "description": "Credit given, in 10^-8 CNY"
+                  }
+                },
+                "required": [
+                  "accounts",
+                  "units"
+                ]
+              },
+              "granted_total": {
+                "type": "object",
+                "description": "Given since the gift was first switched on",
+                "properties": {
+                  "accounts": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "units": {
+                    "type": "string",
+                    "pattern": "^[0-9]+$",
+                    "description": "Credit given, in 10^-8 CNY"
+                  }
+                },
+                "required": [
+                  "accounts",
+                  "units"
+                ]
+              }
+            },
+            "required": [
+              "enabled",
+              "grant_units",
+              "daily_budget_units",
+              "since",
+              "granted_today",
+              "granted_total"
+            ]
+          },
+          "max_daily_budget_units": {
+            "type": "string",
+            "pattern": "^[0-9]+$",
+            "description": "Largest daily budget a save accepts, in 10^-8 CNY"
+          }
+        },
+        "required": [
+          "gift",
+          "max_daily_budget_units"
+        ]
+      },
+      "SignupGiftSave": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "Switching the gift on starts it anew: accounts created before that moment receive nothing"
+          },
+          "daily_budget_units": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[0-9]+$",
+            "description": "A whole number of yuan of at least one gift, in 10^-8 CNY. Null is no daily limit"
+          },
+          "expected_enabled": {
+            "type": "boolean",
+            "description": "The switch as last shown"
+          },
+          "expected_daily_budget_units": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[0-9]+$",
+            "description": "The daily budget as last shown"
+          }
+        },
+        "required": [
+          "enabled",
+          "daily_budget_units",
+          "expected_enabled",
+          "expected_daily_budget_units"
         ],
         "additionalProperties": false
       }

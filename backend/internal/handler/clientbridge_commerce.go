@@ -1,9 +1,11 @@
 package handler
 
 import (
+	"log/slog"
 	"strconv"
 
 	"github.com/Wei-Shaw/sub2api/internal/clientbridge"
+	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/gin-gonic/gin"
 )
 
@@ -68,6 +70,33 @@ func (h *ClientBridgeHandler) SaveTopupBonus(c *gin.Context) {
 		offers, err := h.store.SetTopupBonus(c.Request.Context(), body.Offers)
 		topupOfferReply(c, offers, err)
 	}
+}
+func signupGiftReply(c *gin.Context, gift clientbridge.SignupGift, err error) {
+	portalReply(c, gin.H{"gift": gift, "max_daily_budget_units": strconv.FormatInt(clientbridge.MaxSignupDailyBudget, 10)}, err)
+}
+func (h *ClientBridgeHandler) ShowSignupGift(c *gin.Context) {
+	gift, err := h.store.SignupGift(c.Request.Context())
+	signupGiftReply(c, gift, err)
+}
+func (h *ClientBridgeHandler) SaveSignupGift(c *gin.Context) {
+	var body clientbridge.SignupGiftChange
+	if decodeBridge(c, &body, false) {
+		gift, err := h.store.SetSignupGift(c.Request.Context(), body)
+		signupGiftReply(c, gift, err)
+	}
+}
+
+// GiveSignupGift credits a new account with the sign-up gift before the
+// request reads anything. The console loads the balance, the ledger and the
+// profile side by side, and each of them has to see the credit. A failure
+// leaves the request as it was: the next one tries again.
+func (h *ClientBridgeHandler) GiveSignupGift(c *gin.Context) {
+	if sub, ok := middleware.GetAuthSubjectFromContext(c); ok {
+		if err := h.store.GiveSignupGift(c.Request.Context(), sub.UserID); err != nil {
+			slog.Error("OneBridge sign-up gift not credited", "error", err, "user_id", sub.UserID)
+		}
+	}
+	c.Next()
 }
 func (h *ClientBridgeHandler) RedeemConsoleCode(c *gin.Context) {
 	u, ok := bridgeUser(c)

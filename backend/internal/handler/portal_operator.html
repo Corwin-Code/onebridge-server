@@ -251,10 +251,11 @@
         <div class="bg-white rounded-2xl border border-[#E8E6DF] p-6 min-h-[calc(100vh-112px)] flex flex-col">
           <div class="flex flex-wrap items-center justify-between gap-4 pb-5 border-b border-[#F0EFE9]">
             <div class="flex items-center gap-4">
-              <div class="inline-flex items-center bg-[#F4F3EE] p-1 rounded-xl border border-[#E8E6DF]">
+              <div class="inline-flex flex-wrap items-center bg-[#F4F3EE] p-1 rounded-xl border border-[#E8E6DF]">
                 <button type="button" id="tab-code-redeem" class="px-3.5 py-1.5 rounded-lg text-xs font-medium bg-white text-[#141413] shadow-sm" data-en="Redemptions">兑换码</button>
                 <button type="button" id="tab-code-promo" class="px-3.5 py-1.5 rounded-lg text-xs font-medium text-[#6E6D68] hover:text-[#141413]" data-en="Coupons">优惠码</button>
                 <button type="button" id="tab-code-bonus" hidden class="px-3.5 py-1.5 rounded-lg text-xs font-medium text-[#6E6D68] hover:text-[#141413]" data-en="Top-up bonus">充值赠送</button>
+                <button type="button" id="tab-code-gift" hidden class="px-3.5 py-1.5 rounded-lg text-xs font-medium text-[#6E6D68] hover:text-[#141413]" data-en="Sign-up gift">新注册赠额</button>
               </div>
               <p class="hidden md:block text-xs text-[#6E6D68]" id="code-type-desc" data-en="Redeem from top-up or billing">用户可在「扫码充值」或「透明账单」中一键核销入账</p>
             </div>
@@ -318,6 +319,49 @@
             <div class="flex flex-wrap items-center justify-between gap-3 pt-5">
               <p id="bonus-status" class="text-xs leading-5 text-[#6E6D68]" aria-live="polite"></p>
               <button type="button" id="bonus-save" disabled class="px-4 py-2 rounded-xl bg-[#0F766E] hover:bg-[#0D9488] text-white text-xs font-medium shadow-sm transition-colors" data-en="Save bonus">保存赠送比例</button>
+            </div>
+          </div>
+          <div id="gift-panel" hidden class="flex-1 pt-5">
+            <p class="text-xs leading-5 text-[#6E6D68] max-w-xl pb-4" data-en="An account created while this is on is credited once, the first time it signs in to the console or the desktop app. Accounts created before it was switched on get nothing. Switching it off and on again starts from that moment.">开启期间新注册的账号，在第一次登录控制台或桌面端时自动到账一次。开启之前注册的账号不送。关闭后再开启，从再次开启的时刻重新算起。</p>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left border-collapse min-w-[560px]">
+                <tbody class="divide-y divide-[#F4F3EE] border-y border-[#ECEAE3] text-sm">
+                  <tr>
+                    <th scope="row" id="gift-enabled-label" class="py-3.5 pr-4 w-48 text-xs font-medium text-[#6E6D68]" data-en="Give to new accounts">向新注册账号发放</th>
+                    <td class="py-2.5 px-4">
+                      <div class="flex items-center gap-3">
+                        <button type="button" role="switch" aria-checked="false" disabled class="ob-switch" id="gift-enabled" aria-labelledby="gift-enabled-label"><span class="ob-switch-thumb"></span></button>
+                        <span id="gift-since" class="text-xs text-[#6E6D68]"></span>
+                      </div>
+                    </td>
+                  </tr>
+                  <tr>
+                    <th scope="row" class="py-3.5 pr-4 text-xs font-medium text-[#6E6D68]" data-en="Credit per account">每个账号赠送</th>
+                    <td id="gift-amount" class="py-3.5 px-4 font-mono-num font-semibold text-[#141413]"></td>
+                  </tr>
+                  <tr>
+                    <th scope="row" class="py-3.5 pr-4 text-xs font-medium text-[#6E6D68]"><label for="gift-budget-input" data-en="Daily budget (¥)">每日总额上限（元）</label></th>
+                    <td class="py-2.5 px-4">
+                      <div class="flex flex-wrap items-center gap-3">
+                        <input id="gift-budget-input" type="number" step="1" inputmode="numeric" disabled placeholder="不设上限" data-placeholder="No limit" class="ob-input font-mono-num w-36 py-1.5 text-xs" />
+                        <span class="text-xs text-[#6E6D68]" data-en="Leave empty for no limit. The day turns over at 00:00 UTC+8, and an account passed over is credited later.">留空为不设上限。按 UTC+8 的 0 点换日，当天没轮到的账号之后再登录时补上。</span>
+                      </div>
+                    </td>
+                  </tr>
+                  <tr>
+                    <th scope="row" class="py-3.5 pr-4 text-xs font-medium text-[#6E6D68]" data-en="Given today">今日已送</th>
+                    <td id="gift-today" class="py-3.5 px-4 font-mono-num text-[#141413]"></td>
+                  </tr>
+                  <tr>
+                    <th scope="row" class="py-3.5 pr-4 text-xs font-medium text-[#6E6D68]" data-en="Given in total">累计已送</th>
+                    <td id="gift-total" class="py-3.5 px-4 font-mono-num text-[#141413]"></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="flex flex-wrap items-center justify-between gap-3 pt-5">
+              <p id="gift-status" class="text-xs leading-5 text-[#6E6D68]" aria-live="polite"></p>
+              <button type="button" id="gift-save" disabled class="px-4 py-2 rounded-xl bg-[#0F766E] hover:bg-[#0D9488] text-white text-xs font-medium shadow-sm transition-colors" data-en="Save">保存</button>
             </div>
           </div>
         </div>
